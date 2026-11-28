@@ -16,14 +16,17 @@ import {
 } from '../../../interactions/utils/interactionDisplay';
 import { TaskApiError, createTask } from '../../api/tasksApi';
 import { TASK_DEFAULT_LEAD_MS, TASK_LIMITS } from '../../config/taskFields';
+import type { Task } from '../../types';
 import '../../../clients/components/ClientForm/ClientForm.css';
 
 interface TaskModalProps {
   open: boolean;
   /** Взаимодействие, из которого создаётся задача: контрагент и ответственный. */
   interaction?: Interaction | null;
+  /** Предзаполнение из карточки бэклога: название и описание. */
+  preset?: { title?: string; description?: string } | null;
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (task?: Task) => void;
 }
 
 /** Название по умолчанию: «Отразить результат встречи с <Контрагент>». */
@@ -38,7 +41,13 @@ function defaultDue(): string {
   return toDateTimeLocalValue(new Date(Date.now() + TASK_DEFAULT_LEAD_MS).toISOString());
 }
 
-export function TaskModal({ open, interaction = null, onClose, onCreated }: TaskModalProps) {
+export function TaskModal({
+  open,
+  interaction = null,
+  preset = null,
+  onClose,
+  onCreated,
+}: TaskModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [title, setTitle] = useState('');
   const [due, setDue] = useState(defaultDue);
@@ -49,17 +58,18 @@ export function TaskModal({ open, interaction = null, onClose, onCreated }: Task
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // При открытии поля заполняются заново: из карточки — по взаимодействию.
+  // При открытии поля заполняются заново: из карточки — по взаимодействию,
+  // из бэклога — предзаполненными названием и описанием.
   useEffect(() => {
     if (!open) return;
-    setTitle(defaultTitle(interaction));
+    setTitle(interaction ? defaultTitle(interaction) : (preset?.title ?? ''));
     setDue(defaultDue());
-    setDescription('');
+    setDescription(interaction ? '' : (preset?.description ?? ''));
     setResponsible(interaction?.responsibleUserId ?? '');
     setErrors({});
     setFormError(null);
     setSubmitting(false);
-  }, [open, interaction]);
+  }, [open, interaction, preset]);
 
   // Справочник ответственных нужен только при создании из раздела.
   useEffect(() => {
@@ -111,8 +121,7 @@ export function TaskModal({ open, interaction = null, onClose, onCreated }: Task
         description: trimmedDescription === '' ? null : trimmedDescription,
         ...(responsible ? { responsible_user_id: responsible } : {}),
         ...(interaction ? { interaction_id: interaction.id } : {}),
-      });
-      onCreated();
+      }).then(onCreated);
     } catch (error) {
       if (error instanceof TaskApiError && error.fieldErrors) {
         setErrors({

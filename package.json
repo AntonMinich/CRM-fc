@@ -20,7 +20,8 @@
     "check:interactions-board": "node tools/check-interactions-board.mjs",
     "check:notifications": "node tools/check-notifications.mjs",
     "check:tasks": "node tools/check-tasks.mjs",
-    "check:deals-crm": "node tools/check-deals-crm.mjs"
+    "check:deals-crm": "node tools/check-deals-crm.mjs",
+    "check:notes": "node tools/check-notes.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

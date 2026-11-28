@@ -1,0 +1,10 @@
+/* Окно карточки бэклога: ширина как у остальных карточек. */
+
+#backlog-modal-title {
+  margin-bottom: 8px;
+}
+
+dialog.client-modal .client-form {
+  display: grid;
+  gap: 12px;
+}

@@ -1,0 +1,31 @@
+/* Раздел «Мои заметки»: вкладки и рабочая область. */
+
+.notes {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.notes__panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 18px;
+}
+
+/* Вкладки — кнопки: убираем кнопочное оформление, оставляем вид вкладок CRM. */
+.notes .crm-tab {
+  border: 0;
+  border-bottom: var(--crm-tab-underline) solid transparent;
+  background: none;
+  font: inherit;
+  font-size: var(--crm-tab-font-size);
+  cursor: pointer;
+}
+
+.notes .crm-tab--active {
+  border-bottom-color: var(--crm-tab-accent);
+}

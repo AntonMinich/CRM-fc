@@ -120,6 +120,22 @@ import {
   listTasks,
   updateTask,
 } from './tasksRepository.mjs';
+import {
+  convertBacklogCard,
+  createBacklogCard,
+  createSticker,
+  deleteBacklogCard,
+  deleteSticker,
+  listBacklog,
+  listStickers,
+  updateBacklogCard,
+  updateSticker,
+} from './notesRepository.mjs';
+import {
+  validateBacklogPayload,
+  validateConvertPayload,
+  validateStickerPatch,
+} from './notesValidation.mjs';
 import { validateClientPayload } from './validation.mjs';
 
 /** Ограничение размера тела запроса. */
@@ -154,6 +170,11 @@ const NOTIFICATION_READ_PATTERN = /^\/api\/notifications\/([^/]+)\/read$/;
 const TASK_ITEM_PATTERN = /^\/api\/tasks\/([^/]+)$/;
 const TASK_CLOSE_PATTERN = /^\/api\/tasks\/([^/]+)\/close$/;
 const TASK_CANCEL_PATTERN = /^\/api\/tasks\/([^/]+)\/cancel$/;
+
+/** «Мои заметки»: стикеры и карточки бэклога текущего пользователя. */
+const STICKER_ITEM_PATTERN = /^\/api\/notes\/stickers\/([^/]+)$/;
+const BACKLOG_ITEM_PATTERN = /^\/api\/notes\/backlog\/([^/]+)$/;
+const BACKLOG_CONVERT_PATTERN = /^\/api\/notes\/backlog\/([^/]+)\/convert$/;
 
 
 /** Ошибка с HTTP-статусом, ошибками полей и дополнительными данными ответа. */
@@ -1107,6 +1128,86 @@ async function handleUpdateTask(req, res, id) {
   sendJson(res, 200, result.task);
 }
 
+/** Пользователь заметок: без него личные записи недоступны. */
+function notesUserId() {
+  const userId = getCurrentUserId();
+  if (!userId) throw new HttpError(401, 'Пользователь не найден');
+  return userId;
+}
+
+/** Список и создание стикеров текущего пользователя. */
+function handleListStickers(res) {
+  sendJson(res, 200, { items: listStickers(notesUserId()) });
+}
+
+function handleCreateSticker(res) {
+  sendJson(res, 201, createSticker(notesUserId()));
+}
+
+/** Частичное обновление стикера: текст, шрифт, размер, цвет, положение, скрытие. */
+async function handleUpdateSticker(req, res, id) {
+  const body = await readJsonBody(req);
+  const validation = validateStickerPatch(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const result = updateSticker(id, notesUserId(), validation.data);
+  if (result.status === 'not_found') throw new HttpError(404, 'Стикер не найден');
+  sendJson(res, 200, result.sticker);
+}
+
+function handleDeleteSticker(res, id) {
+  const result = deleteSticker(id, notesUserId());
+  if (result.status === 'not_found') throw new HttpError(404, 'Стикер не найден');
+  sendJson(res, 200, { status: 'ok' });
+}
+
+/** Бэклог: активные (без задачи) и переведённые (со ссылкой на задачу). */
+function handleListBacklog(url, res) {
+  const filter = url.searchParams.get('filter');
+  const normalized = filter === 'converted' ? 'converted' : filter === 'all' ? 'all' : 'active';
+  sendJson(res, 200, { items: listBacklog(notesUserId(), normalized) });
+}
+
+async function handleCreateBacklog(req, res) {
+  const body = await readJsonBody(req);
+  const validation = validateBacklogPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  sendJson(res, 201, createBacklogCard(notesUserId(), validation.data));
+}
+
+async function handleUpdateBacklog(req, res, id) {
+  const body = await readJsonBody(req);
+  const validation = validateBacklogPayload(body, { partial: true });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const result = updateBacklogCard(id, notesUserId(), validation.data);
+  if (result.status === 'not_found') throw new HttpError(404, 'Карточка не найдена');
+  sendJson(res, 200, result.card);
+}
+
+function handleDeleteBacklog(res, id) {
+  const result = deleteBacklogCard(id, notesUserId());
+  if (result.status === 'not_found') throw new HttpError(404, 'Карточка не найдена');
+  sendJson(res, 200, { status: 'ok' });
+}
+
+/** Перевод в задачу: статус определяется ссылкой task_id. */
+async function handleConvertBacklog(req, res, id) {
+  const body = await readJsonBody(req);
+  const validation = validateConvertPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const result = convertBacklogCard(id, notesUserId(), validation.data.task_id);
+  if (result.status === 'not_found') throw new HttpError(404, 'Карточка не найдена');
+  if (result.status === 'task_not_found') throw new HttpError(404, 'Задача не найдена');
+  sendJson(res, 200, result.card);
+}
+
 export async function handleApiRequest(req, res, url) {
   const { pathname } = url;
   if (!pathname.startsWith('/api/')) return false;
@@ -1235,6 +1336,55 @@ export async function handleApiRequest(req, res, url) {
 
     if (taskMatch && req.method === 'PATCH') {
       await handleUpdateTask(req, res, decodeURIComponent(taskMatch[1]));
+      return true;
+    }
+
+    // «Мои заметки»: стикеры и бэклог текущего пользователя.
+    if (pathname === '/api/notes/stickers' && req.method === 'GET') {
+      handleListStickers(res);
+      return true;
+    }
+
+    if (pathname === '/api/notes/stickers' && req.method === 'POST') {
+      handleCreateSticker(res);
+      return true;
+    }
+
+    const stickerMatch = STICKER_ITEM_PATTERN.exec(pathname);
+    if (stickerMatch && req.method === 'PATCH') {
+      await handleUpdateSticker(req, res, decodeURIComponent(stickerMatch[1]));
+      return true;
+    }
+
+    if (stickerMatch && req.method === 'DELETE') {
+      handleDeleteSticker(res, decodeURIComponent(stickerMatch[1]));
+      return true;
+    }
+
+    if (pathname === '/api/notes/backlog' && req.method === 'GET') {
+      handleListBacklog(url, res);
+      return true;
+    }
+
+    if (pathname === '/api/notes/backlog' && req.method === 'POST') {
+      await handleCreateBacklog(req, res);
+      return true;
+    }
+
+    const backlogConvertMatch = BACKLOG_CONVERT_PATTERN.exec(pathname);
+    if (backlogConvertMatch && req.method === 'POST') {
+      await handleConvertBacklog(req, res, decodeURIComponent(backlogConvertMatch[1]));
+      return true;
+    }
+
+    const backlogMatch = BACKLOG_ITEM_PATTERN.exec(pathname);
+    if (backlogMatch && req.method === 'PATCH') {
+      await handleUpdateBacklog(req, res, decodeURIComponent(backlogMatch[1]));
+      return true;
+    }
+
+    if (backlogMatch && req.method === 'DELETE') {
+      handleDeleteBacklog(res, decodeURIComponent(backlogMatch[1]));
       return true;
     }
 

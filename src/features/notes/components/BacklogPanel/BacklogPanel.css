@@ -1,0 +1,106 @@
+/* Бэклог раздела «Мои заметки»: карточки в тёмной теме. */
+
+.backlog {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 0 var(--crm-toolbar-padding-x) 24px;
+  overflow: auto;
+}
+
+.backlog__bar {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.backlog__list {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.backlog-card {
+  display: grid;
+  gap: 8px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--clients-surface);
+}
+
+.backlog-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.backlog-card__type {
+  display: inline-flex;
+  padding: 3px 10px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* «Идея» — бирюзовая, «Задача на перспективу» — янтарная: разные и заметные. */
+.backlog-card__type--idea {
+  border-color: rgb(37 173 162 / 55%);
+  background-color: rgb(37 173 162 / 18%);
+  color: #7fe3d9;
+}
+
+.backlog-card__type--perspective {
+  border-color: rgb(214 158 46 / 55%);
+  background-color: rgb(214 158 46 / 16%);
+  color: #f0c76a;
+}
+
+.backlog-card__date {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.backlog-card__title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.backlog-card__description {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.backlog-card__status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.backlog-card__status a {
+  color: var(--create-button-bg-hover);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.backlog-card__status a:hover {
+  text-decoration: underline;
+}
+
+.backlog-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}

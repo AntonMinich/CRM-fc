@@ -1,0 +1,49 @@
+/* Поле стикеров раздела «Мои заметки». */
+
+.stickers {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 0 var(--crm-toolbar-padding-x) 24px;
+}
+
+.stickers__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+
+.stickers__field {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--clients-surface);
+  overflow: auto;
+}
+
+.stickers__canvas {
+  position: relative;
+  min-width: 100%;
+  min-height: 100%;
+}
+
+.notes-state {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin: 0;
+  padding: 16px var(--crm-toolbar-padding-x);
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.notes-state--empty {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+}
