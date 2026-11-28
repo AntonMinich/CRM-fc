@@ -11,10 +11,11 @@ import { Toast } from '../../../../components/Toast/Toast';
 import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import { useDebouncedValue } from '../../../clients/hooks/useDebouncedValue';
 import type { ResponsibleUser } from '../../../clients/types';
+import { CreateInteractionModal } from '../../../interactions/components/CreateInteractionModal/CreateInteractionModal';
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import { fetchAgenda, fetchAgendaColumn, AGENDA_PAGE_SIZE, type AgendaFilters } from '../../api/tasksApi';
 import {
-  AGENDA_STATUS_LABELS,
+  agendaStatusLabel,
   KANBAN_COLUMNS,
   TASK_FILTERS,
   readTasksView,
@@ -103,6 +104,8 @@ export function TasksSection() {
   const [interactionId, setInteractionId] = useState<string | null>(null);
   /** Краткое подтверждение после создания или закрытия задачи. */
   const [toast, setToast] = useState<{ message: string; version: number } | null>(null);
+  /** Окно создания взаимодействия прямо из раздела «Мои задачи». */
+  const [interactionModalOpen, setInteractionModalOpen] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const requestRef = useRef(0);
 
@@ -253,6 +256,14 @@ export function TasksSection() {
             Создать задачу
           </button>
 
+          <button
+            type="button"
+            className="client-button client-button--secondary tasks-create-interaction"
+            onClick={() => setInteractionModalOpen(true)}
+          >
+            Создать взаимодействие
+          </button>
+
           <div className="tasks-view" role="group" aria-label="Вид раздела">
             {(
               [
@@ -287,21 +298,21 @@ export function TasksSection() {
       </div>
 
       <div className="interactions-board__filters">
-        <div className="interactions__filters" role="group" aria-label="Фильтр по статусу">
-          {TASK_FILTERS.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              className={`interactions__filter${
-                status === item.value ? ' interactions__filter--active' : ''
-              }`}
-              aria-pressed={status === item.value}
-              onClick={() => setStatus(item.value)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <label className="interactions-board__field" htmlFor="tasks-status">
+          <span className="interactions-board__label">Статус</span>
+          <select
+            id="tasks-status"
+            className="interactions-board__control"
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+          >
+            {TASK_FILTERS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
 
         <label className="interactions-board__field" htmlFor="tasks-kind">
           <span className="interactions-board__label">Тип</span>
@@ -454,7 +465,7 @@ export function TasksSection() {
                           item.statusView,
                         )}`}
                       >
-                        {AGENDA_STATUS_LABELS[item.statusView] ?? ''}
+                        {agendaStatusLabel(item.statusView, item.kind)}
                       </span>
                       {/* Второй тег — только у задач, закрытых позже срока. */}
                       {item.late ? <TaskLateTag minutes={item.lateMinutes} /> : null}
@@ -541,7 +552,7 @@ export function TasksSection() {
                             item.statusView,
                           )}`}
                         >
-                          {AGENDA_STATUS_LABELS[item.statusView] ?? ''}
+                          {agendaStatusLabel(item.statusView, item.kind)}
                         </span>
                       </span>
                     </button>
@@ -568,6 +579,17 @@ export function TasksSection() {
       />
 
       <TaskCardModal taskId={cardId} onClose={() => setCardId(null)} onChanged={reload} />
+
+      {/* Создание взаимодействия без перехода на страницу CRM. */}
+      {interactionModalOpen ? (
+        <CreateInteractionModal
+          onClose={() => setInteractionModalOpen(false)}
+          onCreated={() => {
+            setInteractionModalOpen(false);
+            reload();
+          }}
+        />
+      ) : null}
 
       {/* Взаимодействие открывается окном поверх раздела: без перехода на страницу. */}
       <InteractionOverlay

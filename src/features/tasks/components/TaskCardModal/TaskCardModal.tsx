@@ -19,7 +19,7 @@ import {
   fromDateTimeLocalValue,
   toDateTimeLocalValue,
 } from '../../../interactions/utils/interactionDisplay';
-import { TaskApiError, closeTask, fetchTask, updateTask } from '../../api/tasksApi';
+import { TaskApiError, cancelTask, closeTask, fetchTask, updateTask } from '../../api/tasksApi';
 import { TASK_LIMITS, TASK_STATUS_LABELS, formatLateDuration } from '../../config/taskFields';
 import type { Task } from '../../types';
 import { TaskLateTag } from '../TaskLateTag/TaskLateTag';
@@ -225,7 +225,7 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  const isDone = task?.status === 'done';
+  const isDone = task?.status !== 'open';
   /** «Сохранить» активна только при изменениях. */
   const dirty = Boolean(
     task &&
@@ -297,6 +297,22 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
       onClose();
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Не удалось выполнить задачу');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /** Отмена задачи: статус «Отменена», напоминания больше не создаются. */
+  const handleCancel = async () => {
+    if (!task) return;
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await cancelTask(task.id);
+      onChanged();
+      onClose();
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Не удалось отменить задачу');
     } finally {
       setSubmitting(false);
     }
@@ -485,6 +501,14 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
                   disabled={submitting}
                 >
                   Выполнить
+                </button>
+                <button
+                  type="button"
+                  className="client-button client-button--secondary"
+                  onClick={handleCancel}
+                  disabled={submitting}
+                >
+                  Отменить
                 </button>
               </>
             )}

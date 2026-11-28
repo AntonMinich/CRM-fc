@@ -2,6 +2,7 @@ import { NavLink } from 'react-router-dom';
 
 import type { Section } from '../../app/navigation';
 import { CrmIcon } from '../icons/CrmIcon';
+import { NotesIcon } from '../icons/NotesIcon';
 import { ServiceDeskIcon } from '../icons/ServiceDeskIcon';
 import { TasksIcon } from '../icons/TasksIcon';
 import './NavigationItem.css';
@@ -10,6 +11,7 @@ const ICONS = {
   crm: CrmIcon,
   'service-desk': ServiceDeskIcon,
   tasks: TasksIcon,
+  notes: NotesIcon,
 } as const;
 
 interface NavigationItemProps {

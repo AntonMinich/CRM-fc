@@ -33,6 +33,20 @@ export function Toast({ visible, version = 0, tone = 'success', onClose, childre
   const timerRef = useRef<number | null>(null);
   const shownRef = useRef<string | null>(null);
   const resumedRef = useRef(false);
+  const messageRef = useRef<HTMLDivElement | null>(null);
+
+  // Всплывающее сообщение показывается в верхнем слое, чтобы его видели и поверх
+  // открытых модальных окон (например, при создании взаимодействия в карточке).
+  useEffect(() => {
+    if (!visible) return;
+    const node = messageRef.current;
+    if (!node || typeof node.showPopover !== 'function') return;
+    try {
+      if (!node.matches(':popover-open')) node.showPopover();
+    } catch {
+      /* без Popover API сообщение остаётся в обычном слое */
+    }
+  }, [visible, version]);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -77,6 +91,8 @@ export function Toast({ visible, version = 0, tone = 'success', onClose, childre
     <div className="toast" role="status" aria-live="polite">
       {visible ? (
         <div
+          ref={messageRef}
+          popover="manual"
           className={`toast__message${tone === 'error' ? ' toast__message--error' : ''}`}
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}

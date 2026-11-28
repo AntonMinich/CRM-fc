@@ -11,14 +11,15 @@ export const TASK_LIMITS = {
 /** За сколько до срока предупреждает колокольчик (час). */
 export const TASK_SOON_MS = 60 * 60 * 1000;
 
-/** Срок по умолчанию при создании задачи: текущее время плюс час. */
-export const TASK_DEFAULT_LEAD_MS = 60 * 60 * 1000;
+/** Срок по умолчанию при создании задачи: текущее время плюс три часа. */
+export const TASK_DEFAULT_LEAD_MS = 3 * 60 * 60 * 1000;
 
 /** Подписи статусов задачи. */
 export const TASK_STATUS_LABELS: Record<TaskStatusView, string> = {
   open: 'В работе',
   overdue: 'Просрочена',
   done: 'Выполнена',
+  cancelled: 'Отменена',
 };
 
 /** Название тега задачи, закрытой позже срока. */
@@ -49,6 +50,7 @@ export const TASK_FILTERS: readonly { value: TaskStatusView | 'all'; label: stri
   { value: 'open', label: 'В работе' },
   { value: 'overdue', label: 'Просрочены' },
   { value: 'done', label: 'Выполнено' },
+  { value: 'cancelled', label: 'Отменено' },
 ];
 
 /** Колонки канбана в порядке показа. */
@@ -68,6 +70,15 @@ export const AGENDA_STATUS_LABELS: Record<string, string> = {
   planned: 'Запланировано',
   in_progress: 'Выполняется',
 };
+
+/**
+ * Подпись статуса элемента: у отменённой задачи — «Отменена»,
+ * у отменённого взаимодействия — «Отменено».
+ */
+export function agendaStatusLabel(status: string, kind: 'task' | 'interaction'): string {
+  if (status === 'cancelled') return kind === 'interaction' ? 'Отменено' : 'Отменена';
+  return AGENDA_STATUS_LABELS[status] ?? '';
+}
 
 /** Вид раздела: список или канбан. Выбор запоминается в браузере. */
 export type TasksView = 'list' | 'kanban';

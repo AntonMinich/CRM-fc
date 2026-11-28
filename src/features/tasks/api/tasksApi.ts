@@ -229,6 +229,15 @@ export async function closeTask(id: string, signal?: AbortSignal): Promise<Task>
   return toTask(dto);
 }
 
+/** Отмена задачи: доступна только для задачи в работе. */
+export async function cancelTask(id: string, signal?: AbortSignal): Promise<Task> {
+  const dto = await request<TaskDto>(`/tasks/${encodeURIComponent(id)}/cancel`, {
+    method: 'POST',
+    signal,
+  });
+  return toTask(dto);
+}
+
 /** Карточка задачи. */
 export async function fetchTask(id: string, signal?: AbortSignal): Promise<Task> {
   const dto = await request<TaskDto>(`/tasks/${encodeURIComponent(id)}`, { signal });

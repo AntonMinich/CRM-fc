@@ -5,6 +5,7 @@
  */
 
 import { normalizePhone } from './phone.mjs';
+import { normalizeQuotes } from './quotes.mjs';
 
 /** Лимиты длины совпадают с формой, API и CHECK-ограничениями в базе. */
 export const LIMITS = {
@@ -159,7 +160,7 @@ export function validateSupplierPayload(payload) {
   return {
     ok: true,
     data: {
-      name: name.value,
+      name: normalizeQuotes(name.value),
       unp,
       phone: phone.value,
       email: email.value,

@@ -5,8 +5,8 @@
 `Fincode_CRM_Clients_TZ.md` (верхнее меню и справочник клиентов) и
 `Fincode_CRM_Client_Edit_TZ.md` (карточка клиента).
 
-- Боковое меню с двумя разделами (`CRM`, `Service Desk`), верхняя панель,
-  фирменный отпечаток. Интерфейс оформлен в единственной тёмной теме.
+- Боковое меню с разделами (`CRM`, `Service Desk`, «Мои задачи», «Мои заметки»),
+  верхняя панель, фирменный отпечаток. Интерфейс оформлен в единственной тёмной теме.
 - CRM: верхнее меню «Сделки» / «Клиенты» / «Поставщики».
   - «Сделки» — прежний канбан из семи столбцов с суммой `0 BYN` под названием.
   - «Клиенты» — таблица клиентов из базы, поиск по ФИО и номеру телефона, создание
@@ -23,7 +23,8 @@
 
 - React 19 + TypeScript, сборка Vite.
 - `react-router-dom` (BrowserRouter): `/crm/deals`, `/crm/clients`,
-  `/crm/suppliers`, `/service-desk`; `/crm` и `/` ведут на `/crm/deals`.
+  `/crm/suppliers`, `/service-desk`, `/tasks`, `/notes`; `/crm` и `/` ведут на
+  `/crm/deals`.
 - Стили — обычный CSS с токенами в `src/styles/tokens.css`, без UI-библиотек.
 - Сервер — Node.js без внешних зависимостей (`node:http`), база — SQLite через
   встроенный модуль `node:sqlite`. Отдельного сервера БД не требуется.
@@ -199,13 +200,14 @@ src/
   components/Header/           название раздела, подпись, аватар-заглушка
   components/WorkspaceBackground/  фирменный отпечаток справа внизу
   components/Toast/            всплывающее уведомление (role="status")
-  components/icons/            контурные иконки CRM и Service Desk
+  components/icons/            контурные иконки CRM, Service Desk, задач и заметок
   pages/CrmPage.tsx            оболочка CRM: верхнее меню и активная вкладка
   pages/CrmPage.css            контейнер раздела и области вкладки
   pages/crm/DealsTab.tsx       вкладка «Сделки»: канбан
   pages/crm/ClientsTab.tsx     вкладка «Клиенты»: список, поиск, создание, карточка
   pages/crm/SuppliersTab.tsx   вкладка «Поставщики»: пустая область
   pages/ServiceDeskPage.tsx    раздел Service Desk
+  pages/NotesPage.tsx          раздел «Мои заметки»: пустая рабочая область
   features/crm/types.ts        типы канбана, конфигурация и итоги столбца
   features/crm/config/columns.ts   семь столбцов: id, название, порядок, цвет шапки
   features/crm/config/tabs.ts      вкладки CRM: порядок, маршруты, подписи

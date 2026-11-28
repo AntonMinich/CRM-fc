@@ -25,6 +25,7 @@ export const INTERACTION_FIELD_MESSAGES = {
   remindAt: 'Укажите время напоминания',
   remindAtFuture: 'Время напоминания должно быть в будущем',
   remindAtBeforePlan: 'Напоминание не может быть позже планового времени',
+  resultDue: 'Укажите срок внесения результата',
   occurredAt: 'Укажите дату и время',
   occurredAtPast: 'Дата факта не может быть в будущем',
   result: 'Укажите результат',
@@ -35,11 +36,12 @@ export const INTERACTION_FIELD_MESSAGES = {
 export const EMPTY_INTERACTION_FORM: InteractionFormValues = {
   type: 'call',
   plannedAt: '',
+  resultDueAt: '',
   title: '',
   responsibleUserId: '',
   contactId: '',
   planComment: '',
-  reminderOption: 'at_start',
+  reminderOption: 'before_15',
   remindAt: '',
   occurredAt: '',
   resultText: '',
@@ -52,6 +54,7 @@ export const EMPTY_INTERACTION_FORM: InteractionFormValues = {
 export const PLAN_FIELD_ORDER: readonly (keyof InteractionFormValues)[] = [
   'type',
   'plannedAt',
+  'resultDueAt',
   'title',
   'responsibleUserId',
   'contactId',
@@ -73,6 +76,16 @@ export const RESCHEDULE_FIELD_ORDER: readonly (keyof InteractionFormValues)[] = 
   'remindAt',
   'reason',
 ];
+
+/** Срок внесения результата по умолчанию: начало + 3 часа. */
+export const RESULT_DUE_LEAD_MS = 3 * 60 * 60 * 1000;
+
+/** Значение срока внесения результата для поля формы от времени начала. */
+export function defaultResultDue(plannedLocalValue: string): string {
+  const planned = fromDateTimeLocalValue(plannedLocalValue);
+  if (!planned) return '';
+  return toDateTimeLocalValue(new Date(Date.parse(planned) + RESULT_DUE_LEAD_MS).toISOString());
+}
 
 /**
  * Момент напоминания по варианту: «Не напоминать» — null, «В момент начала» —
@@ -147,6 +160,10 @@ export function validatePlanForm(
 
   if (values.responsibleUserId.trim() === '') {
     errors.responsibleUserId = INTERACTION_FIELD_MESSAGES.responsible;
+  }
+
+  if (!fromDateTimeLocalValue(values.resultDueAt)) {
+    errors.resultDueAt = INTERACTION_FIELD_MESSAGES.resultDue;
   }
 
   const remindError = validateReminder(values, planned, now);
@@ -238,6 +255,7 @@ export function toPlanPayload(
     responsible_user_id: values.responsibleUserId,
     plan_comment: optionalText(values.planComment),
     remind_at: computeRemindAt(values),
+    result_due_at: fromDateTimeLocalValue(values.resultDueAt),
     supplier_contact_id: values.contactId ? values.contactId : null,
   };
 }
@@ -248,6 +266,7 @@ export function toPlanUpdatePayload(values: InteractionFormValues): InteractionR
     type: values.type,
     title: values.title.trim(),
     planned_at: fromDateTimeLocalValue(values.plannedAt),
+    result_due_at: fromDateTimeLocalValue(values.resultDueAt),
     responsible_user_id: values.responsibleUserId,
     plan_comment: optionalText(values.planComment),
     remind_at: computeRemindAt(values),
@@ -301,6 +320,7 @@ export function interactionFormValues(
     ...EMPTY_INTERACTION_FORM,
     type: interaction.type,
     plannedAt: toDateTimeLocalValue(interaction.plannedAt),
+    resultDueAt: toDateTimeLocalValue(interaction.resultDueAt),
     title: interaction.title,
     responsibleUserId: interaction.responsibleUserId || responsibleUserId,
     contactId: interaction.supplierContactId ?? '',
@@ -322,6 +342,7 @@ export function mapInteractionServerErrors(
     type: 'type',
     title: 'title',
     planned_at: 'plannedAt',
+    result_due_at: 'resultDueAt',
     responsible_user_id: 'responsibleUserId',
     plan_comment: 'planComment',
     remind_at: 'remindAt',

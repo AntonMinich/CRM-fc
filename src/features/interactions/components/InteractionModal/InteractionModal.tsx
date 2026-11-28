@@ -7,6 +7,7 @@ import type { FormEvent, ReactNode, RefObject, SyntheticEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ResponsibleUser } from '../../../clients/types';
+import { showToastMessage } from '../../../../components/Toast/toastBus';
 import { SupplierContactModal } from '../../../suppliers/components/SupplierContactModal/SupplierContactModal';
 import type { SupplierContact } from '../../../suppliers/types';
 import {
@@ -36,12 +37,14 @@ import {
   interactionStatusKey,
   interactionStatusLabel,
   rescheduleText,
+  toDateTimeLocalValue,
 } from '../../utils/interactionDisplay';
 import {
   EMPTY_INTERACTION_FORM,
   INTERACTION_FIELD_MESSAGES,
   PLAN_FIELD_ORDER,
   RESULT_FIELD_ORDER,
+  defaultResultDue,
   interactionFormValues,
   mapInteractionServerErrors,
   toCreateResultPayload,
@@ -95,6 +98,7 @@ interface InteractionModalProps {
 interface FieldRefs {
   type: RefObject<HTMLSelectElement | null>;
   plannedAt: RefObject<HTMLInputElement | null>;
+  resultDueAt: RefObject<HTMLInputElement | null>;
   title: RefObject<HTMLInputElement | null>;
   responsibleUserId: RefObject<HTMLSelectElement | null>;
   contactId: RefObject<HTMLSelectElement | null>;
@@ -135,10 +139,19 @@ export function InteractionModal({
   const [formError, setFormError] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [contactFormOpen, setContactFormOpen] = useState(false);
+  /** Срок внесения результата правили вручную: за началом больше не следует. */
+  const resultDueTouched = useRef(
+    (() => {
+      if (!interaction?.resultDueAt) return false;
+      const planned = toDateTimeLocalValue(interaction.plannedAt);
+      return toDateTimeLocalValue(interaction.resultDueAt) !== defaultResultDue(planned);
+    })(),
+  );
 
   const refs: FieldRefs = {
     type: useRef<HTMLSelectElement | null>(null),
     plannedAt: useRef<HTMLInputElement | null>(null),
+    resultDueAt: useRef<HTMLInputElement | null>(null),
     title: useRef<HTMLInputElement | null>(null),
     responsibleUserId: useRef<HTMLSelectElement | null>(null),
     contactId: useRef<HTMLSelectElement | null>(null),
@@ -187,7 +200,15 @@ export function InteractionModal({
   };
 
   const updateField = (field: keyof InteractionFormValues, value: string) => {
-    setValues((previous) => ({ ...previous, [field]: value }));
+    if (field === 'resultDueAt') resultDueTouched.current = true;
+    setValues((previous) => {
+      const next = { ...previous, [field]: value };
+      // Срок внесения результата следует за началом, пока его не правили вручную.
+      if (field === 'plannedAt' && !resultDueTouched.current) {
+        next.resultDueAt = defaultResultDue(value);
+      }
+      return next;
+    });
     clearFieldError(field);
   };
 
@@ -279,16 +300,20 @@ export function InteractionModal({
     setSubmitting(true);
     try {
       if (mode === 'plan') {
-        if (isCreate) await createInteraction(toPlanPayload(owner, ownerId, values));
-        else await updateInteraction(interaction.id, toPlanUpdatePayload(values));
+        if (isCreate) {
+          await createInteraction(toPlanPayload(owner, ownerId, values));
+          showToastMessage('Взаимодействие создано');
+        } else await updateInteraction(interaction.id, toPlanUpdatePayload(values));
         setSubmitting(false);
         onSaved();
         return;
       }
 
       if (mode === 'result') {
-        if (isCreate) await createInteraction(toCreateResultPayload(owner, ownerId, values));
-        else if (interaction.status === 'planned') {
+        if (isCreate) {
+          await createInteraction(toCreateResultPayload(owner, ownerId, values));
+          showToastMessage('Взаимодействие создано');
+        } else if (interaction.status === 'planned') {
           await submitInteractionResult(interaction.id, toResultPayload(values));
         } else {
           await updateInteraction(interaction.id, toResultPayload(values));
@@ -397,6 +422,33 @@ export function InteractionModal({
                 {errors.plannedAt ? (
                   <span className="client-field__error" id="interaction-planned-at-error">
                     {errors.plannedAt}
+                  </span>
+                ) : null}
+              </label>
+            ) : null}
+
+            {/* Срок внесения результата — рядом со временем начала. */}
+            {mode === 'plan' ? (
+              <label className="client-field interaction-field--span-6" htmlFor="interaction-result-due">
+                <span className="client-field__label">
+                  Срок внесения результата <span className="client-field__required">*</span>
+                </span>
+                <input
+                  id="interaction-result-due"
+                  className="client-field__input"
+                  type="datetime-local"
+                  ref={refs.resultDueAt}
+                  value={values.resultDueAt}
+                  onChange={(event) => updateField('resultDueAt', event.target.value)}
+                  aria-invalid={Boolean(errors.resultDueAt)}
+                  aria-describedby={
+                    errors.resultDueAt ? 'interaction-result-due-error' : undefined
+                  }
+                  disabled={submitting}
+                />
+                {errors.resultDueAt ? (
+                  <span className="client-field__error" id="interaction-result-due-error">
+                    {errors.resultDueAt}
                   </span>
                 ) : null}
               </label>

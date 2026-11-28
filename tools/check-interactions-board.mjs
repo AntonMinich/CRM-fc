@@ -163,7 +163,9 @@ try {
 
   // Просроченные: плановое время переносится в прошлое напрямую в базе.
   withDb((db) => {
-    const update = db.prepare('UPDATE interactions SET planned_at = ? WHERE id = ?');
+    const update = db.prepare(
+      'UPDATE interactions SET planned_at = ?, result_due_at = NULL WHERE id = ?',
+    );
     update.run(iso(-hours(26)), overdueClient.payload.id);
     update.run(iso(-hours(50)), foreignOverdue.payload.id);
   });
@@ -183,7 +185,8 @@ try {
 
   const planned = await board('status=planned&responsible=all&mine=false&ownerType=all');
   check(
-    planned.total === 4 && planned.items.every((item) => item.status === 'planned'),
+    planned.total === 2 &&
+      planned.items.every((item) => item.status === 'planned' && !item.is_overdue),
     'Фильтр «Запланировано»',
     `всего ${planned.total}`,
   );
@@ -332,6 +335,20 @@ try {
     `${contactForClient.status} ${JSON.stringify(
       contactForClient.payload?.error?.fieldErrors ?? {},
     )}`,
+  );
+
+  // --- Отбор «Отменено» в общем разделе -------------------------------------
+  const cancelled = await api('POST', `/api/interactions/${plannedSupplier.payload.id}/cancel`, {});
+  const cancelledFilter = await board('status=cancelled&responsible=all&mine=false&ownerType=all');
+  const allAgain = await board('status=all&responsible=all&mine=false&ownerType=all');
+  check(
+    cancelled.status === 200 &&
+      cancelledFilter.total === 1 &&
+      cancelledFilter.items[0]?.id === plannedSupplier.payload.id &&
+      cancelledFilter.items[0]?.status === 'cancelled' &&
+      allAgain.total === 5,
+    'Отбор «Отменено» показывает отменённые записи',
+    `отменено ${cancelledFilter.total}, всего ${allAgain.total}`,
   );
 } finally {
   await app.close().catch(() => {});

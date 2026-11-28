@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
 import { formatUnreadBadge } from '../src/components/Header/notificationsApi.ts';
+import { normalizeQuotes } from '../server/quotes.mjs';
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DB_FILE = join(PROJECT_ROOT, 'data', `_check-notifications-${process.pid}.db`);
@@ -67,6 +68,16 @@ const iso = (offset) => new Date(Date.now() + offset).toISOString();
 const OTHER_USER_ID = 'usr-check-notifications-other';
 
 try {
+  // --- Кавычки в тексте -----------------------------------------------------
+  check(
+    normalizeQuotes('ООО “Ромашка”') === 'ООО «Ромашка»' &&
+      normalizeQuotes('"Тест"') === '«Тест»' &&
+      normalizeQuotes('слово "в кавычках"') === 'слово «в кавычках»' &&
+      normalizeQuotes('ООО «Уже»') === 'ООО «Уже»',
+    'Кавычки заменяются на «лапки»',
+    normalizeQuotes('ООО “Ромашка”'),
+  );
+
   // --- Уведомления появляются из существующих действий ---------------------
   const users = await api('GET', '/api/users?selectableAsResponsible=true');
   const responsibleId = users.payload?.items?.[0]?.id ?? '';
@@ -89,6 +100,16 @@ try {
     unp: '100000002',
     phone: '+375291113322',
   });
+  const quotedSupplier = await api('POST', '/api/suppliers', {
+    name: 'ООО “Лапки”',
+    unp: '100000009',
+    phone: '+375291113399',
+  });
+  check(
+    quotedSupplier.status === 201 && quotedSupplier.payload?.name === 'ООО «Лапки»',
+    'Наименование поставщика сохраняется с «лапками»',
+    String(quotedSupplier.payload?.name),
+  );
   const planned = await api('POST', '/api/interactions', {
     client_id: client.payload.id,
     type: 'call',
@@ -104,19 +125,40 @@ try {
   );
 
   const count = await api('GET', '/api/notifications/unread-count');
-  check(count.status === 200 && count.payload?.unread === 4, 'Счётчик непрочитанных', `непрочитано ${count.payload?.unread}`);
+  check(
+    count.status === 200 && count.payload?.unread === 0,
+    'Создание и правка карточек в колокольчик не пишутся',
+    `непрочитано ${count.payload?.unread}`,
+  );
+
+  const emptyList = await api('GET', '/api/notifications?filter=all&limit=20&offset=0');
+  const unreadEmptyList = await api('GET', '/api/notifications?filter=unread&limit=20&offset=0');
+  check(
+    emptyList.status === 200 &&
+      (emptyList.payload?.items ?? []).length === 0 &&
+      emptyList.payload?.hasMore === false &&
+      (unreadEmptyList.payload?.items ?? []).length === 0,
+    'После действий список уведомлений пуст',
+    `элементов ${(emptyList.payload?.items ?? []).length}`,
+  );
+
+  // Свои уведомления для проверки порций, отметок и счётчика.
+  withDb((db) => {
+    const insert = db.prepare(
+      `INSERT INTO notifications (id, user_id, type, title, created_at, read_at, source_key)
+       VALUES (?, ?, 'task', ?, ?, NULL, NULL)`,
+    );
+    insert.run('notif-check-own-1', responsibleId, 'Своё уведомление 1', iso(-hours(3)));
+    insert.run('notif-check-own-2', responsibleId, 'Своё уведомление 2', iso(-hours(2)));
+    insert.run('notif-check-own-3', responsibleId, 'Своё уведомление 3', iso(-hours(1)));
+  });
 
   const all = await api('GET', '/api/notifications?filter=all&limit=20&offset=0');
   const items = all.payload?.items ?? [];
   check(
-    all.status === 200 && items.length === 4 && all.payload?.hasMore === false,
+    all.status === 200 && items.length === 3 && all.payload?.hasMore === false,
     'Список отдаёт все уведомления и признак «есть ещё»',
     `элементов ${items.length}, есть ещё ${all.payload?.hasMore}`,
-  );
-  check(
-    items[0]?.type === 'reminder' && items.some((item) => item.type === 'client') && items.some((item) => item.type === 'supplier'),
-    'В списке есть напоминание и уведомления контрагентов',
-    items.map((item) => item.type).join(', '),
   );
   check(
     items.every((item) => item.is_read === false && item.read_at === null),
@@ -125,7 +167,7 @@ try {
 
   const unreadOnly = await api('GET', '/api/notifications?filter=unread&limit=20&offset=0');
   check(
-    (unreadOnly.payload?.items ?? []).length === 4,
+    (unreadOnly.payload?.items ?? []).length === 3,
     'Фильтр «Непрочитанные»',
     `элементов ${(unreadOnly.payload?.items ?? []).length}`,
   );
@@ -141,11 +183,11 @@ try {
     `элементов ${firstIds.length}, есть ещё ${firstPortion.payload?.hasMore}`,
   );
   check(
-    secondIds.length === 2 && secondPortion.payload?.hasMore === false,
+    secondIds.length === 1 && secondPortion.payload?.hasMore === false,
     'Вторая порция закрывает список',
     `элементов ${secondIds.length}, есть ещё ${secondPortion.payload?.hasMore}`,
   );
-  check(new Set([...firstIds, ...secondIds]).size === 4, 'Порции не повторяют друг друга');
+  check(new Set([...firstIds, ...secondIds]).size === 3, 'Порции не повторяют друг друга');
 
   // --- Чужие уведомления недоступны ---------------------------------------
   const foreignId = 'notif-check-foreign';
@@ -171,7 +213,7 @@ try {
   const afterForeign = await api('GET', '/api/notifications?filter=all&limit=20&offset=0');
   check(
     (afterForeign.payload?.items ?? []).every((item) => item.id !== foreignId) &&
-      afterForeign.payload?.unread === 4,
+      afterForeign.payload?.unread === 3,
     'Чужое уведомление не попадает в список и счётчик',
     `непрочитано ${afterForeign.payload?.unread}`,
   );
@@ -194,14 +236,14 @@ try {
   const repeated = await api('POST', `/api/notifications/${target.id}/read`);
   const afterOne = await api('GET', '/api/notifications/unread-count');
   check(
-    repeated.status === 200 && afterOne.payload?.unread === 3,
+    repeated.status === 200 && afterOne.payload?.unread === 2,
     'Повторная отметка идемпотентна',
     `статус ${repeated.status}, непрочитано ${afterOne.payload?.unread}`,
   );
 
   const unreadAfterOne = await api('GET', '/api/notifications?filter=unread&limit=20&offset=0');
   check(
-    (unreadAfterOne.payload?.items ?? []).length === 3,
+    (unreadAfterOne.payload?.items ?? []).length === 2,
     'Прочитанное уведомление исчезает из фильтра «Непрочитанные»',
     `элементов ${(unreadAfterOne.payload?.items ?? []).length}`,
   );
@@ -218,11 +260,191 @@ try {
     `непрочитано ${afterAll.payload?.unread}`,
   );
   check(
-    (allAfter.payload?.items ?? []).length === 4 &&
+    (allAfter.payload?.items ?? []).length === 3 &&
       (allAfter.payload?.items ?? []).every((item) => item.is_read === true),
     'Прочитанные уведомления остаются в списке «Все»',
     `элементов ${(allAfter.payload?.items ?? []).length}`,
   );
+
+  // --- Напоминание появляется в колокольчике в выбранный момент -----------
+  const baseline = (await api('GET', '/api/notifications/unread-count')).payload?.unread ?? 0;
+  const future = await api('POST', '/api/interactions', {
+    client_id: client.payload.id,
+    type: 'call',
+    title: 'Позвонить позже',
+    planned_at: iso(hours(5)),
+    remind_at: iso(hours(4)),
+    responsible_user_id: responsibleId,
+  });
+  const afterFutureCreate = (await api('GET', '/api/notifications/unread-count')).payload?.unread ?? 0;
+  check(
+    future.status === 201 && afterFutureCreate === baseline,
+    'Создание взаимодействия не пишет в колокольчик',
+    `непрочитано ${afterFutureCreate}`,
+  );
+  await api('GET', '/api/interactions/reminders');
+  const afterFuturePoll = (await api('GET', '/api/notifications/unread-count')).payload?.unread ?? 0;
+  check(
+    afterFuturePoll === baseline,
+    'До момента «Когда напомнить» уведомления нет',
+    `непрочитано ${afterFuturePoll}`,
+  );
+
+  const due = await api('POST', '/api/interactions', {
+    client_id: client.payload.id,
+    type: 'call',
+    title: 'Позвонить сейчас',
+    planned_at: iso(hours(0.5)),
+    remind_at: iso(1500),
+    responsible_user_id: responsibleId,
+  });
+  const afterDueCreate = (await api('GET', '/api/notifications/unread-count')).payload?.unread ?? 0;
+  check(
+    due.status === 201 && afterDueCreate === baseline,
+    'Наступившее напоминание ждёт опроса и не создаётся при создании',
+    `непрочитано ${afterDueCreate}`,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 1800));
+  await api('GET', '/api/interactions/reminders');
+  const afterDuePoll = (await api('GET', '/api/notifications/unread-count')).payload?.unread ?? 0;
+  const dueNotifications = (
+    (await api('GET', '/api/notifications?filter=all&limit=20&offset=0')).payload?.items ?? []
+  ).filter((item) => item.type === 'reminder');
+  check(
+    afterDuePoll === baseline + 1 &&
+      dueNotifications.some((item) => item.title === 'Позвонить сейчас'),
+    'В момент «Когда напомнить» создаётся уведомление в колокольчике',
+    `непрочитано ${afterDuePoll}, напоминаний ${dueNotifications.length}`,
+  );
+
+  // --- Отменённое взаимодействие напоминаний не создаёт --------------------
+  const toCancel = await api('POST', '/api/interactions', {
+    client_id: client.payload.id,
+    type: 'call',
+    title: 'Отменённый звонок',
+    planned_at: iso(hours(0.5)),
+    remind_at: iso(1500),
+    responsible_user_id: responsibleId,
+  });
+  await api('POST', `/api/interactions/${toCancel.payload.id}/cancel`, {});
+  await new Promise((resolve) => setTimeout(resolve, 1800));
+  const remindersAfterCancel = await api('GET', '/api/interactions/reminders');
+  const afterCancelPoll = (await api('GET', '/api/notifications/unread-count')).payload?.unread ?? 0;
+  check(
+    !(remindersAfterCancel.payload?.items ?? []).some((item) => item.id === toCancel.payload.id) &&
+      afterCancelPoll === afterDuePoll,
+    'У отменённого взаимодействия нет напоминаний',
+    `непрочитано ${afterCancelPoll}`,
+  );
+
+  // --- Срок внесения результата: уведомление за час ------------------------
+  const unreadNow = async () =>
+    (await api('GET', '/api/notifications/unread-count')).payload?.unread ?? 0;
+  const hasResultNotice = async () =>
+    (
+      (await api('GET', '/api/notifications?filter=all&limit=50&offset=0')).payload?.items ?? []
+    ).some((item) => item.title === 'Срок внесения результата истекает');
+  const resultBaseline = await unreadNow();
+
+  const lateCreated = await api('POST', '/api/interactions', {
+    client_id: client.payload.id,
+    type: 'call',
+    title: 'Срок меньше часа',
+    planned_at: iso(30 * 60 * 1000),
+    result_due_at: iso(45 * 60 * 1000),
+    responsible_user_id: responsibleId,
+  });
+  await api('GET', '/api/interactions/reminders');
+  check(
+    lateCreated.status === 201 && !(await hasResultNotice()) && (await unreadNow()) === resultBaseline,
+    'Срок меньше часа при создании — уведомления нет',
+  );
+
+  const soonPlan = await api('POST', '/api/interactions', {
+    client_id: client.payload.id,
+    type: 'call',
+    title: 'Срок результата',
+    planned_at: iso(hours(3)),
+    result_due_at: iso(hours(2)),
+    responsible_user_id: responsibleId,
+  });
+  await api('GET', '/api/interactions/reminders');
+  check(!(await hasResultNotice()), 'До последнего часа уведомления нет');
+
+  const planBase = {
+    type: 'call',
+    title: 'Срок результата',
+    planned_at: iso(hours(3)),
+    responsible_user_id: responsibleId,
+    remind_at: null,
+  };
+  const shortened = await api('PATCH', `/api/interactions/${soonPlan.payload.id}`, {
+    ...planBase,
+    result_due_at: iso(30 * 60 * 1000),
+  });
+  await api('GET', '/api/interactions/reminders');
+  check(
+    shortened.status === 200 && (await hasResultNotice()) && (await unreadNow()) === resultBaseline + 1,
+    'За час до срока результата создаётся уведомление',
+  );
+  await api('GET', '/api/interactions/reminders');
+  check(
+    (await unreadNow()) === resultBaseline + 1,
+    'Повторный опрос не дублирует уведомление о сроке результата',
+  );
+
+  await api('PATCH', `/api/interactions/${soonPlan.payload.id}`, {
+    ...planBase,
+    result_due_at: iso(hours(3)),
+  });
+  await api('GET', '/api/interactions/reminders');
+  check(
+    !(await hasResultNotice()) && (await unreadNow()) === resultBaseline,
+    'Срок отодвинут — уведомление снято',
+  );
+
+  await api('PATCH', `/api/interactions/${soonPlan.payload.id}`, {
+    ...planBase,
+    result_due_at: iso(-60 * 1000),
+  });
+  await api('GET', '/api/interactions/reminders');
+  check(
+    !(await hasResultNotice()) && (await unreadNow()) === resultBaseline,
+    'У просроченного взаимодействия уведомления о сроке нет',
+  );
+
+  await api('POST', `/api/interactions/${soonPlan.payload.id}/cancel`, {});
+  await api('GET', '/api/interactions/reminders');
+  check(!(await hasResultNotice()), 'У отменённого взаимодействия уведомления о сроке нет');
+
+  const donePlan = await api('POST', '/api/interactions', {
+    client_id: client.payload.id,
+    type: 'call',
+    title: 'Завершённый срок',
+    planned_at: iso(hours(3)),
+    result_due_at: iso(hours(2)),
+    responsible_user_id: responsibleId,
+  });
+  await api('PATCH', `/api/interactions/${donePlan.payload.id}`, {
+    ...planBase,
+    title: 'Завершённый срок',
+    result_due_at: iso(30 * 60 * 1000),
+  });
+  await api('GET', '/api/interactions/reminders');
+  check(await hasResultNotice(), 'Уведомление создано перед внесением результата');
+  const completed = await api('POST', `/api/interactions/${donePlan.payload.id}/result`, {
+    type: 'call',
+    title: 'Завершённый срок',
+    occurred_at: iso(-60 * 1000),
+    result_text: 'Результат внесён',
+  });
+  check(
+    completed.status === 200 && completed.payload?.status === 'done',
+    'Результат внесён в запланированное взаимодействие',
+    `${completed.status}, статус ${completed.payload?.status}`,
+  );
+  await api('GET', '/api/interactions/reminders');
+  check(!(await hasResultNotice()), 'У завершённого взаимодействия уведомления о сроке нет');
 
   // --- Бейдж ---------------------------------------------------------------
   check(

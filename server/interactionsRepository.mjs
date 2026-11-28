@@ -21,6 +21,20 @@ export const REMINDER_REPEAT_MS = 24 * 60 * 60 * 1000;
 /** Сколько длится встреча: в это окно взаимодействие считается «Выполняется». */
 export const INTERACTION_IN_PROGRESS_MS = 60 * 60 * 1000;
 
+/** Срок внесения результата по умолчанию: начало + три часа. */
+export const RESULT_DUE_DEFAULT_MS = 3 * 60 * 60 * 1000;
+
+/** За сколько до срока внесения результата предупреждает колокольчик. */
+export const RESULT_DUE_SOON_MS = 60 * 60 * 1000;
+
+/** Срок внесения результата: сохранённый или начало + три часа для старых записей. */
+export function resultDueTime(row) {
+  const saved = Date.parse(row.result_due_at ?? '');
+  if (Number.isFinite(saved)) return saved;
+  const planned = Date.parse(row.planned_at ?? '');
+  return Number.isFinite(planned) ? planned + RESULT_DUE_DEFAULT_MS : null;
+}
+
 const INTERACTION_SELECT = `
   SELECT i.*,
          u.last_name AS responsible_last_name,
@@ -75,14 +89,17 @@ function nextTimestamp(previousIso) {
 /**
  * Статус взаимодействия по времени — единый расчёт для таблиц, фильтров,
  * счётчика просроченных, карточек и уведомлений:
- * до начала «Запланировано», с начала и час после — «Выполняется», позже «Просрочено».
+ * до начала «Запланировано», до срока внесения результата «Выполняется»,
+ * позже срока внесения результата «Просрочено».
  */
 export function interactionStatus(row, now = Date.now()) {
   if (row.status !== 'planned') return row.status;
   if (!row.planned_at) return 'planned';
   const planned = Date.parse(row.planned_at);
   if (!Number.isFinite(planned) || planned > now) return 'planned';
-  return now - planned <= INTERACTION_IN_PROGRESS_MS ? 'in_progress' : 'overdue';
+  const due = resultDueTime(row);
+  if (!Number.isFinite(due)) return 'in_progress';
+  return now <= due ? 'in_progress' : 'overdue';
 }
 
 /** Запланированное взаимодействие с прошедшим часом после начала просрочено. */
@@ -116,6 +133,7 @@ export function toInteractionResponse(
   row,
   { now = Date.now(), currentUserId = null, rescheduleCount = 0 } = {},
 ) {
+  const due = resultDueTime(row);
   return {
     id: row.id,
     client_id: row.client_id ?? null,
@@ -123,6 +141,8 @@ export function toInteractionResponse(
     type: row.type,
     title: row.title,
     planned_at: row.planned_at ?? null,
+    /** Срок внесения результата: для старых записей — начало + три часа. */
+    result_due_at: Number.isFinite(due) ? new Date(due).toISOString() : null,
     status: row.status,
     responsible_user_id: row.responsible_user_id,
     responsible_full_name: fullName(
@@ -385,10 +405,10 @@ export function createPlannedInteraction(owner, data, currentUserId) {
 
   db.prepare(
     `INSERT INTO interactions
-       (id, client_id, supplier_id, type, title, planned_at, status, responsible_user_id,
-        plan_comment, remind_at, reminder_shown_at, reminder_dismissed, supplier_contact_id,
-        created_by_user_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?, NULL, 0, ?, ?, ?, ?)`,
+       (id, client_id, supplier_id, type, title, planned_at, result_due_at, status,
+        responsible_user_id, plan_comment, remind_at, reminder_shown_at, reminder_dismissed,
+        supplier_contact_id, created_by_user_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?, NULL, 0, ?, ?, ?, ?)`,
   ).run(
     id,
     owner.clientId ?? null,
@@ -396,6 +416,7 @@ export function createPlannedInteraction(owner, data, currentUserId) {
     data.type,
     data.title,
     data.planned_at,
+    data.result_due_at ?? null,
     data.responsible_user_id,
     data.plan_comment,
     data.remind_at,
@@ -477,6 +498,7 @@ export function updatePlan(id, data, currentUserId) {
           SET type = ?,
               title = ?,
               planned_at = ?,
+              result_due_at = ?,
               responsible_user_id = ?,
               plan_comment = ?,
               remind_at = ?,
@@ -489,6 +511,7 @@ export function updatePlan(id, data, currentUserId) {
       data.type,
       data.title,
       data.planned_at,
+      data.result_due_at ?? null,
       data.responsible_user_id,
       data.plan_comment,
       data.remind_at,
@@ -701,6 +724,15 @@ export function listDueReminders(userId, now = Date.now()) {
       const overdue = plannedAt !== null && Number.isFinite(plannedAt) && plannedAt <= now;
       return overdue && now - shownAt >= REMINDER_REPEAT_MS;
     })
+    .map((row) => toInteractionResponse(row, { now, currentUserId: userId }));
+}
+
+/** Плановые взаимодействия ответственного: уведомление о сроке внесения результата. */
+export function listPlannedForResultDue(userId, now = Date.now()) {
+  if (!userId) return [];
+  return getDb()
+    .prepare(`${INTERACTION_SELECT} WHERE i.responsible_user_id = ? AND i.status = 'planned'`)
+    .all(userId)
     .map((row) => toInteractionResponse(row, { now, currentUserId: userId }));
 }
 

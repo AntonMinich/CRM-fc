@@ -1,6 +1,6 @@
-/** Разделы оболочки: CRM, Service Desk и «Мои задачи». */
+/** Разделы оболочки: CRM, Service Desk, «Мои задачи» и «Мои заметки». */
 
-export type SectionId = 'crm' | 'service-desk' | 'tasks';
+export type SectionId = 'crm' | 'service-desk' | 'tasks' | 'notes';
 
 export interface Section {
   id: SectionId;
@@ -16,6 +16,7 @@ export const SECTIONS: readonly Section[] = [
   { id: 'crm', path: '/crm', label: 'CRM', title: 'CRM' },
   { id: 'service-desk', path: '/service-desk', label: 'Service Desk', title: 'Service Desk' },
   { id: 'tasks', path: '/tasks', label: 'Мои задачи', title: 'Мои задачи' },
+  { id: 'notes', path: '/notes', label: 'Мои заметки', title: 'Мои заметки' },
 ];
 
 /** Корень приложения ведёт в CRM. */

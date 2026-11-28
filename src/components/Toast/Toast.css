@@ -30,6 +30,15 @@
   animation: toast-in 0.15s ease-out;
 }
 
+/* Верхний слой: сообщение видно и поверх модальных окон карточек. */
+.toast__message[popover] {
+  inset: auto;
+  right: var(--toast-offset);
+  bottom: var(--toast-offset);
+  margin: 0;
+  overflow: visible;
+}
+
 .toast__icon {
   display: flex;
   flex: none;

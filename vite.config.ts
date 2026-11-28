@@ -10,7 +10,8 @@ export default defineConfig({
   appType: 'spa',
   server: {
     port: 5173,
-    open: true,
+    // Браузер открываем только по просьбе: сборка и запуск страницу не открывают.
+    open: false,
     // Запросы к API уходят на сервер приложения (запускается вместе с dev).
     proxy: {
       '/api': {

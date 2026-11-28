@@ -4,6 +4,8 @@
  * (src/features/interactions/utils/validateInteractionForm.ts).
  */
 
+import { RESULT_DUE_DEFAULT_MS } from './interactionsRepository.mjs';
+
 /** Лимиты длины: те же значения в форме, API и базе. */
 export const INTERACTION_LIMITS = {
   title: 200,
@@ -29,6 +31,7 @@ export const INTERACTION_FIELD_MESSAGES = {
   remindAt: 'Укажите время напоминания',
   remindAtFuture: 'Время напоминания должно быть в будущем',
   remindAtBeforePlan: 'Напоминание не может быть позже планового времени',
+  resultDue: 'Укажите срок внесения результата',
   occurredAt: 'Укажите дату и время',
   occurredAtPast: 'Дата факта не может быть в будущем',
   result: 'Укажите результат',
@@ -145,6 +148,12 @@ export function validatePlanPayload(payload, { now = Date.now(), requireFuture =
   const reminder = validateReminder(body, plannedAt.time, now, requireFuture);
   if (reminder.error) fieldErrors.remind_at = reminder.error;
 
+  // Срок внесения результата необязателен в запросе: по умолчанию начало + 3 часа.
+  const resultDue = asTimestamp(body.result_due_at);
+  if (resultDue.error || resultDue.invalid) {
+    fieldErrors.result_due_at = INTERACTION_FIELD_MESSAGES.resultDue;
+  }
+
   if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
 
   return {
@@ -153,6 +162,9 @@ export function validatePlanPayload(payload, { now = Date.now(), requireFuture =
       type,
       title: title.value,
       planned_at: plannedAt.value,
+      result_due_at:
+        resultDue.value ??
+        new Date(plannedAt.time + RESULT_DUE_DEFAULT_MS).toISOString(),
       responsible_user_id: responsibleUserId,
       plan_comment: comment.value,
       remind_at: reminder.value,

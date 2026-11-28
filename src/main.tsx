@@ -6,6 +6,10 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 
 import App from './App';
+import { installQuoteNormalization } from './utils/quotes';
+
+// Кавычки при вводе и вставке заменяются на «лапки» во всех полях.
+installQuoteNormalization();
 
 const container = document.getElementById('root');
 

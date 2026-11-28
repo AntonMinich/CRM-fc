@@ -39,8 +39,8 @@ const ROUTES = [
   { name: 'crm-suppliers', path: '/crm/suppliers', title: 'CRM', tab: 'Поставщики' },
   { name: 'service-desk', path: '/service-desk', title: 'Service Desk' },
 ];
-const KANBAN_TITLES = Array.from({ length: 7 }, (_, index) => `Столбец ${index + 1}`);
-const KANBAN_IDS = Array.from({ length: 7 }, (_, index) => `column-${index + 1}`);
+const KANBAN_TITLES = Array.from({ length: 5 }, (_, index) => `Столбец ${index + 1}`);
+const KANBAN_IDS = Array.from({ length: 5 }, (_, index) => `auto-${index + 1}`);
 const CREATE_NOTICE_TEXT = 'Форма создания будет добавлена на следующем этапе';
 const CLIENTS_EMPTY_TEXT = 'Клиенты пока не созданы';
 const CLIENTS_NOT_FOUND_TEXT = 'Клиенты не найдены';
@@ -364,7 +364,7 @@ async function checkLayout(page, engine, viewport, route) {
     check(data.hasCreateButton, `${label} кнопка «Создать» отсутствует`);
     check(data.createButtonText === 'Создать', `${label} подпись кнопки: ${data.createButtonText}`);
     check(data.boardPresent, `${label} доска канбана отсутствует`);
-    check(data.columnCount === 7, `${label} столбцов: ${data.columnCount}`);
+    check(data.columnCount === 5, `${label} столбцов: ${data.columnCount}`);
     check(
       data.columnIds.join('|') === KANBAN_IDS.join('|'),
       `${label} идентификаторы столбцов: ${data.columnIds.join('|')}`,
@@ -382,7 +382,7 @@ async function checkLayout(page, engine, viewport, route) {
       `${label} у шапки нет цвета: ${data.columnHeaderColors.join('|')}`,
     );
     check(
-      new Set(data.columnHeaderColors).size === 7,
+      new Set(data.columnHeaderColors).size === 5,
       `${label} цвета шапок повторяются: ${data.columnHeaderColors.join('|')}`,
     );
     check(data.columnRows === 1, `${label} столбцы не в один ряд: ${data.columnRows}`);
@@ -483,7 +483,7 @@ async function checkLayout(page, engine, viewport, route) {
     );
 
     if (route.name === 'crm-deals') {
-      check(data.columnCount === 7, `${label} столбцов: ${data.columnCount}`);
+      check(data.columnCount === 5, `${label} столбцов: ${data.columnCount}`);
       check(data.columnRows === 1, `${label} столбцы не в один ряд: ${data.columnRows}`);
       check(data.boardScrolls, `${label} доска не прокручивается на узком экране`);
       check(

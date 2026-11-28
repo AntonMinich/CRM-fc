@@ -3,8 +3,8 @@
  * Контракт повторяет остальные разделы: сервер — snake_case, интерфейс — camelCase.
  */
 
-/** Статус задачи для показа: «В работе», «Просрочена», «Выполнена». */
-export type TaskStatusView = 'open' | 'overdue' | 'done';
+/** Статус задачи для показа: «В работе», «Просрочена», «Выполнена», «Отменена». */
+export type TaskStatusView = 'open' | 'overdue' | 'done' | 'cancelled';
 
 /** Колонка канбана по сроку задачи. */
 export type TaskColumn = 'today' | 'tomorrow' | 'week' | 'later' | 'done';
@@ -21,7 +21,7 @@ export interface TaskDto {
   title: string;
   description: string | null;
   due_at: string;
-  status: 'open' | 'done';
+  status: 'open' | 'done' | 'cancelled';
   status_view: TaskStatusView;
   column: TaskColumn;
   responsible_user_id: string;
@@ -67,7 +67,7 @@ export interface Task {
   title: string;
   description: string | null;
   dueAt: string;
-  status: 'open' | 'done';
+  status: 'open' | 'done' | 'cancelled';
   statusView: TaskStatusView;
   column: TaskColumn;
   responsibleUserId: string;

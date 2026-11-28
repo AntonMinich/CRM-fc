@@ -69,6 +69,7 @@ import {
 import { filterSuppliers, parseSupplierQuery } from './suppliersSearch.mjs';
 import { validateSupplierPayload } from './suppliersValidation.mjs';
 import {
+  RESULT_DUE_SOON_MS,
   cancelInteraction,
   completeInteraction,
   completeWithoutPlan,
@@ -79,6 +80,7 @@ import {
   listAllInteractions,
   listDueReminders,
   listInteractions,
+  listPlannedForResultDue,
   listReschedules,
   markReminderShown,
   rescheduleInteraction,
@@ -107,7 +109,7 @@ import {
 } from './notificationsRepository.mjs';
 import {
   AGENDA_PAGE_SIZE,
-  TASK_SOON_MS,
+  cancelTask,
   closeTask,
   createTask,
   dueTaskNotifications,
@@ -148,9 +150,10 @@ const INTERACTION_ACTION_PATTERN = /^\/api\/interactions\/([^/]+)\/(reschedule|r
 /** Отметка уведомления прочитанным: /api/notifications/{id}/read. */
 const NOTIFICATION_READ_PATTERN = /^\/api\/notifications\/([^/]+)\/read$/;
 
-/** Задачи: /api/tasks/{id} и /api/tasks/{id}/close. */
+/** Задачи: /api/tasks/{id}, /api/tasks/{id}/close и /api/tasks/{id}/cancel. */
 const TASK_ITEM_PATTERN = /^\/api\/tasks\/([^/]+)$/;
 const TASK_CLOSE_PATTERN = /^\/api\/tasks\/([^/]+)\/close$/;
+const TASK_CANCEL_PATTERN = /^\/api\/tasks\/([^/]+)\/cancel$/;
 
 
 /** Ошибка с HTTP-статусом, ошибками полей и дополнительными данными ответа. */
@@ -274,7 +277,7 @@ async function handleCreateClient(req, res) {
   if (result.status === 'duplicate') {
     throw duplicatePhoneError(result.duplicate);
   }
-  notifyClientEvent(result.client, 'Клиент создан');
+  // Создание клиента в колокольчик не пишем: только всплывающее уведомление.
   sendJson(res, 201, result.client);
 }
 
@@ -335,7 +338,7 @@ async function handleUpdateClient(req, res, id) {
     throw duplicatePhoneError(result.duplicate);
   }
 
-  notifyClientEvent(result.client, 'Изменения сохранены');
+  // Правка карточки клиента в колокольчик не пишется: только всплывающее уведомление.
   sendJson(res, 200, result.client);
 }
 
@@ -394,7 +397,7 @@ async function handleCreateSupplier(req, res) {
   if (result.status === 'duplicate_unp') {
     throw duplicateSupplierUnpError(result.duplicate);
   }
-  notifySupplierEvent(result.supplier, 'Поставщик создан');
+  // Создание поставщика в колокольчик не пишем: только всплывающее уведомление.
   sendSupplier(res, 201, result);
 }
 
@@ -444,7 +447,7 @@ async function handleUpdateSupplier(req, res, id) {
     throw duplicateSupplierUnpError(result.duplicate);
   }
 
-  notifySupplierEvent(result.supplier, 'Изменения сохранены');
+  // Правка карточки поставщика в колокольчик не пишется: только всплывающее уведомление.
   sendSupplier(res, 200, result);
 }
 
@@ -615,7 +618,8 @@ function sendInteractionResult(res, result, statusCode = 200) {
       supplier_contact_id: 'Выберите контактное лицо',
     });
   }
-  notifyInteractionReminder(result.interaction);
+  // В колокольчик напоминание о взаимодействии попадает только в момент,
+  // выбранный в «Когда напомнить»: при создании уведомления нет.
   sendJson(res, statusCode, result.interaction);
 }
 
@@ -685,14 +689,18 @@ async function handleUpdateInteraction(req, res, id) {
         responsible_user_id: 'Выберите ответственного',
       });
     }
-    sendInteractionResult(res, updatePlan(id, validation.data, currentUserId));
+    const result = updatePlan(id, validation.data, currentUserId);
+    if (result.status === 'ok') dropInteractionReminderNotifications(id);
+    sendInteractionResult(res, result);
     return;
   }
 
   if (found.row.status === 'done') {
     const validation = validateResultPayload(body);
     assertValidation(validation);
-    sendInteractionResult(res, updateResult(id, validation.data, currentUserId));
+    const result = updateResult(id, validation.data, currentUserId);
+    if (result.status === 'ok') dropInteractionReminderNotifications(id);
+    sendInteractionResult(res, result);
     return;
   }
 
@@ -705,7 +713,9 @@ async function handleRescheduleInteraction(req, res, id) {
   const body = await readJsonBody(req);
   const validation = validateReschedulePayload(body);
   assertValidation(validation);
-  sendInteractionResult(res, rescheduleInteraction(id, validation.data, getCurrentUserId()));
+  const result = rescheduleInteraction(id, validation.data, getCurrentUserId());
+  if (result.status === 'ok') dropInteractionReminderNotifications(id);
+  sendInteractionResult(res, result);
 }
 
 /** Внесение результата в запланированное взаимодействие. */
@@ -713,7 +723,9 @@ async function handleInteractionResult(req, res, id) {
   const body = await readJsonBody(req);
   const validation = validateResultPayload(body);
   assertValidation(validation);
-  sendInteractionResult(res, completeInteraction(id, validation.data, getCurrentUserId()));
+  const result = completeInteraction(id, validation.data, getCurrentUserId());
+  if (result.status === 'ok') dropInteractionReminderNotifications(id);
+  sendInteractionResult(res, result);
 }
 
 /** Отмена запланированного взаимодействия. */
@@ -721,7 +733,9 @@ async function handleCancelInteraction(req, res, id) {
   const body = await readJsonBody(req);
   const validation = validateCancelPayload(body);
   assertValidation(validation);
-  sendInteractionResult(res, cancelInteraction(id, validation.data));
+  const result = cancelInteraction(id, validation.data);
+  if (result.status === 'ok') dropInteractionReminderNotifications(id);
+  sendInteractionResult(res, result);
 }
 
 /** Общий список взаимодействий клиентов и поставщиков: фильтры, поиск, страницы. */
@@ -747,11 +761,16 @@ function handleListAllInteractions(url, res) {
 /** Наступившие напоминания текущего пользователя и сроки задач. */
 function handleListReminders(res) {
   const userId = getCurrentUserId();
-  // Планировщик напоминаний: вместе с взаимодействиями проверяются сроки задач.
-  if (userId) {
-    for (const { task, kind } of dueTaskNotifications(userId)) notifyTaskDue(task, kind);
+  if (!userId) {
+    sendJson(res, 200, { items: [] });
+    return;
   }
-  sendJson(res, 200, { items: userId ? listDueReminders(userId) : [] });
+  // Планировщик: сроки задач, напоминания и сроки внесения результата.
+  for (const { task, kind } of dueTaskNotifications(userId)) notifyTaskDue(task, kind);
+  for (const interaction of listPlannedForResultDue(userId)) notifyInteractionResultSoon(interaction);
+  const due = listDueReminders(userId);
+  for (const interaction of due) notifyInteractionReminder(interaction);
+  sendJson(res, 200, { items: due });
 }
 
 /** Отметка о показе или закрытии напоминания. */
@@ -779,37 +798,59 @@ function counterpartyLink(section, id, tab = null, interactionId = null) {
   return `/crm/${section}?${params.toString()}`;
 }
 
-/** Создание и сохранение клиента попадают в колокольчик. */
-function notifyClientEvent(client, title) {
-  if (!client) return;
-  notifyUser({
-    userId: getCurrentUserId(),
-    type: 'client',
-    title,
-    body: clientFullName(client),
-    entityType: 'client',
-    entityId: client.id,
-    link: counterpartyLink('clients', client.id),
-  });
+/** Снятие напоминаний взаимодействия: план изменён, выполнен или отменён. */
+function dropInteractionReminderNotifications(id) {
+  deleteNotificationsBySourcePrefix(`interaction-reminder:${id}:`);
+  deleteNotificationsBySourcePrefix(`interaction-result-soon:${id}:`);
 }
 
-/** Создание и сохранение поставщика попадают в колокольчик. */
-function notifySupplierEvent(supplier, title) {
-  if (!supplier) return;
+/**
+ * Уведомление за час до срока внесения результата: пишется планировщиком, когда
+ * до срока осталось меньше часа. Позднее создание (срок был ближе часа уже при
+ * создании) и завершённые/отменённые записи пропускаются.
+ */
+function notifyInteractionResultSoon(interaction, now = Date.now()) {
+  if (!interaction) return;
+  const prefix = `interaction-result-soon:${interaction.id}:`;
+  // Завершённое, отменённое и просроченное — уведомления не держим.
+  if (interaction.status !== 'planned') {
+    deleteNotificationsBySourcePrefix(prefix);
+    return;
+  }
+  const due = Date.parse(interaction.result_due_at ?? '');
+  if (!Number.isFinite(due)) return;
+  if (due <= now) {
+    deleteNotificationsBySourcePrefix(prefix);
+    return;
+  }
+  if (due - now > RESULT_DUE_SOON_MS) return;
+  const created = Date.parse(interaction.created_at ?? '');
+  const updated = Date.parse(interaction.updated_at ?? '');
+  const editedSinceCreation =
+    Number.isFinite(created) && Number.isFinite(updated) && updated > created;
+  if (!editedSinceCreation && Number.isFinite(created) && due - created < RESULT_DUE_SOON_MS) return;
+
+  const section = interaction.client_id ? 'clients' : 'suppliers';
+  const ownerId = interaction.client_id ?? interaction.supplier_id;
+  const ownerName = interaction.client_name ?? interaction.supplier_name ?? '';
   notifyUser({
-    userId: getCurrentUserId(),
-    type: 'supplier',
-    title,
-    body: supplier.name ?? null,
-    entityType: 'supplier',
-    entityId: supplier.id,
-    link: counterpartyLink('suppliers', supplier.id),
+    userId: interaction.responsible_user_id,
+    type: 'reminder',
+    title: 'Срок внесения результата истекает',
+    body: ownerName ? `${interaction.title} · ${ownerName}` : interaction.title,
+    entityType: 'interaction',
+    entityId: interaction.id,
+    link: counterpartyLink(section, ownerId, 'interactions', interaction.id),
+    sourceKey: `interaction-result-soon:${interaction.id}:${interaction.result_due_at}`,
   });
 }
 
 /** Напоминание о взаимодействии: одна запись на время напоминания. */
 function notifyInteractionReminder(interaction) {
   if (!interaction || !interaction.remind_at || interaction.status !== 'planned') return;
+  // До выбранного момента напоминание в колокольчик не пишем.
+  const remindTime = Date.parse(interaction.remind_at);
+  if (!Number.isFinite(remindTime) || remindTime > Date.now()) return;
   const userId = interaction.responsible_user_id ?? getCurrentUserId();
   if (!userId) return;
   const section = interaction.client_id ? 'clients' : 'suppliers';
@@ -885,16 +926,6 @@ function notifyTaskDue(task, kind) {
     link: '/tasks',
     sourceKey: `${overdue ? 'task-overdue' : 'task-soon'}:${task.id}`,
   });
-}
-
-/** Уведомления при создании задачи: если срок уже близко, пишем сразу. */
-function notifyTaskOnCreate(task) {
-  if (!task || task.status === 'done') return;
-  const due = Date.parse(task.due_at);
-  if (!Number.isFinite(due)) return;
-  const left = due - Date.now();
-  if (left <= 0) notifyTaskDue(task, 'overdue');
-  else if (left <= TASK_SOON_MS) notifyTaskDue(task, 'soon');
 }
 
 /** Пересчёт уведомлений задачи после смены срока: старые удаляются. */
@@ -1016,7 +1047,6 @@ async function handleCreateTask(req, res) {
   }
 
   const result = createTask(data, getCurrentUserId());
-  notifyTaskOnCreate(result.task);
   sendJson(res, 201, result.task);
 }
 
@@ -1024,15 +1054,30 @@ async function handleCreateTask(req, res) {
 function handleCloseTask(res, id) {
   const result = closeTask(id);
   if (result.status === 'not_found') throw new HttpError(404, 'Задача не найдена');
+  if (result.status === 'invalid_status') {
+    throw new HttpError(409, 'Отменённую задачу нельзя выполнить');
+  }
   sendJson(res, 200, result.task);
 }
 
-/** Правка задачи: те же проверки, что при создании; выполненную менять нельзя. */
+/** Отмена задачи: действие доступно только для задачи в работе. */
+function handleCancelTask(res, id) {
+  const result = cancelTask(id);
+  if (result.status === 'not_found') throw new HttpError(404, 'Задача не найдена');
+  if (result.status === 'invalid_status') {
+    throw new HttpError(409, 'Отменить можно только задачу в работе');
+  }
+  // У отменённой задачи напоминаний быть не должно: снимаем уже созданные.
+  resetTaskNotifications(id);
+  sendJson(res, 200, result.task);
+}
+
+/** Правка задачи: те же проверки, что при создании; завершённую менять нельзя. */
 async function handleUpdateTask(req, res, id) {
   const found = getTaskById(id);
   if (!found) throw new HttpError(404, 'Задача не найдена');
-  if (found.row.status === 'done') {
-    throw new HttpError(409, 'Выполненную задачу нельзя изменить');
+  if (found.row.status !== 'open') {
+    throw new HttpError(409, 'Завершённую задачу нельзя изменить');
   }
 
   const body = await readJsonBody(req);
@@ -1052,13 +1097,12 @@ async function handleUpdateTask(req, res, id) {
   });
   if (result.status === 'not_found') throw new HttpError(404, 'Задача не найдена');
   if (result.status === 'invalid_status') {
-    throw new HttpError(409, 'Выполненную задачу нельзя изменить');
+    throw new HttpError(409, 'Завершённую задачу нельзя изменить');
   }
 
   // Новый срок — уведомления «скоро истекает» и «просрочена» пересчитываются.
   if (result.dueChanged) {
     resetTaskNotifications(id);
-    notifyTaskOnCreate(result.task);
   }
   sendJson(res, 200, result.task);
 }
@@ -1174,6 +1218,12 @@ export async function handleApiRequest(req, res, url) {
     const taskCloseMatch = TASK_CLOSE_PATTERN.exec(pathname);
     if (taskCloseMatch && req.method === 'POST') {
       handleCloseTask(res, decodeURIComponent(taskCloseMatch[1]));
+      return true;
+    }
+
+    const taskCancelMatch = TASK_CANCEL_PATTERN.exec(pathname);
+    if (taskCancelMatch && req.method === 'POST') {
+      handleCancelTask(res, decodeURIComponent(taskCancelMatch[1]));
       return true;
     }
 

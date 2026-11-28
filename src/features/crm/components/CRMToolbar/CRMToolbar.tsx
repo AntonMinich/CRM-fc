@@ -1,19 +1,23 @@
 import { CreateButton } from '../CreateButton/CreateButton';
+import { CrmTypeSelect } from '../CrmTypeSelect/CrmTypeSelect';
+import type { DealsCrmType } from '../../config/crmType';
 import './CRMToolbar.css';
 
 interface CRMToolbarProps {
   onCreate: () => void;
+  /** Тип CRM: от него зависит число столбцов канбана. */
+  crmType: DealsCrmType;
+  onCrmTypeChange: (value: DealsCrmType) => void;
 }
 
 /**
- * Панель действий CRM: кнопка «Создать» слева и неброская подпись «Канбан»
- * справа. Подпись не является переключателем представлений.
+ * Панель действий CRM: кнопка «Создать» и выбор CRM сразу справа от неё.
  */
-export function CRMToolbar({ onCreate }: CRMToolbarProps) {
+export function CRMToolbar({ onCreate, crmType, onCrmTypeChange }: CRMToolbarProps) {
   return (
     <div className="crm-toolbar">
       <CreateButton onClick={onCreate} />
-      <span className="crm-toolbar__caption">Канбан</span>
+      <CrmTypeSelect value={crmType} onChange={onCrmTypeChange} />
     </div>
   );
 }

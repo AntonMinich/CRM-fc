@@ -15,7 +15,7 @@ import type { ResponsibleUser } from '../../../clients/types';
 import { fetchSupplierContacts, fetchSuppliers } from '../../../suppliers/api/suppliersApi';
 import type { SupplierContact } from '../../../suppliers/types';
 import { fetchAllInteractions } from '../../api/interactionsApi';
-import { FILTERS, typeLabel } from '../../config/interactionFields';
+import { BOARD_FILTERS, typeLabel } from '../../config/interactionFields';
 import { setInteractionsOverdue } from '../../store/interactionsBadge';
 import type {
   Interaction,
@@ -408,21 +408,21 @@ export function InteractionsBoard() {
       </div>
 
       <div className="interactions-board__filters">
-        <div className="interactions__filters" role="group" aria-label="Фильтр по статусу">
-          {FILTERS.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              className={`interactions__filter${
-                status === item.value ? ' interactions__filter--active' : ''
-              }`}
-              aria-pressed={status === item.value}
-              onClick={() => setStatus(item.value)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <label className="interactions-board__field" htmlFor="board-status">
+          <span className="interactions-board__label">Статус</span>
+          <select
+            id="board-status"
+            className="interactions-board__control"
+            value={status}
+            onChange={(event) => setStatus(event.target.value as InteractionFilter)}
+          >
+            {BOARD_FILTERS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
 
         <label className="interactions-board__field" htmlFor="board-responsible">
           <span className="interactions-board__label">Ответственный</span>

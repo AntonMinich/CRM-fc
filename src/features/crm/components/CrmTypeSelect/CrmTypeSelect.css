@@ -1,0 +1,94 @@
+/* Выбор CRM на вкладке «Сделки»: компактное тёмное поле и кастомное меню. */
+
+.crm-type {
+  position: relative;
+  flex: none;
+}
+
+.crm-type__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--create-button-height);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--bg-sidebar);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.crm-type__button:hover {
+  background-color: var(--nav-hover-bg);
+}
+
+.crm-type__button:focus-visible {
+  outline: none;
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px var(--focus-ring);
+}
+
+.crm-type__label {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.crm-type__value {
+  color: var(--text-primary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.crm-type__chevron {
+  flex: none;
+  color: #aab3c7;
+}
+
+.crm-type__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  width: 100%;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--bg-sidebar);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 45%);
+}
+
+.crm-type__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.crm-type__option:hover,
+.crm-type__option--active {
+  background-color: var(--nav-hover-bg);
+}
+
+.crm-type__option--selected {
+  background-color: rgb(25 173 155 / 12%);
+}
+
+.crm-type__check {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}

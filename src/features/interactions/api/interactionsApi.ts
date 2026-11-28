@@ -94,6 +94,7 @@ function toInteraction(dto: InteractionDto): Interaction {
     type: dto.type,
     title: dto.title,
     plannedAt: dto.planned_at ?? null,
+    resultDueAt: dto.result_due_at ?? null,
     status: dto.status,
     responsibleUserId: dto.responsible_user_id,
     responsibleFullName: dto.responsible_full_name,
@@ -134,6 +135,7 @@ export interface InteractionRequestPayload {
   type?: string;
   title?: string;
   planned_at?: string | null;
+  result_due_at?: string | null;
   responsible_user_id?: string;
   plan_comment?: string | null;
   remind_at?: string | null;

@@ -8,6 +8,13 @@
   min-height: 0;
 }
 
+/* Второй кнопке панели — высота основной кнопки «Создать задачу». */
+.tasks-create-interaction {
+  height: var(--create-button-height);
+  padding: 0 18px;
+  white-space: nowrap;
+}
+
 /* Отступы страницы — как на вкладке «Клиенты»: панель 26/32/22, таблица 32. */
 .tasks-section .interactions-board__top {
   padding: var(--crm-toolbar-padding-top) var(--crm-toolbar-padding-x) var(--crm-toolbar-gap);

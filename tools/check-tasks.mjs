@@ -13,9 +13,11 @@ import { DatabaseSync } from 'node:sqlite';
 
 import {
   INTERACTION_IN_PROGRESS_MS,
+  RESULT_DUE_DEFAULT_MS,
   interactionStatus,
 } from '../server/interactionsRepository.mjs';
 import { kanbanColumn, taskLate, taskStatus } from '../server/tasksRepository.mjs';
+import { TASK_DEFAULT_LEAD_MS } from '../src/features/tasks/config/taskFields.ts';
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DB_FILE = join(PROJECT_ROOT, 'data', `_check-tasks-${process.pid}.db`);
@@ -78,6 +80,16 @@ try {
     String(INTERACTION_IN_PROGRESS_MS),
   );
   check(
+    TASK_DEFAULT_LEAD_MS === 3 * 60 * 60 * 1000,
+    'Срок задачи по умолчанию — текущее время плюс три часа',
+    String(TASK_DEFAULT_LEAD_MS),
+  );
+  check(
+    RESULT_DUE_DEFAULT_MS === 3 * 60 * 60 * 1000,
+    'Срок внесения результата по умолчанию — начало + три часа',
+    String(RESULT_DUE_DEFAULT_MS),
+  );
+  check(
     interactionStatus(planned(iso(hours(1))), now) === 'planned',
     'До начала взаимодействие «Запланировано»',
   );
@@ -86,18 +98,29 @@ try {
     'С момента начала взаимодействие «Выполняется»',
   );
   check(
-    interactionStatus(planned(new Date(now - hours(1) + 1000).toISOString()), now) === 'in_progress',
-    'Через час без минуты взаимодействие ещё «Выполняется»',
+    interactionStatus(planned(new Date(now - hours(2)).toISOString()), now) === 'in_progress',
+    'Через два часа после начала ещё «Выполняется» (срок по умолчанию)',
   );
   check(
-    interactionStatus(planned(new Date(now - INTERACTION_IN_PROGRESS_MS).toISOString()), now) ===
+    interactionStatus(planned(new Date(now - RESULT_DUE_DEFAULT_MS).toISOString()), now) ===
       'in_progress',
-    'Граница ровно час — ещё «Выполняется»',
+    'Ровно в срок внесения результата — ещё «Выполняется»',
   );
   check(
-    interactionStatus(planned(new Date(now - INTERACTION_IN_PROGRESS_MS - 1).toISOString()), now) ===
+    interactionStatus(planned(new Date(now - RESULT_DUE_DEFAULT_MS - 1).toISOString()), now) ===
       'overdue',
-    'Через час и миллисекунду взаимодействие «Просрочено»',
+    'После срока внесения результата взаимодействие «Просрочено»',
+  );
+  check(
+    interactionStatus(
+      { ...planned(new Date(now - hours(2)).toISOString()), result_due_at: iso(-hours(1)) },
+      now,
+    ) === 'overdue' &&
+      interactionStatus(
+        { ...planned(new Date(now - hours(2)).toISOString()), result_due_at: iso(hours(1)) },
+        now,
+      ) === 'in_progress',
+    'Просрочка считается от срока внесения результата',
   );
   check(interactionStatus(planned(iso(hours(1)), 'done'), now) === 'done', 'С результатом — «Выполнено»');
 
@@ -170,9 +193,18 @@ try {
   });
   const unreadAfterCreate = await api('GET', '/api/notifications/unread-count');
   check(
-    soonTask.status === 201 && unreadAfterCreate.payload?.unread === 1,
-    'За час до срока уведомление создаётся сразу при создании задачи',
+    soonTask.status === 201 && unreadAfterCreate.payload?.unread === 0,
+    'При создании задачи уведомление в колокольчик не создаётся',
     `непрочитано ${unreadAfterCreate.payload?.unread}`,
+  );
+
+  // Напоминание по сроку создаётся планировщиком, а не в момент создания.
+  await api('GET', '/api/interactions/reminders');
+  const unreadAfterPoll = await api('GET', '/api/notifications/unread-count');
+  check(
+    unreadAfterPoll.payload?.unread === 1,
+    'Уведомление о скором сроке создаётся при опросе напоминаний',
+    `непрочитано ${unreadAfterPoll.payload?.unread}`,
   );
 
   const notifications = await api('GET', '/api/notifications?filter=all&limit=20&offset=0');
@@ -309,9 +341,17 @@ try {
   });
   const unreadSoon = (await api('GET', '/api/notifications/unread-count')).payload?.unread ?? 0;
   check(
-    unreadSoon === unreadBeforeEdit + 1,
-    'Новый срок в пределах часа — уведомление о скором сроке создано',
+    unreadSoon === unreadBeforeEdit,
+    'Новый срок в пределах часа не создаёт уведомление сразу',
     `непрочитано ${unreadSoon}`,
+  );
+
+  await api('GET', '/api/interactions/reminders');
+  const unreadSoonPolled = (await api('GET', '/api/notifications/unread-count')).payload?.unread ?? 0;
+  check(
+    unreadSoonPolled === unreadBeforeEdit + 1,
+    'Новый срок в пределах часа — уведомление создаётся при опросе',
+    `непрочитано ${unreadSoonPolled}`,
   );
 
   await api('PATCH', `/api/tasks/${editable.payload.id}`, {
@@ -606,8 +646,8 @@ try {
   );
 
   withDb((db) => {
-    db.prepare('UPDATE interactions SET planned_at = ? WHERE id = ?').run(
-      iso(-hours(2)),
+    db.prepare('UPDATE interactions SET planned_at = ?, result_due_at = NULL WHERE id = ?').run(
+      iso(-hours(4)),
       interaction.payload.id,
     );
   });
@@ -615,13 +655,13 @@ try {
   check(
     overdueInteraction.payload?.is_overdue === true &&
       overdueInteraction.payload?.is_in_progress === false,
-    'Через час после начала взаимодействие «Просрочено»',
+    'После срока внесения результата взаимодействие «Просрочено»',
     `просрочено ${overdueInteraction.payload?.is_overdue}`,
   );
   const overdueFilter = await api('GET', '/api/interactions?status=overdue&mine=false&pageSize=50');
   check(
     (overdueFilter.payload?.items ?? []).some((item) => item.id === interaction.payload.id),
-    'Серверный фильтр «Просрочено» учитывает час после начала',
+    'Серверный фильтр «Просрочено» учитывает срок внесения результата',
   );
 
   // --- Просрочка выполнения задачи ----------------------------------------
@@ -666,9 +706,10 @@ try {
 
   withDb((db) => {
     const update = db.prepare('UPDATE tasks SET due_at = ?, completed_at = ? WHERE id = ?');
-    // Выполнена через 2 ч 15 мин после срока.
-    update.run(iso(-hours(3)), iso(-hours(0.75)), lateTask.payload.id);
-    update.run(iso(-hours(3)), iso(-hours(3)), onTimeTask.payload.id);
+    // Выполнена через 2 ч 15 мин после срока; вторая — ровно в срок (одна метка).
+    const dueAt = iso(-hours(3));
+    update.run(dueAt, iso(-hours(0.75)), lateTask.payload.id);
+    update.run(dueAt, dueAt, onTimeTask.payload.id);
     db.prepare('UPDATE tasks SET due_at = ? WHERE id = ?').run(iso(-hours(3)), openTask.payload.id);
   });
 
@@ -725,6 +766,154 @@ try {
       !('late' in (agendaInteraction ?? {})),
     'Список раздела «Мои задачи» отдаёт просрочку только у задач',
     `просрочка ${agendaItem?.late_minutes} мин, у взаимодействия ${agendaInteraction?.late}`,
+  );
+
+  // --- Срок внесения результата -------------------------------------------
+  check(
+    interaction.payload?.result_due_at ===
+      new Date(Date.parse(interaction.payload.planned_at) + RESULT_DUE_DEFAULT_MS).toISOString(),
+    'Срок внесения результата по умолчанию — начало + 3 часа',
+    String(interaction.payload?.result_due_at),
+  );
+
+  const plannedIso = iso(hours(4));
+  const resultIso = iso(hours(6));
+  const customDue = await api('POST', '/api/interactions', {
+    client_id: client.payload.id,
+    type: 'call',
+    title: 'Свой срок результата',
+    planned_at: plannedIso,
+    result_due_at: resultIso,
+    responsible_user_id: responsibleId,
+  });
+  check(
+    customDue.status === 201 && customDue.payload?.result_due_at === resultIso,
+    'Срок внесения результата сохраняется из формы',
+    String(customDue.payload?.result_due_at),
+  );
+
+  withDb((db) => {
+    db.prepare('UPDATE interactions SET result_due_at = NULL WHERE id = ?').run(
+      customDue.payload.id,
+    );
+  });
+  const legacyDue = await api('GET', `/api/interactions/${customDue.payload.id}`);
+  check(
+    legacyDue.payload?.result_due_at ===
+      new Date(Date.parse(plannedIso) + RESULT_DUE_DEFAULT_MS).toISOString(),
+    'Старая запись без поля: срок — начало + 3 часа',
+    String(legacyDue.payload?.result_due_at),
+  );
+
+  const overdueTarget = await api('POST', '/api/interactions', {
+    client_id: client.payload.id,
+    type: 'call',
+    title: 'Просрочка по сроку результата',
+    planned_at: iso(hours(2)),
+    result_due_at: iso(hours(3)),
+    responsible_user_id: responsibleId,
+  });
+  withDb((db) => {
+    db.prepare('UPDATE interactions SET planned_at = ?, result_due_at = ? WHERE id = ?').run(
+      iso(-hours(2)),
+      iso(-hours(0.5)),
+      overdueTarget.payload.id,
+    );
+  });
+  const overdueRow = await api('GET', `/api/interactions/${overdueTarget.payload.id}`);
+  check(
+    overdueRow.payload?.is_overdue === true && overdueRow.payload?.is_in_progress === false,
+    'Просрочка считается от срока внесения результата',
+    `просрочено ${overdueRow.payload?.is_overdue}`,
+  );
+
+  // --- Отмена задачи -------------------------------------------------------
+  const hasCancelNotice = async () =>
+    (
+      (await api('GET', '/api/notifications?filter=all&limit=50&offset=0')).payload?.items ?? []
+    ).some((item) => item.type === 'task' && (item.body ?? '').includes('Задача для отмены'));
+
+  const cancelTarget = await api('POST', '/api/tasks', {
+    title: 'Задача для отмены',
+    due_at: iso(hours(0.5)),
+  });
+  check(
+    cancelTarget.status === 201 && !(await hasCancelNotice()),
+    'Создание задачи для отмены не пишет в колокольчик',
+  );
+
+  await api('GET', '/api/interactions/reminders');
+  check(await hasCancelNotice(), 'Напоминание о скором сроке создано до отмены');
+
+  const cancelledTask = await api('POST', `/api/tasks/${cancelTarget.payload.id}/cancel`);
+  check(
+    cancelledTask.status === 200 &&
+      cancelledTask.payload?.status === 'cancelled' &&
+      cancelledTask.payload?.status_view === 'cancelled' &&
+      cancelledTask.payload?.column === 'done',
+    'Отмена задачи: статус «Отменена», колонка «Завершено»',
+    `${cancelledTask.status}, ${cancelledTask.payload?.status_view}/${cancelledTask.payload?.column}`,
+  );
+  const cancelledStatus = taskStatus({ status: 'cancelled', due_at: iso(hours(1)) });
+  const cancelledColumn = kanbanColumn(iso(hours(1)), 'cancelled');
+  check(
+    cancelledStatus === 'cancelled' && cancelledColumn === 'done',
+    'Расчёт: отменённая задача попадает в «Завершено»',
+    `${cancelledStatus}/${cancelledColumn}`,
+  );
+
+  check(!(await hasCancelNotice()), 'Отмена задачи снимает напоминание о сроке');
+  await api('GET', '/api/interactions/reminders');
+  check(!(await hasCancelNotice()), 'Для отменённой задачи напоминания не создаются');
+
+  const cancelAgain = await api('POST', `/api/tasks/${cancelTarget.payload.id}/cancel`);
+  const closeCancelled = await api('POST', `/api/tasks/${cancelTarget.payload.id}/close`);
+  const editCancelled = await api('PATCH', `/api/tasks/${cancelTarget.payload.id}`, {
+    title: 'Правка отменённой',
+    due_at: iso(hours(6)),
+  });
+  check(
+    cancelAgain.status === 409 && closeCancelled.status === 409 && editCancelled.status === 409,
+    'Отменённую задачу нельзя отменить, выполнить или изменить',
+    `${cancelAgain.status}/${closeCancelled.status}/${editCancelled.status}`,
+  );
+
+  const cancelledFilter = await api('GET', '/api/agenda?status=cancelled&mine=false&pageSize=200');
+  const cancelledItems = cancelledFilter.payload?.items ?? [];
+  check(
+    cancelledItems.some((item) => item.id === cancelTarget.payload.id) &&
+      cancelledItems.every((item) => item.status_view === 'cancelled'),
+    'Отбор «Отменено» показывает только отменённые',
+    `элементов ${cancelledItems.length}`,
+  );
+  const doneFilterAfterCancel = await api('GET', '/api/agenda?status=done&mine=false&pageSize=200');
+  check(
+    !(doneFilterAfterCancel.payload?.items ?? []).some((item) => item.id === cancelTarget.payload.id),
+    'Отбор «Выполнено» не смешивается с отменёнными',
+  );
+  const doneColumnAfterCancel = await api('GET', '/api/agenda?mine=false&column=done&offset=0&limit=100');
+  check(
+    (doneColumnAfterCancel.payload?.items ?? []).some((item) => item.id === cancelTarget.payload.id),
+    'Отменённая задача видна в колонке «Завершено»',
+  );
+
+  // --- Отмена взаимодействия ----------------------------------------------
+  const cancelledInteraction = await api('POST', `/api/interactions/${interaction.payload.id}/cancel`, {});
+  const kanbanAfterCancel = await api('GET', '/api/agenda?view=kanban&mine=false&pageSize=200');
+  const cancelledItem = (kanbanAfterCancel.payload?.items ?? []).find(
+    (item) => item.id === interaction.payload.id,
+  );
+  check(
+    cancelledInteraction.status === 200 &&
+      cancelledItem?.status_view === 'cancelled' &&
+      cancelledItem?.column === 'done',
+    'Отменённое взаимодействие в колонке «Завершено» с тегом «Отменено»',
+    `${cancelledItem?.status_view}/${cancelledItem?.column}`,
+  );
+  const remindersAfterCancel = await api('GET', '/api/interactions/reminders');
+  check(
+    !(remindersAfterCancel.payload?.items ?? []).some((item) => item.id === interaction.payload.id),
+    'У отменённого взаимодействия нет напоминаний',
   );
 } finally {
   await app.close().catch(() => {});

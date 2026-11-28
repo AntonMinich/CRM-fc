@@ -7,7 +7,13 @@ export type InteractionType = 'call' | 'meeting' | 'letter' | 'other';
 export type InteractionStatus = 'planned' | 'done' | 'cancelled';
 
 /** Быстрый фильтр списка. */
-export type InteractionFilter = 'all' | 'planned' | 'in_progress' | 'overdue' | 'done';
+export type InteractionFilter =
+  | 'all'
+  | 'planned'
+  | 'in_progress'
+  | 'overdue'
+  | 'done'
+  | 'cancelled';
 
 /** Вариант напоминания. */
 export type ReminderOption = 'none' | 'at_start' | 'before_15' | 'custom';
@@ -52,6 +58,7 @@ export interface InteractionDto {
   type: InteractionType;
   title: string;
   planned_at: string | null;
+  result_due_at: string | null;
   status: InteractionStatus;
   responsible_user_id: string;
   responsible_full_name: string;
@@ -121,6 +128,8 @@ export interface Interaction {
   type: InteractionType;
   title: string;
   plannedAt: string | null;
+  /** Срок внесения результата: для старых записей — начало + три часа. */
+  resultDueAt: string | null;
   status: InteractionStatus;
   responsibleUserId: string;
   responsibleFullName: string;
@@ -162,6 +171,8 @@ export interface InteractionsPage {
 export interface InteractionFormValues {
   type: InteractionType;
   plannedAt: string;
+  /** Срок внесения результата: по умолчанию начало + 3 часа. */
+  resultDueAt: string;
   title: string;
   responsibleUserId: string;
   contactId: string;

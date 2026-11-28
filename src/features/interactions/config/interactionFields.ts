@@ -42,6 +42,12 @@ export const FILTERS: readonly { value: InteractionFilter; label: string }[] = [
   { value: 'done', label: 'Выполнено' },
 ];
 
+/** Фильтры общего раздела: отменённые записи видны только в нём. */
+export const BOARD_FILTERS: readonly { value: InteractionFilter; label: string }[] = [
+  ...FILTERS,
+  { value: 'cancelled', label: 'Отменено' },
+];
+
 /** Варианты напоминания. */
 export const REMINDER_OPTIONS: readonly { value: ReminderOption; label: string }[] = [
   { value: 'none', label: 'Не напоминать' },

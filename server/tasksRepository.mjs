@@ -44,8 +44,9 @@ function fullName(lastName, firstName, middleName) {
     .join(' ');
 }
 
-/** Статус задачи по времени: «В работе», «Просрочена», «Выполнена». */
+/** Статус задачи по времени: «В работе», «Просрочена», «Выполнена», «Отменена». */
 export function taskStatus(row, now = Date.now()) {
+  if (row.status === 'cancelled') return 'cancelled';
   if (row.status === 'done') return 'done';
   const due = Date.parse(row.due_at);
   if (!Number.isFinite(due)) return 'open';
@@ -82,9 +83,11 @@ function weekEnd(time) {
   return dayStart(time) + (7 - weekday) * 24 * 60 * 60 * 1000;
 }
 
-/** Дата элемента для отбора по периоду: у выполненных — дата выполнения. */
+/** Дата элемента для отбора по периоду: у завершённых — дата закрытия или отмены. */
 export function agendaDate(item) {
-  return item.status_view === 'done' ? (item.completed_at ?? item.due_at) : item.due_at;
+  if (item.status_view === 'done') return item.completed_at ?? item.due_at;
+  if (item.status_view === 'cancelled') return item.updated_at ?? item.due_at;
+  return item.due_at;
 }
 
 /** Отбор по периоду: границы включительно, сравнение по дню. */
@@ -100,7 +103,8 @@ export function inPeriod(value, from, to) {
 
 /** Колонка канбана по сроку: сегодня, завтра, эта неделя, позже или завершено. */
 export function kanbanColumn(dueAt, status, now = Date.now()) {
-  if (status === 'done') return 'done';
+  // Отменённая задача, как и выполненная, показывается в «Завершено».
+  if (status === 'done' || status === 'cancelled') return 'done';
   const due = Date.parse(dueAt ?? '');
   if (!Number.isFinite(due)) return 'later';
   const todayEnd = dayStart(now) + 24 * 60 * 60 * 1000;
@@ -177,10 +181,11 @@ export function createTask(data, currentUserId) {
   return { status: 'ok', task: getTaskById(id).task };
 }
 
-/** Закрытие задачи: повторный вызов ничего не меняет. */
+/** Закрытие задачи: повторный вызов ничего не меняет; отменённая не закрывается. */
 export function closeTask(id) {
   const found = getTaskById(id);
   if (!found) return { status: 'not_found' };
+  if (found.row.status === 'cancelled') return { status: 'invalid_status' };
   if (found.row.status !== 'done') {
     const now = new Date().toISOString();
     getDb()
@@ -190,11 +195,22 @@ export function closeTask(id) {
   return { status: 'ok', task: getTaskById(id).task };
 }
 
-/** Правка задачи: название, срок и описание. Выполненная задача не меняется. */
+/** Отмена задачи: назад из «Отменено» не возвращаем, напоминания не создаются. */
+export function cancelTask(id) {
+  const found = getTaskById(id);
+  if (!found) return { status: 'not_found' };
+  if (found.row.status !== 'open') return { status: 'invalid_status' };
+  getDb()
+    .prepare("UPDATE tasks SET status = 'cancelled', updated_at = ? WHERE id = ?")
+    .run(new Date().toISOString(), id);
+  return { status: 'ok', task: getTaskById(id).task };
+}
+
+/** Правка задачи: название, срок и описание. Завершённая и отменённая не меняются. */
 export function updateTask(id, data) {
   const found = getTaskById(id);
   if (!found) return { status: 'not_found' };
-  if (found.row.status === 'done') return { status: 'invalid_status' };
+  if (found.row.status !== 'open') return { status: 'invalid_status' };
 
   getDb()
     .prepare('UPDATE tasks SET title = ?, description = ?, due_at = ?, updated_at = ? WHERE id = ?')
@@ -259,7 +275,6 @@ function listAgendaInteractions(filters, currentUserId, now) {
   );
 
   return page.items
-    .filter((item) => item.status !== 'cancelled')
     .map((item) => {
       const view = interactionViewStatus(item);
       const dueAt = item.planned_at ?? item.occurred_at;
@@ -271,7 +286,11 @@ function listAgendaInteractions(filters, currentUserId, now) {
         due_at: dueAt,
         status: item.status,
         status_view: view,
-        column: kanbanColumn(dueAt, view === 'done' ? 'done' : 'open', now),
+        column: kanbanColumn(
+          dueAt,
+          view === 'done' || view === 'cancelled' ? 'done' : 'open',
+          now,
+        ),
         responsible_user_id: item.responsible_user_id,
         responsible_full_name: item.responsible_full_name,
         completed_at: item.completed_at ?? null,
@@ -311,8 +330,10 @@ function collectAgenda(filters, currentUserId, now) {
   return [...tasks, ...interactions]
     .filter((item) => inPeriod(agendaDate(item), from, to))
     .sort((left, right) => {
-      const leftDone = left.status_view === 'done' ? 1 : 0;
-      const rightDone = right.status_view === 'done' ? 1 : 0;
+      const leftDone =
+        left.status_view === 'done' || left.status_view === 'cancelled' ? 1 : 0;
+      const rightDone =
+        right.status_view === 'done' || right.status_view === 'cancelled' ? 1 : 0;
       if (leftDone !== rightDone) return leftDone - rightDone;
       // Активные — по ближайшему сроку, завершённые — по дате выполнения (свежие выше).
       const leftTime = Date.parse(agendaDate(left) ?? '') || 0;
