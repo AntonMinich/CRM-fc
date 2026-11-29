@@ -6,7 +6,7 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from 'react';
 
-import { STICKER_COLORS, STICKER_LIMITS, stickerColor } from '../../config/stickerStyles';
+import { STICKER_COLORS, STICKER_LIMITS, stickerColor, stepFontSize } from '../../config/stickerStyles';
 import type { Sticker, StickerPatch } from '../../types';
 import './StickerCard.css';
 
@@ -249,57 +249,10 @@ export function StickerCard({
     refreshToolbar();
   };
 
-  /** Размер выделенного фрагмента в em относительно базового шрифта стикера. */
-  const applyFragmentSize = (delta: number) => {
-    const editor = editorRef.current;
-    const selection = window.getSelection();
-    if (!editor || !selection || selection.rangeCount === 0 || selection.isCollapsed) return;
-    const range = selection.getRangeAt(0);
-    const startNode = range.startContainer;
-    const startElement =
-      startNode.nodeType === Node.ELEMENT_NODE
-        ? (startNode as HTMLElement)
-        : startNode.parentElement;
-    const base = sticker.fontSize;
-    const current = startElement ? Number.parseFloat(getComputedStyle(startElement).fontSize) : base;
-    const nextEm = clamp(Math.round(((current / base) + delta) * 10) / 10, 0.6, 2);
-
-    const span = document.createElement('span');
-    span.style.fontSize = `${nextEm}em`;
-    try {
-      range.surroundContents(span);
-    } catch {
-      const fragment = range.extractContents();
-      span.appendChild(fragment);
-      range.insertNode(span);
-    }
-    const nextRange = document.createRange();
-    nextRange.selectNodeContents(span);
-    selection.removeAllRanges();
-    selection.addRange(nextRange);
-    commitEditor();
-    refreshToolbar();
-  };
-
-  /** Сброс форматирования выделения: снять B/I и размер фрагмента. */
-  const resetFormat = () => {
-    const selection = window.getSelection();
-    const editor = editorRef.current;
-    if (!editor || !selection || selection.rangeCount === 0 || selection.isCollapsed) return;
-    const range = selection.getRangeAt(0);
-    const fragment = range.extractContents();
-    const nodes: Element[] = [
-      ...Array.from(fragment.children),
-      ...Array.from(fragment.querySelectorAll('*')),
-    ];
-    for (const element of nodes) {
-      if (['B', 'STRONG', 'I', 'EM', 'SPAN'].includes(element.tagName)) {
-        element.replaceWith(...Array.from(element.childNodes));
-      }
-    }
-    range.insertNode(fragment);
-    commitEditor();
-    refreshToolbar();
+  /** «A+»/«A−» меняют размер шрифта всего стикера на 1 px в границах 12–24. */
+  const changeFontSize = (delta: number) => {
+    const target = stepFontSize(sticker.fontSize, delta);
+    if (target !== sticker.fontSize) onPatch(sticker.id, { font_size: target });
   };
 
   return (
@@ -325,7 +278,7 @@ export function StickerCard({
             type="button"
             className="sticker__button"
             aria-label="Уменьшить шрифт"
-            onClick={() => onPatch(sticker.id, { font_size: sticker.fontSize - 1 })}
+            onClick={() => changeFontSize(-1)}
             disabled={sticker.fontSize <= STICKER_LIMITS.minFontSize}
           >
             A−
@@ -334,7 +287,7 @@ export function StickerCard({
             type="button"
             className="sticker__button"
             aria-label="Увеличить шрифт"
-            onClick={() => onPatch(sticker.id, { font_size: sticker.fontSize + 1 })}
+            onClick={() => changeFontSize(1)}
             disabled={sticker.fontSize >= STICKER_LIMITS.maxFontSize}
           >
             A+
@@ -437,30 +390,6 @@ export function StickerCard({
             onClick={() => applyCommand('italic')}
           >
             <i>I</i>
-          </button>
-          <button
-            type="button"
-            className="sticker__format-button"
-            aria-label="Уменьшить размер фрагмента"
-            onClick={() => applyFragmentSize(-0.1)}
-          >
-            A−
-          </button>
-          <button
-            type="button"
-            className="sticker__format-button"
-            aria-label="Увеличить размер фрагмента"
-            onClick={() => applyFragmentSize(0.1)}
-          >
-            A+
-          </button>
-          <button
-            type="button"
-            className="sticker__format-button"
-            aria-label="Сбросить форматирование"
-            onClick={resetFormat}
-          >
-            ⟲
           </button>
         </div>
       ) : null}

@@ -35,3 +35,13 @@ export const DEFAULT_STICKER_COLOR = 'yellow';
 export function stickerColor(id: string) {
   return STICKER_COLORS.find((color) => color.id === id) ?? STICKER_COLORS[0];
 }
+
+/** Ограничивает размер шрифта допустимым диапазоном 12–24 px (целое число). */
+export function clampFontSize(value: number): number {
+  return Math.min(STICKER_LIMITS.maxFontSize, Math.max(STICKER_LIMITS.minFontSize, Math.round(value)));
+}
+
+/** Шаг размера шрифта на ±1 px; на границе диапазона возвращает текущий размер. */
+export function stepFontSize(current: number, delta: number): number {
+  return clampFontSize(Math.round(current) + delta);
+}
