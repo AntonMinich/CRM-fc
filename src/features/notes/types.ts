@@ -6,6 +6,7 @@ export interface StickerDto {
   content: string | null;
   font_size: number;
   color: string;
+  style: string;
   width: number;
   height: number;
   x: number;
@@ -22,6 +23,8 @@ export interface Sticker {
   content: string | null;
   fontSize: number;
   color: string;
+  /** Стиль оформления: приглушённая «пастель» или яркий «неон». */
+  style: string;
   width: number;
   height: number;
   x: number;
@@ -60,6 +63,7 @@ export interface StickerPatch {
   content?: string | null;
   font_size?: number;
   color?: string;
+  style?: string;
   width?: number;
   height?: number;
   x?: number;

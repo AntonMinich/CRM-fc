@@ -27,10 +27,14 @@ export const STICKER_COLORS = [
 
 export const BACKLOG_TYPES = ['idea', 'perspective'];
 
+/** Стили оформления стикера: приглушённая «пастель» и яркий «неон». */
+export const STICKER_STYLES = ['pastel', 'neon'];
+
 const MESSAGES = {
   text: 'Не более 2000 символов',
   fontSize: 'Размер шрифта — от 12 до 24 px',
   color: 'Неизвестный цвет',
+  style: 'Неизвестный стиль',
   width: 'Ширина — от 180 до 480 px',
   height: 'Высота — от 140 до 480 px',
   position: 'Некорректное положение',
@@ -89,6 +93,11 @@ export function validateStickerPatch(payload) {
   if ('color' in body) {
     if (!STICKER_COLORS.includes(body.color)) fieldErrors.color = MESSAGES.color;
     else data.color = body.color;
+  }
+
+  if ('style' in body) {
+    if (!STICKER_STYLES.includes(body.style)) fieldErrors.style = MESSAGES.style;
+    else data.style = body.style;
   }
 
   if ('width' in body) {

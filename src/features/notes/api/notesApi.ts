@@ -10,6 +10,8 @@ import type {
   StickerPatch,
 } from '../types';
 
+import { DEFAULT_STICKER_STYLE } from '../config/stickerStyles';
+
 class NotesApiError extends Error {
   status: number;
   fieldErrors: Record<string, string> | null;
@@ -52,6 +54,7 @@ function toSticker(dto: StickerDto): Sticker {
     content: dto.content ?? null,
     fontSize: dto.font_size,
     color: dto.color,
+    style: dto.style ?? DEFAULT_STICKER_STYLE,
     width: dto.width,
     height: dto.height,
     x: dto.x,

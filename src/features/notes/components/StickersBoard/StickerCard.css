@@ -1,4 +1,4 @@
-/* Стикер на поле «Мои заметки»: тёмная тема, приглушённые цвета. */
+/* Стикер на поле «Мои заметки»: тёмная тема, пастельные и неоновые цвета. */
 
 .sticker {
   position: absolute;
@@ -9,6 +9,14 @@
   box-shadow: 0 8px 18px rgb(0 0 0 / 30%);
   color: var(--text-primary);
   overflow: hidden;
+}
+
+/* Неоновый стиль: яркая рамка со свечением. */
+.sticker--neon {
+  box-shadow:
+    0 0 0 1px var(--sticker-accent),
+    0 0 18px -3px var(--sticker-accent),
+    0 8px 18px rgb(0 0 0 / 30%);
 }
 
 .sticker--dragging {
@@ -89,21 +97,59 @@
   outline-offset: 1px;
 }
 
-.sticker__colors {
+.sticker__menu {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
   z-index: 5;
   display: grid;
-  grid-template-columns: repeat(4, 22px);
-  gap: 6px;
-  margin: 0;
+  gap: 8px;
   padding: 8px;
-  list-style: none;
   border: 1px solid var(--border);
   border-radius: 8px;
   background-color: var(--bg-sidebar);
   box-shadow: 0 10px 24px rgb(0 0 0 / 45%);
+}
+
+.sticker__styles {
+  display: flex;
+  gap: 6px;
+}
+
+.sticker__style {
+  flex: 1 1 auto;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sticker__style:hover {
+  background-color: rgb(255 255 255 / 10%);
+}
+
+.sticker__style:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.sticker__style--selected {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.sticker__colors {
+  display: grid;
+  grid-template-columns: repeat(4, 22px);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .sticker__color {

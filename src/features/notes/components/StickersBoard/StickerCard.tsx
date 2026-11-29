@@ -3,10 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ClipboardEvent as ReactClipboardEvent,
+  CSSProperties,
   PointerEvent as ReactPointerEvent,
 } from 'react';
 
-import { STICKER_COLORS, STICKER_LIMITS, stickerColor, stepFontSize } from '../../config/stickerStyles';
+import {
+  STICKER_COLORS,
+  STICKER_LIMITS,
+  STICKER_STYLES,
+  stickerColor,
+  stepFontSize,
+} from '../../config/stickerStyles';
 import type { Sticker, StickerPatch } from '../../types';
 import './StickerCard.css';
 
@@ -183,7 +190,7 @@ export function StickerCard({
     startDrag(event, 'move');
   };
 
-  const color = stickerColor(sticker.color);
+  const color = stickerColor(sticker.color, sticker.style);
 
   const commitEditor = useCallback(() => {
     const editor = editorRef.current;
@@ -258,16 +265,21 @@ export function StickerCard({
   return (
     <article
       ref={cardRef}
-      className={`sticker${drag ? ' sticker--dragging' : ''}`}
-      style={{
-        left: frame.x,
-        top: frame.y,
-        width: frame.width,
-        height: frame.height,
-        backgroundColor: color.background,
-        borderColor: color.border,
-        zIndex: drag ? 1000 : zIndex,
-      }}
+      className={`sticker${sticker.style === 'neon' ? ' sticker--neon' : ''}${
+        drag ? ' sticker--dragging' : ''
+      }`}
+      style={
+        {
+          left: frame.x,
+          top: frame.y,
+          width: frame.width,
+          height: frame.height,
+          backgroundColor: color.background,
+          borderColor: color.border,
+          zIndex: drag ? 1000 : zIndex,
+          '--sticker-accent': color.border,
+        } as CSSProperties
+      }
       aria-label="Стикер"
       onPointerDown={startMove}
     >
@@ -302,26 +314,47 @@ export function StickerCard({
               style={{ backgroundColor: color.background, borderColor: color.border }}
             />
             {colorOpen ? (
-              <ul className="sticker__colors" role="listbox" aria-label="Цвет стикера">
-                {STICKER_COLORS.map((item) => (
-                  <li key={item.id}>
+              <div className="sticker__menu">
+                <div className="sticker__styles" role="radiogroup" aria-label="Стиль стикера">
+                  {STICKER_STYLES.map((item) => (
                     <button
+                      key={item.id}
                       type="button"
-                      role="option"
-                      aria-selected={item.id === sticker.color}
-                      className={`sticker__color${
-                        item.id === sticker.color ? ' sticker__color--selected' : ''
+                      role="radio"
+                      aria-checked={item.id === sticker.style}
+                      className={`sticker__style${
+                        item.id === sticker.style ? ' sticker__style--selected' : ''
                       }`}
-                      aria-label={item.label}
-                      onClick={() => {
-                        onPatch(sticker.id, { color: item.id });
-                        setColorOpen(false);
-                      }}
-                      style={{ backgroundColor: item.background, borderColor: item.border }}
-                    />
-                  </li>
-                ))}
-              </ul>
+                      onClick={() => onPatch(sticker.id, { style: item.id })}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <ul className="sticker__colors" role="listbox" aria-label="Цвет стикера">
+                  {STICKER_COLORS.map((item) => {
+                    const swatch = stickerColor(item.id, sticker.style);
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={item.id === sticker.color}
+                          className={`sticker__color${
+                            item.id === sticker.color ? ' sticker__color--selected' : ''
+                          }`}
+                          aria-label={item.label}
+                          onClick={() => {
+                            onPatch(sticker.id, { color: item.id });
+                            setColorOpen(false);
+                          }}
+                          style={{ backgroundColor: swatch.background, borderColor: swatch.border }}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             ) : null}
           </div>
           <button

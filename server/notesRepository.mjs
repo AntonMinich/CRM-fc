@@ -28,6 +28,7 @@ function stickerResponse(row) {
     content: row.content ?? null,
     font_size: row.font_size,
     color: row.color,
+    style: row.style ?? 'pastel',
     width: row.width,
     height: row.height,
     x: row.x,
@@ -93,8 +94,8 @@ export function createSticker(userId) {
   const { x, y } = freeStickerPosition(userId);
   db.prepare(
     `INSERT INTO stickers
-       (id, user_id, text, font_size, color, width, height, x, y, hidden, created_at, updated_at)
-     VALUES (?, ?, '', 14, 'yellow', ?, ?, ?, ?, 0, ?, ?)`,
+       (id, user_id, text, font_size, color, style, width, height, x, y, hidden, created_at, updated_at)
+     VALUES (?, ?, '', 14, 'yellow', 'pastel', ?, ?, ?, ?, 0, ?, ?)`,
   ).run(id, userId, STICKER_WIDTH, STICKER_HEIGHT, x, y, now, now);
   return getSticker(id, userId);
 }
@@ -116,6 +117,7 @@ export function updateSticker(id, userId, data) {
   if (data.content !== undefined) push('content', data.content);
   if (data.font_size !== undefined) push('font_size', data.font_size);
   if (data.color !== undefined) push('color', data.color);
+  if (data.style !== undefined) push('style', data.style);
   if (data.width !== undefined) push('width', data.width);
   if (data.height !== undefined) push('height', data.height);
   if (data.x !== undefined) push('x', data.x);

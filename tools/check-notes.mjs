@@ -70,6 +70,7 @@ try {
       firstSticker?.text === '' &&
       firstSticker?.font_size === 14 &&
       firstSticker?.color === 'yellow' &&
+      firstSticker?.style === 'pastel' &&
       firstSticker?.width === 240 &&
       firstSticker?.height === 200 &&
       firstSticker?.hidden === false,
@@ -98,6 +99,16 @@ try {
     'Шрифт за границами 12–24 отклоняется',
     `${fontLow.status}/${fontHigh.status}`,
   );
+
+  // --- Стиль оформления ----------------------------------------------------
+  const styleNeon = await api('PATCH', `/api/notes/stickers/${stickerId}`, { style: 'neon' });
+  const styleBad = await api('PATCH', `/api/notes/stickers/${stickerId}`, { style: 'rainbow' });
+  check(
+    styleNeon.status === 200 && styleNeon.payload?.style === 'neon',
+    'Стиль «неон» сохраняется',
+    String(styleNeon.payload?.style),
+  );
+  check(styleBad.status === 422, 'Неизвестный стиль отклоняется', String(styleBad.status));
 
   const sizeMin = await api('PATCH', `/api/notes/stickers/${stickerId}`, {
     width: 180,
