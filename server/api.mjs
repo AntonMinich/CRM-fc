@@ -43,6 +43,10 @@
  *   GET   /api/deals/{id}
  *   PATCH /api/deals/{id}
  *   GET   /api/deals/{id}/history?limit=50&offset=0
+ *   GET   /api/deals/{id}/schedules — сформированные графики лизинга
+ *   POST  /api/deals/{id}/schedules — сформировать график
+ *   PATCH /api/deals/{id}/schedules/{scheduleId} — сделать график действующим
+ *   GET   /api/deals/{id}/schedules/{scheduleId}.pdf[?download=1] — PDF графика
  *   GET   /api/dictionaries
  *   GET   /api/dictionaries/{code}/values?includeInactive=true
  *   POST  /api/dictionaries/{code}/values
@@ -147,9 +151,27 @@ import {
   validateStickerPatch,
 } from './notesValidation.mjs';
 import { validateClientPayload } from './validation.mjs';
-import { createDeal, getDealById, listDeals, updateDeal } from './dealsRepository.mjs';
+import {
+  createDeal,
+  getDealById,
+  listDeals,
+  updateDeal,
+} from './dealsRepository.mjs';
 import { listDealHistory } from './dealHistoryRepository.mjs';
-import { validateDealPayload, validateDealUpdatePayload } from './dealsValidation.mjs';
+import {
+  createDealSchedule,
+  getDealScheduleById,
+  listDealSchedules,
+  setActiveDealSchedule,
+} from './dealSchedulesRepository.mjs';
+import {
+  dealScheduleAvailable,
+  validateDealPayload,
+  validateDealUpdatePayload,
+} from './dealsValidation.mjs';
+import { buildDealSchedule, dealScheduleFileName, dealScheduleParams } from './dealSchedule.mjs';
+import { validateDealScheduleFields } from './dealScheduleValidation.mjs';
+import { renderDealSchedulePdf } from './dealSchedulePdf.mjs';
 import {
   createDictionaryValue,
   deactivateDictionaryValue,
@@ -205,6 +227,15 @@ const DEAL_ITEM_PATTERN = /^\/api\/deals\/([^/]+)$/;
 /** История изменений сделки: /api/deals/{id}/history. */
 const DEAL_HISTORY_PATTERN = /^\/api\/deals\/([^/]+)\/history$/;
 
+/** Графики лизинга сделки: список и формирование. */
+const DEAL_SCHEDULES_PATTERN = /^\/api\/deals\/([^/]+)\/schedules$/;
+
+/** PDF сформированного графика: /api/deals/{id}/schedules/{scheduleId}.pdf. */
+const DEAL_SCHEDULE_PDF_PATTERN = /^\/api\/deals\/([^/]+)\/schedules\/([^/]+)\.pdf$/;
+
+/** Снимок графика: /api/deals/{id}/schedules/{scheduleId} — смена действующего. */
+const DEAL_SCHEDULE_ITEM_PATTERN = /^\/api\/deals\/([^/]+)\/schedules\/([^/]+)$/;
+
 /** Справочники: значения справочника и отдельное значение. */
 const DICTIONARY_VALUES_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values$/;
 const DICTIONARY_VALUE_ITEM_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values\/([^/]+)$/;
@@ -245,6 +276,17 @@ function sendJson(res, status, payload, extraHeaders = {}) {
     ...extraHeaders,
   });
   res.end(body);
+}
+
+/** Отправка PDF: файл открывается в браузере или скачивается по требованию. */
+function sendPdf(res, buffer, fileName, download = false) {
+  res.writeHead(200, {
+    'Content-Type': 'application/pdf',
+    'Content-Length': buffer.length,
+    'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+    'Cache-Control': 'no-store',
+  });
+  res.end(buffer);
 }
 
 function sendError(res, error) {
@@ -1316,6 +1358,91 @@ function handleDealHistory(url, res, id) {
   });
 }
 
+/** Проверенные параметры графика из сохранённой сделки: ошибки — 422. */
+function readDealScheduleParams(deal) {
+  const fieldErrors = {};
+  const fields = validateDealScheduleFields(deal, fieldErrors, { required: true });
+  if (Object.keys(fieldErrors).length > 0) {
+    throw new HttpError(422, 'Заполните поля вкладки «График»', fieldErrors);
+  }
+  return fields;
+}
+
+/** Список сформированных графиков сделки: только чтение. */
+function handleListDealSchedules(res, dealId) {
+  const deal = getDealById(dealId);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+  sendJson(res, 200, { items: listDealSchedules(dealId) });
+}
+
+/**
+ * Формирование графика: снимок сохранённых и проверенных параметров сделки,
+ * сквозной номер и запись в журнал. PDF строится по снимку и не меняется.
+ */
+function handleCreateDealSchedule(res, dealId) {
+  const deal = getDealById(dealId);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+  if (!dealScheduleAvailable(deal.crm_type, deal.status)) {
+    throw new HttpError(422, 'График доступен с этапа «Коммерческое предложение»');
+  }
+
+  const params = readDealScheduleParams(deal);
+  const schedule = createDealSchedule({ ...deal, ...params }, { userId: getCurrentUserId() });
+  sendJson(res, 201, schedule);
+}
+
+/** Снимок графика с расчётом: раскрытая строка таблицы строится по снимку. */
+function handleGetDealSchedule(res, dealId, scheduleId) {
+  const deal = getDealById(dealId);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+  const schedule = getDealScheduleById(dealId, scheduleId);
+  if (!schedule) throw new HttpError(404, 'График не найден');
+
+  const fieldErrors = {};
+  validateDealScheduleFields(schedule, fieldErrors, { required: true });
+  if (Object.keys(fieldErrors).length > 0) {
+    throw new HttpError(422, 'Параметры графика не заполнены', fieldErrors);
+  }
+
+  sendJson(res, 200, {
+    ...schedule,
+    // Расчёт по снимку: текущие значения формы на раскрытый график не влияют.
+    calculation: buildDealSchedule(dealScheduleParams(schedule)),
+  });
+}
+
+/** Смена действующего графика: активным может быть только один. */
+function handleSetActiveDealSchedule(res, dealId, scheduleId) {
+  const deal = getDealById(dealId);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+  const schedule = setActiveDealSchedule(dealId, scheduleId, { userId: getCurrentUserId() });
+  if (!schedule) throw new HttpError(404, 'График не найден');
+  sendJson(res, 200, schedule);
+}
+
+/**
+ * PDF сформированного графика: строится по снимку параметров, файлы не
+ * хранятся. Параметры снимка проверяются повторно — пустой график не отдаётся.
+ */
+async function handleDealSchedulePdf(res, dealId, scheduleId, download) {
+  const deal = getDealById(dealId);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+  const schedule = getDealScheduleById(dealId, scheduleId);
+  if (!schedule) throw new HttpError(404, 'График не найден');
+
+  const fieldErrors = {};
+  const params = validateDealScheduleFields(schedule, fieldErrors, { required: true });
+  if (Object.keys(fieldErrors).length > 0) {
+    throw new HttpError(422, 'Параметры графика не заполнены', fieldErrors);
+  }
+
+  const pdf = await renderDealSchedulePdf({
+    schedule: buildDealSchedule(dealScheduleParams(schedule)),
+    deal,
+  });
+  sendPdf(res, pdf, dealScheduleFileName(schedule.number, new Date(schedule.created_at)), download);
+}
+
 /**
  * Обновление сделки. Тип CRM не меняется, поэтому статус проверяется по столбцам
  * уже выбранной CRM; проверки полей — те же, что при создании.
@@ -1535,10 +1662,51 @@ export async function handleApiRequest(req, res, url) {
       return true;
     }
 
-    // История сделки регистрируется до шаблона /api/deals/{id}.
+    // История сделки и график регистрируются до шаблона /api/deals/{id}.
     const dealHistoryMatch = DEAL_HISTORY_PATTERN.exec(pathname);
     if (dealHistoryMatch && req.method === 'GET') {
       handleDealHistory(url, res, decodeURIComponent(dealHistoryMatch[1]));
+      return true;
+    }
+
+    const dealSchedulePdfMatch = DEAL_SCHEDULE_PDF_PATTERN.exec(pathname);
+    if (dealSchedulePdfMatch && req.method === 'GET') {
+      await handleDealSchedulePdf(
+        res,
+        decodeURIComponent(dealSchedulePdfMatch[1]),
+        decodeURIComponent(dealSchedulePdfMatch[2]),
+        url.searchParams.get('download') === '1',
+      );
+      return true;
+    }
+
+    const dealSchedulesMatch = DEAL_SCHEDULES_PATTERN.exec(pathname);
+    if (dealSchedulesMatch && req.method === 'GET') {
+      handleListDealSchedules(res, decodeURIComponent(dealSchedulesMatch[1]));
+      return true;
+    }
+
+    if (dealSchedulesMatch && req.method === 'POST') {
+      handleCreateDealSchedule(res, decodeURIComponent(dealSchedulesMatch[1]));
+      return true;
+    }
+
+    const dealScheduleMatch = DEAL_SCHEDULE_ITEM_PATTERN.exec(pathname);
+    if (dealScheduleMatch && req.method === 'GET') {
+      handleGetDealSchedule(
+        res,
+        decodeURIComponent(dealScheduleMatch[1]),
+        decodeURIComponent(dealScheduleMatch[2]),
+      );
+      return true;
+    }
+
+    if (dealScheduleMatch && req.method === 'PATCH') {
+      handleSetActiveDealSchedule(
+        res,
+        decodeURIComponent(dealScheduleMatch[1]),
+        decodeURIComponent(dealScheduleMatch[2]),
+      );
       return true;
     }
 

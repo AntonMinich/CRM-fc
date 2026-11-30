@@ -39,6 +39,9 @@ export interface KanbanColumn extends KanbanColumnConfig {
   children?: KanbanColumn[];
 }
 
+/** Режим НДС вкладки «График»: «Без НДС» или «20%». */
+export type DealVatMode = 'none' | '20';
+
 /** Ответ сервера: сделка в формате контракта API (snake_case). */
 export interface DealDto {
   id: string;
@@ -58,6 +61,16 @@ export interface DealDto {
   channel_value: string | null;
   loss_reason_value_id: string | null;
   loss_reason_value: string | null;
+  /** Поля вкладки «График»: пока не заполнены — null. */
+  lease_term_months: number | null;
+  lease_rate_percent: number | null;
+  advance_amount: number | null;
+  advance_date: string | null;
+  vat_mode: string | null;
+  /** Стоимость предмета лизинга для графика: «Потенциал» не меняется. */
+  lease_value: number | null;
+  /** Стоимость действующего графика: сумма столбца канбана без графика берёт «Потенциал». */
+  active_schedule_value: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -82,6 +95,20 @@ export interface Deal {
   channelValue: string | null;
   lossReasonValueId: string | null;
   lossReasonValue: string | null;
+  /** Срок лизинга, мес: поле вкладки «График». */
+  leaseTermMonths: number | null;
+  /** Лизинговая ставка, % годовых. */
+  leaseRatePercent: number | null;
+  /** Аванс, BYN: целое число без копеек. */
+  advanceAmount: number | null;
+  /** Дата аванса: «ГГГГ-ММ-ДД». */
+  advanceDate: string | null;
+  /** Ставка НДС графика: по умолчанию «Без НДС». */
+  vatMode: DealVatMode;
+  /** Стоимость предмета лизинга для графика, BYN. */
+  leaseValue: number | null;
+  /** Стоимость действующего графика: сумма столбца канбана. */
+  activeScheduleValue: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -97,7 +124,25 @@ export interface DealFormValues {
   supplierId: string;
   channelValueId: string;
   lossReasonValueId: string;
+  /** Срок лизинга, мес: строка поля ввода вкладки «График». */
+  leaseTerm: string;
+  /** Стоимость предмета лизинга, BYN: строка поля ввода вкладки «График». */
+  leaseValue: string;
+  /** Лизинговая ставка, %: строка поля ввода. */
+  leaseRate: string;
+  /** Аванс, BYN: строка поля ввода (только цифры). */
+  advance: string;
+  /** Дата аванса: значение поля ввода типа date. */
+  advanceDate: string;
+  /** Ставка НДС: «Без НДС» по умолчанию. */
+  vatMode: DealVatMode;
 }
+
+/** Поля вкладки «График» в форме сделки. */
+export type DealScheduleFormValues = Pick<
+  DealFormValues,
+  'leaseValue' | 'leaseTerm' | 'leaseRate' | 'advance' | 'advanceDate' | 'vatMode'
+>;
 
 /** Ошибки полей формы сделки. */
 export type DealFormErrors = Partial<
@@ -108,7 +153,13 @@ export type DealFormErrors = Partial<
     | 'managerUserId'
     | 'supplierId'
     | 'channelValueId'
-    | 'lossReasonValueId',
+    | 'lossReasonValueId'
+    | 'leaseValue'
+    | 'leaseTerm'
+    | 'leaseRate'
+    | 'advance'
+    | 'advanceDate'
+    | 'vatMode',
     string
   >
 >;
@@ -140,6 +191,94 @@ export interface DealHistoryPageDto {
   items: DealHistoryEntryDto[];
   total: number;
   hasMore: boolean;
+}
+
+
+/** Сформированный график лизинга в ответе сервера: снимок параметров. */
+export interface DealScheduleDto {
+  id: string;
+  deal_id: string;
+  number: number;
+  created_at: string;
+  is_active: boolean;
+  value_with_vat: number;
+  vat_mode: string;
+  lease_term_months: number;
+  lease_rate_percent: number;
+  advance_amount: number;
+  advance_date: string;
+  user_full_name: string;
+}
+
+/** Список сформированных графиков сделки. */
+export interface DealSchedulesPageDto {
+  items: DealScheduleDto[];
+}
+
+/** Сформированный график лизинга для интерфейса. */
+export interface DealSchedule {
+  id: string;
+  /** Сквозной номер по системе. */
+  number: number;
+  createdAt: string;
+  /** Действующий график: у сделки он один. */
+  isActive: boolean;
+  /** Снимок параметров: PDF строится по нему и не меняется. */
+  valueWithVat: number;
+  vatMode: DealVatMode;
+  leaseTermMonths: number;
+  leaseRatePercent: number;
+  advanceAmount: number;
+  advanceDate: string;
+  userFullName: string;
+}
+
+/** Платёж графика в расчёте сервера: суммы в копейках, дата — ISO. */
+export interface DealSchedulePaymentDto {
+  number: number;
+  date: string;
+  period: string;
+  days: number;
+  balance: number;
+  payment: number;
+  principal: number;
+  interest: number;
+  vat: number;
+  paymentWithVat: number;
+}
+
+/** Расчёт графика по снимку параметров: суммы в копейках. */
+export interface DealScheduleCalculationDto {
+  valueWithVat: number;
+  valueWithoutVat: number;
+  vatAmount: number;
+  vatMode: DealVatMode;
+  vatModeLabel: string;
+  advanceWithVat: number;
+  advanceWithoutVat: number;
+  advanceDate: string;
+  termMonths: number;
+  ratePercent: number;
+  advance: { date: string; balance: number };
+  payments: DealSchedulePaymentDto[];
+  totals: {
+    payment: number;
+    principal: number;
+    interest: number;
+    vat: number;
+    paymentWithVat: number;
+  };
+  closingBalance: number;
+}
+
+/** Ответ сервера: снимок графика с расчётом. */
+export interface DealScheduleDetailsDto extends DealScheduleDto {
+  calculation: DealScheduleCalculationDto;
+}
+
+/** Снимок графика с расчётом для раскрытой строки таблицы. */
+export interface DealScheduleDetails extends DealSchedule {
+  calculation: DealScheduleCalculationDto;
 }
 
 /** Изменение поля в записи журнала для интерфейса. */

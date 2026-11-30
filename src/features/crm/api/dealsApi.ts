@@ -8,6 +8,11 @@ import type {
   DealDto,
   DealHistoryEntry,
   DealHistoryPageDto,
+  DealSchedule,
+  DealScheduleDetails,
+  DealScheduleDetailsDto,
+  DealScheduleDto,
+  DealSchedulesPageDto,
   DealsPageDto,
 } from '../types';
 import type { DealsCrmType } from '../config/crmType';
@@ -81,6 +86,14 @@ function toDeal(dto: DealDto): Deal {
     channelValue: dto.channel_value ?? null,
     lossReasonValueId: dto.loss_reason_value_id ?? null,
     lossReasonValue: dto.loss_reason_value ?? null,
+    leaseTermMonths: dto.lease_term_months ?? null,
+    leaseRatePercent: dto.lease_rate_percent ?? null,
+    advanceAmount: dto.advance_amount ?? null,
+    advanceDate: dto.advance_date ?? null,
+    // «Без НДС» — значение по умолчанию для незаполненного поля.
+    vatMode: dto.vat_mode === '20' ? '20' : 'none',
+    leaseValue: dto.lease_value ?? null,
+    activeScheduleValue: dto.active_schedule_value ?? null,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
   };
@@ -98,6 +111,14 @@ export interface CreateDealInput {
   supplier_id: string | null;
   channel_value_id: string | null;
   loss_reason_value_id: string | null;
+  /** Поля вкладки «График»: до этапа «Коммерческое предложение» — null. */
+  lease_term_months: number | null;
+  lease_rate_percent: number | null;
+  advance_amount: number | null;
+  advance_date: string | null;
+  vat_mode: string;
+  /** Стоимость предмета лизинга для графика, BYN. */
+  lease_value: number | null;
 }
 
 /** Отбор сделок: поиск и диапазон дат создания. */
@@ -143,6 +164,14 @@ export interface UpdateDealInput {
   supplier_id: string | null;
   channel_value_id: string | null;
   loss_reason_value_id: string | null;
+  /** Поля вкладки «График»: до этапа «Коммерческое предложение» — null. */
+  lease_term_months: number | null;
+  lease_rate_percent: number | null;
+  advance_amount: number | null;
+  advance_date: string | null;
+  vat_mode: string;
+  /** Стоимость предмета лизинга для графика, BYN. */
+  lease_value: number | null;
 }
 
 /** Сохранение изменений сделки; смена статуса переносит её в другой столбец. */
@@ -175,6 +204,88 @@ export async function fetchDealOptions(search: string, signal?: AbortSignal): Pr
   if (search) params.set('search', search);
   const dto = await request<DealsPageDto>(`/deals?${params.toString()}`, { signal });
   return (dto.items ?? []).map(toDeal);
+}
+
+/** Снимок графика в ответе сервера -> график для интерфейса. */
+function toDealSchedule(dto: DealScheduleDto): DealSchedule {
+  return {
+    id: dto.id,
+    number: dto.number,
+    createdAt: dto.created_at,
+    isActive: Boolean(dto.is_active),
+    valueWithVat: dto.value_with_vat,
+    vatMode: dto.vat_mode === '20' ? '20' : 'none',
+    leaseTermMonths: dto.lease_term_months,
+    leaseRatePercent: dto.lease_rate_percent,
+    advanceAmount: dto.advance_amount,
+    advanceDate: dto.advance_date,
+    userFullName: dto.user_full_name,
+  };
+}
+
+/** Сформированные графики сделки: снимки параметров, от новых к старым. */
+export async function fetchDealSchedules(
+  dealId: string,
+  signal?: AbortSignal,
+): Promise<DealSchedule[]> {
+  const dto = await request<DealSchedulesPageDto>(
+    `/deals/${encodeURIComponent(dealId)}/schedules`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toDealSchedule);
+}
+
+/**
+ * Формирование графика: сервер берёт сохранённые и проверенные параметры
+ * сделки, снимок остаётся неизменным. Пустые параметры — ошибка 422.
+ */
+export async function createDealSchedule(
+  dealId: string,
+  signal?: AbortSignal,
+): Promise<DealSchedule> {
+  const dto = await request<DealScheduleDto>(
+    `/deals/${encodeURIComponent(dealId)}/schedules`,
+    { method: 'POST', signal },
+  );
+  return toDealSchedule(dto);
+}
+
+/** Смена действующего графика: активным может быть только один. */
+export async function setActiveDealSchedule(
+  dealId: string,
+  scheduleId: string,
+  signal?: AbortSignal,
+): Promise<DealSchedule> {
+  const dto = await request<DealScheduleDto>(
+    `/deals/${encodeURIComponent(dealId)}/schedules/${encodeURIComponent(scheduleId)}`,
+    { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}', signal },
+  );
+  return toDealSchedule(dto);
+}
+
+/**
+ * Снимок графика с расчётом: раскрытая строка таблицы строится по снимку
+ * параметров этого графика, а не по текущим значениям формы.
+ */
+export async function fetchDealScheduleDetails(
+  dealId: string,
+  scheduleId: string,
+  signal?: AbortSignal,
+): Promise<DealScheduleDetails> {
+  const dto = await request<DealScheduleDetailsDto>(
+    `/deals/${encodeURIComponent(dealId)}/schedules/${encodeURIComponent(scheduleId)}`,
+    { signal },
+  );
+  return { ...toDealSchedule(dto), calculation: dto.calculation };
+}
+
+/**
+ * Адрес PDF сформированного графика: открывается в новой вкладке, при
+ * `download` файл скачивается. PDF строится по снимку параметров.
+ */
+export function dealSchedulePdfUrl(dealId: string, scheduleId: string, download = false): string {
+  const path = `${API_BASE}/deals/${encodeURIComponent(dealId)}/schedules/${encodeURIComponent(scheduleId)}.pdf`;
+  return download ? `${path}?download=1` : path;
 }
 
 /** Сколько записей истории запрашивается за раз. */

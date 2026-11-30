@@ -43,11 +43,15 @@ function withDeals(column: KanbanColumnConfig, deals: readonly Deal[]): KanbanCo
 }
 
 /**
- * Итог столбца — сумма потенциалов сделок, которые сейчас видны в столбце
- * (с учётом отбора и поиска). Считается по карточкам, а не по всей базе.
+ * Итог столбца — сумма стоимостей сделок, которые сейчас видны в столбце
+ * (с учётом отбора и поиска). Берётся стоимость предмета лизинга действующего
+ * графика сделки, а если графиков нет — «Потенциал».
  */
 function totalsFor(columnDeals: readonly Deal[]): ColumnTotals {
-  const sum = columnDeals.reduce((total, deal) => total + (deal.potential ?? 0), 0);
+  const sum = columnDeals.reduce(
+    (total, deal) => total + (deal.activeScheduleValue ?? deal.potential ?? 0),
+    0,
+  );
   return { totalContractValueBYN: Math.round(sum * 100) / 100, state: 'ready' };
 }
 
@@ -151,6 +155,14 @@ export function DealsTab() {
     void reload(crmType, filters);
   }, [crmType, filters, reload]);
 
+  /**
+   * Сформирован или сменён действующий график: окно остаётся открытым, но
+   * канбан перечитывается — сумма столбца берёт стоимость действующего графика.
+   */
+  const handleScheduleChanged = useCallback(() => {
+    void reload(crmType, filters);
+  }, [crmType, filters, reload]);
+
   return (
     <div className="crm-view">
       <CRMToolbar
@@ -179,6 +191,7 @@ export function DealsTab() {
         deal={createOpen ? null : editDeal}
         onClose={handleCloseModal}
         onSaved={handleSaved}
+        onScheduleChanged={handleScheduleChanged}
       />
     </div>
   );

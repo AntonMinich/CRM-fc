@@ -40,7 +40,7 @@ const ROUTES = [
   { name: 'service-desk', path: '/service-desk', title: 'Service Desk' },
 ];
 // CRM «Авто» по умолчанию: заголовки четырёх столбцов; у «Завершено» своей плашки нет.
-const KANBAN_TITLES = ['Новая', 'Коммерческое предложение', 'Столбец 3', 'Столбец 4'];
+const KANBAN_TITLES = ['Новая', 'Коммерческое предложение', 'Подготовка документов', 'Отгрузка'];
 const KANBAN_IDS = Array.from({ length: 5 }, (_, index) => `auto-${index + 1}`);
 const CLIENTS_EMPTY_TEXT = 'Клиенты пока не созданы';
 const CLIENTS_NOT_FOUND_TEXT = 'Клиенты не найдены';
@@ -2264,7 +2264,7 @@ async function checkCreateButton(browser, engine) {
     ).map((title) => title.textContent),
   );
   check(
-    columnTitles.join('|') === 'Новая|Коммерческое предложение|Столбец 3|Столбец 4',
+    columnTitles.join('|') === 'Новая|Коммерческое предложение|Подготовка документов|Отгрузка',
     `[${engine} сделка] названия столбцов: ${columnTitles.join('|')}`,
   );
 

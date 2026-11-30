@@ -962,7 +962,7 @@ try {
       statusEntry?.description === 'Сменил статус' &&
       statusEntry?.changes?.[0]?.field === 'Статус' &&
       statusEntry?.changes?.[0]?.before === 'Новая' &&
-      statusEntry?.changes?.[0]?.after === 'Столбец 3',
+      statusEntry?.changes?.[0]?.after === 'Подготовка документов',
     'Смена статуса попадает в историю',
     `${statusEntry?.description} ${JSON.stringify(statusEntry?.changes)}`,
   );
@@ -1056,6 +1056,431 @@ try {
     `статус ${foreignHistory.status}`,
   );
 
+  // --- Вкладка «График»: обязательность и формат полей ---------------------
+  const scheduleBase = {
+    title: 'График лизинга',
+    client_id: client.payload.id,
+    manager_user_id: manager.id,
+    crm_type: 'auto',
+    potential: 14400,
+  };
+  const scheduleFields = {
+    lease_value: 14400,
+    lease_term_months: 36,
+    lease_rate_percent: 25,
+    advance_amount: 1000,
+    advance_date: '2026-12-05',
+    vat_mode: 'none',
+  };
+
+  const scheduleDeal = await api('POST', '/api/deals', {
+    body: { ...scheduleBase, status: 'auto-2', ...scheduleFields },
+  });
+  check(
+    scheduleDeal.status === 201,
+    'Сделка с параметрами графика создана',
+    `статус ${scheduleDeal.status}`,
+  );
+  check(
+    scheduleDeal.payload?.lease_value === 14400 &&
+      scheduleDeal.payload?.lease_term_months === 36 &&
+      scheduleDeal.payload?.lease_rate_percent === 25 &&
+      scheduleDeal.payload?.advance_amount === 1000 &&
+      scheduleDeal.payload?.advance_date === '2026-12-05' &&
+      scheduleDeal.payload?.vat_mode === 'none',
+    'Параметры графика сохранены в сделке',
+    JSON.stringify({
+      value: scheduleDeal.payload?.lease_value,
+      term: scheduleDeal.payload?.lease_term_months,
+      rate: scheduleDeal.payload?.lease_rate_percent,
+      advance: scheduleDeal.payload?.advance_amount,
+      date: scheduleDeal.payload?.advance_date,
+    }),
+  );
+  check(
+    scheduleDeal.payload?.active_schedule_value === null,
+    'Без графиков стоимость столбца берёт «Потенциал»',
+    String(scheduleDeal.payload?.active_schedule_value),
+  );
+
+  // Незаполненные поля графика сохраняются как NULL: сделки, созданные до
+  // появления вкладки, остаются редактируемыми.
+  const emptySchedule = await api('POST', '/api/deals', {
+    body: { ...scheduleBase, title: 'График пусто', status: 'auto-2' },
+  });
+  check(
+    emptySchedule.status === 201 && emptySchedule.payload?.lease_term_months === null,
+    'Пустые поля графика сохраняются как незаполненные',
+    `статус ${emptySchedule.status}`,
+  );
+
+  // Начатые поля заполняются до конца: частично заполненный график отклоняется.
+  const partialSchedule = await api('PATCH', `/api/deals/${emptySchedule.payload.id}`, {
+    body: { ...scheduleBase, title: 'График пусто', status: 'auto-2', lease_term_months: 36 },
+  });
+  const partialErrors = partialSchedule.payload?.error?.fieldErrors ?? {};
+  check(
+    partialSchedule.status === 422 &&
+      Boolean(partialErrors.lease_rate_percent) &&
+      Boolean(partialErrors.advance_amount) &&
+      Boolean(partialErrors.advance_date),
+    'Начатые поля графика обязательны до конца',
+    `${partialSchedule.status} ${JSON.stringify(partialErrors)}`,
+  );
+
+  // Без параметров график не формируется: понятная ошибка вместо пустого PDF.
+  const emptyCreate = await api('POST', `/api/deals/${emptySchedule.payload.id}/schedules`);
+  check(
+    emptyCreate.status === 422 && Boolean(emptyCreate.payload?.error?.message),
+    'Пустые параметры графика не формируются',
+    `${emptyCreate.status} ${emptyCreate.payload?.error?.message}`,
+  );
+
+  const earlyDeal = await api('POST', '/api/deals', {
+    body: { ...scheduleBase, title: 'Новая без графика', status: 'auto-1' },
+  });
+  check(
+    earlyDeal.status === 201 && earlyDeal.payload?.lease_term_months === null,
+    'До этапа «Коммерческое предложение» поля графика не обязательны',
+    `статус ${earlyDeal.status}`,
+  );
+  const earlyCreate = await api('POST', `/api/deals/${earlyDeal.payload.id}/schedules`);
+  check(
+    earlyCreate.status === 422,
+    'До этапа «Коммерческое предложение» график не формируется',
+    `статус ${earlyCreate.status}`,
+  );
+
+
+
+  // Стоимость предмета лизинга: число больше нуля, до двух знаков после запятой.
+  for (const [value, title] of [
+    [0, 'Нулевая стоимость'],
+    ['14 400,555', 'Стоимость с тремя знаками'],
+  ]) {
+    const bad = await api('PATCH', `/api/deals/${earlyDeal.payload.id}`, {
+      body: {
+        ...scheduleBase,
+        title: 'Новая без графика',
+        status: 'auto-2',
+        ...scheduleFields,
+        lease_value: value,
+      },
+    });
+    check(
+      bad.status === 422 && Boolean(bad.payload?.error?.fieldErrors?.lease_value),
+      `${title} отклонена`,
+      `${bad.status} ${JSON.stringify(bad.payload?.error?.fieldErrors)}`,
+    );
+  }
+
+  // Срок лизинга: целое число месяцев, первая цифра не 0.
+  for (const [value, title] of [
+    ['061', 'Срок с ведущим нулём'],
+    ['12,5', 'Дробный срок'],
+    ['0', 'Нулевой срок'],
+    ['', 'Пустой срок'],
+  ]) {
+    const bad = await api('PATCH', `/api/deals/${earlyDeal.payload.id}`, {
+      body: {
+        ...scheduleBase,
+        title: 'Новая без графика',
+        status: 'auto-2',
+        ...scheduleFields,
+        lease_term_months: value,
+      },
+    });
+    check(
+      bad.status === 422 && Boolean(bad.payload?.error?.fieldErrors?.lease_term_months),
+      `${title} отклонён`,
+      `${bad.status} ${JSON.stringify(bad.payload?.error?.fieldErrors)}`,
+    );
+  }
+
+  // Лизинговая ставка: больше нуля, до двух знаков после запятой.
+  for (const [value, title] of [
+    [0, 'Нулевая ставка'],
+    ['34,555', 'Ставка с тремя знаками'],
+    ['-5', 'Отрицательная ставка'],
+  ]) {
+    const bad = await api('PATCH', `/api/deals/${earlyDeal.payload.id}`, {
+      body: {
+        ...scheduleBase,
+        title: 'Новая без графика',
+        status: 'auto-2',
+        ...scheduleFields,
+        lease_rate_percent: value,
+      },
+    });
+    check(
+      bad.status === 422 && Boolean(bad.payload?.error?.fieldErrors?.lease_rate_percent),
+      `${title} отклонена`,
+      `${bad.status} ${JSON.stringify(bad.payload?.error?.fieldErrors)}`,
+    );
+  }
+
+  // Аванс: целое число без копеек и не больше стоимости предмета лизинга.
+  for (const [value, title] of [
+    ['10,5', 'Дробный аванс'],
+    [20000, 'Аванс больше стоимости'],
+  ]) {
+    const bad = await api('PATCH', `/api/deals/${earlyDeal.payload.id}`, {
+      body: {
+        ...scheduleBase,
+        title: 'Новая без графика',
+        status: 'auto-2',
+        ...scheduleFields,
+        advance_amount: value,
+      },
+    });
+    check(
+      bad.status === 422 && Boolean(bad.payload?.error?.fieldErrors?.advance_amount),
+      `${title} отклонён`,
+      `${bad.status} ${JSON.stringify(bad.payload?.error?.fieldErrors)}`,
+    );
+  }
+
+  // --- Формирование графиков: снимок параметров и действующий график --------
+  const createdSchedule = await api('POST', `/api/deals/${scheduleDeal.payload.id}/schedules`);
+  check(
+    createdSchedule.status === 201,
+    'График формируется по сохранённым параметрам',
+    `статус ${createdSchedule.status} ${JSON.stringify(createdSchedule.payload)}`,
+  );
+  check(
+    createdSchedule.payload?.lease_term_months === 36 &&
+      createdSchedule.payload?.value_with_vat === 14400 &&
+      createdSchedule.payload?.advance_date === '2026-12-05' &&
+      createdSchedule.payload?.is_active === true,
+    'Снимок параметров сохранён, первый график действующий',
+    JSON.stringify(createdSchedule.payload),
+  );
+  check(
+    Number.isInteger(createdSchedule.payload?.number) && createdSchedule.payload.number > 0,
+    'График получил сквозной номер',
+    String(createdSchedule.payload?.number),
+  );
+
+  const withActive = await api('GET', `/api/deals/${scheduleDeal.payload.id}`);
+  check(
+    withActive.payload?.active_schedule_value === 14400,
+    'Стоимость столбца берёт стоимость действующего графика',
+    String(withActive.payload?.active_schedule_value),
+  );
+
+  const pdfResponse = await fetch(
+    `${base}/api/deals/${scheduleDeal.payload.id}/schedules/${createdSchedule.payload.id}.pdf`,
+  );
+  const pdfBuffer = Buffer.from(await pdfResponse.arrayBuffer());
+  const disposition = pdfResponse.headers.get('content-disposition') ?? '';
+  check(
+    pdfResponse.status === 200 && pdfResponse.headers.get('content-type') === 'application/pdf',
+    'PDF сформированного графика отдаётся',
+    `статус ${pdfResponse.status}`,
+  );
+  check(pdfBuffer.subarray(0, 5).toString('latin1') === '%PDF-', 'Ответ является файлом PDF');
+  const fileName = decodeURIComponent(disposition.replace(/^.*filename\*=UTF-8''/, ''));
+  check(
+    new RegExp(
+      `^График № ${createdSchedule.payload.number} от \\d{2}\\.\\d{2}\\.\\d{4}\\.pdf$`,
+    ).test(fileName),
+    'Имя файла — «График № N от дд.мм.гггг.pdf»',
+    fileName,
+  );
+  const downloadResponse = await fetch(
+    `${base}/api/deals/${scheduleDeal.payload.id}/schedules/${createdSchedule.payload.id}.pdf?download=1`,
+  );
+  check(
+    (downloadResponse.headers.get('content-disposition') ?? '').startsWith('attachment'),
+    'Скачивание отдаёт файл вложением',
+    downloadResponse.headers.get('content-disposition') ?? '',
+  );
+
+  // Второй график: снимок своих параметров, действующим остаётся первый.
+  await api('PATCH', `/api/deals/${scheduleDeal.payload.id}`, {
+    body: {
+      ...scheduleBase,
+      status: 'auto-2',
+      ...scheduleFields,
+      lease_value: 20000,
+      lease_term_months: 24,
+    },
+  });
+  const secondSchedule = await api('POST', `/api/deals/${scheduleDeal.payload.id}/schedules`);
+  check(
+    secondSchedule.status === 201 &&
+      secondSchedule.payload?.lease_term_months === 24 &&
+      secondSchedule.payload?.is_active === false &&
+      secondSchedule.payload?.number === createdSchedule.payload.number + 1,
+    'Второй график хранит свой снимок и не становится действующим',
+    JSON.stringify(secondSchedule.payload),
+  );
+
+  const listSchedules = await api('GET', `/api/deals/${scheduleDeal.payload.id}/schedules`);
+  check(
+    (listSchedules.payload?.items ?? []).length === 2,
+    'Список графиков отдаёт оба снимка',
+    `графиков ${(listSchedules.payload?.items ?? []).length}`,
+  );
+  check(
+    (listSchedules.payload?.items ?? []).filter((item) => item.is_active).length === 1,
+    'Действующий график у сделки один',
+    JSON.stringify((listSchedules.payload?.items ?? []).map((item) => item.is_active)),
+  );
+
+  // Смена действующего графика: снимок первого не меняется.
+  const activated = await api(
+    'PATCH',
+    `/api/deals/${scheduleDeal.payload.id}/schedules/${secondSchedule.payload.id}`,
+    { body: {} },
+  );
+  check(
+    activated.status === 200 && activated.payload?.is_active === true,
+    'Действующий график переключается',
+    `статус ${activated.status}`,
+  );
+  const afterSwitch = await api('GET', `/api/deals/${scheduleDeal.payload.id}/schedules`);
+  const actives = (afterSwitch.payload?.items ?? []).filter((item) => item.is_active);
+  check(
+    actives.length === 1 && actives[0].id === secondSchedule.payload.id,
+    'Активным остаётся только выбранный график',
+    JSON.stringify(actives.map((item) => item.number)),
+  );
+  const dealAfterSwitch = await api('GET', `/api/deals/${scheduleDeal.payload.id}`);
+  check(
+    dealAfterSwitch.payload?.active_schedule_value === 20000,
+    'Стоимость столбца пересчитана по новому действующему графику',
+    String(dealAfterSwitch.payload?.active_schedule_value),
+  );
+
+  // История: формирование графиков и смена действующего.
+  const scheduleHistory = await api('GET', `/api/deals/${scheduleDeal.payload.id}/history`);
+  const historyItems = scheduleHistory.payload?.items ?? [];
+  const createdEntries = historyItems.filter((item) => item.action === 'schedule');
+  const activatedEntry = historyItems.find((item) => item.action === 'schedule_active');
+  check(
+    createdEntries.length === 2 &&
+      /^Сформировал график № \d+$/.test(createdEntries[0]?.description ?? ''),
+    'Формирование графиков записано в историю',
+    JSON.stringify(createdEntries.map((item) => item.description)),
+  );
+  check(
+    /^Сделал действующим график № \d+$/.test(activatedEntry?.description ?? ''),
+    'Смена действующего графика записана в историю',
+    activatedEntry?.description,
+  );
+  check(
+    createdEntries[0]?.user_full_name === manager.full_name,
+    'Автор формирования — текущий пользователь',
+    createdEntries[0]?.user_full_name,
+  );
+
+
+  // --- Расчёт графика: непустой график по введённым параметрам --------------
+  const { buildDealSchedule, dealScheduleParams } = await import('../server/dealSchedule.mjs');
+
+  // Параметры хранятся в контракте API, поэтому расчёт переводит их в свои
+  // имена: без этого график выходил пустым (стоимость 0, срок 1, «undefined NaN»).
+  const fromDeal = buildDealSchedule(dealScheduleParams(scheduleFields));
+  check(
+    fromDeal.termMonths === 36 && fromDeal.valueWithVat === 1440000,
+    'Параметры сделки доходят до расчёта графика',
+    JSON.stringify({ term: fromDeal.termMonths, value: fromDeal.valueWithVat }),
+  );
+  check(
+    fromDeal.payments.length === 36 && fromDeal.totals.payment > 0,
+    'График по введённым параметрам не пустой',
+    `строк ${fromDeal.payments.length}, платежи ${fromDeal.totals.payment}`,
+  );
+  check(
+    fromDeal.payments.every(
+      (row) =>
+        !String(row.period).includes('undefined') &&
+        !String(row.period).includes('NaN') &&
+        Number.isFinite(row.payment) &&
+        Number.isFinite(row.date.getTime()),
+    ),
+    'В строках графика нет «undefined» и «NaN»',
+    JSON.stringify(fromDeal.payments[0]),
+  );
+  check(
+    fromDeal.closingBalance === 0,
+    'Последний платёж закрывает остаток в ноль',
+    `остаток ${fromDeal.closingBalance}`,
+  );
+  check(
+    fromDeal.totals.principal === fromDeal.valueWithoutVat - fromDeal.advanceWithoutVat,
+    'Итог возмещения равен стоимости без НДС за вычетом аванса',
+    `возмещение ${fromDeal.totals.principal}`,
+  );
+  check(
+    fromDeal.totals.payment === fromDeal.totals.principal + fromDeal.totals.interest,
+    'Итог платежей равен возмещению и вознаграждению',
+    `${fromDeal.totals.payment} = ${fromDeal.totals.principal} + ${fromDeal.totals.interest}`,
+  );
+  check(
+    [fromDeal.totals.payment, fromDeal.totals.principal, fromDeal.totals.interest].every(
+      Number.isInteger,
+    ) &&
+      fromDeal.payments.every(
+        (row) =>
+          Number.isInteger(row.payment) &&
+          Number.isInteger(row.principal) &&
+          Number.isInteger(row.interest),
+      ),
+    'Суммы графика считаются в целых копейках',
+  );
+  const firstPayment = fromDeal.payments[0];
+  check(
+    firstPayment.date.getDate() === 1 && firstPayment.period === 'Декабрь 2026',
+    'Первый платёж — 1-е число месяца после расчётного периода',
+    `${firstPayment.period} / ${firstPayment.date.getDate()}`,
+  );
+  check(
+    firstPayment.days === 27,
+    'Первый период считается от даты аванса до конца месяца',
+    `дней ${firstPayment.days}`,
+  );
+  check(
+    fromDeal.payments.slice(0, 35).every((row) => row.payment === firstPayment.payment),
+    'Платежи одинаковые на весь срок, кроме последнего',
+  );
+  check(
+    fromDeal.payments[1].balance === fromDeal.payments[0].balance - fromDeal.payments[0].principal,
+    'Остаток уменьшается на возмещение',
+    `${fromDeal.payments[1].balance}`,
+  );
+
+  const withVat = buildDealSchedule({
+    valueWithVat: 14400,
+    vatMode: '20',
+    termMonths: 12,
+    ratePercent: 20,
+    advanceWithVat: 2400,
+    advanceDate: '2026-10-05',
+  });
+  check(
+    withVat.valueWithoutVat === 1200000 && withVat.vatAmount === 240000,
+    'НДС 20%: стоимость без НДС и сумма НДС',
+    JSON.stringify({ value: withVat.valueWithoutVat, vat: withVat.vatAmount }),
+  );
+  check(
+    withVat.advanceWithoutVat === 200000,
+    'НДС 20%: аванс без НДС',
+    `аванс ${withVat.advanceWithoutVat}`,
+  );
+  check(
+    withVat.payments[0].vat === Math.round((withVat.payments[0].payment * 20) / 100) &&
+      withVat.payments[0].paymentWithVat === withVat.payments[0].payment + withVat.payments[0].vat,
+    'НДС платежа — 20% от платежа без НДС, платёж с НДС — их сумма',
+    JSON.stringify(withVat.payments[0]),
+  );
+  check(
+    withVat.totals.vat === withVat.payments.reduce((sum, row) => sum + row.vat, 0) &&
+      withVat.closingBalance === 0,
+    'С НДС итоги сходятся, остаток закрывается',
+    `НДС ${withVat.totals.vat}, остаток ${withVat.closingBalance}`,
+  );
   // Быстрые правки подряд: порядок «от новых к старым» не зависит от часов.
   const orderDeal = await api('POST', '/api/deals', {
     body: { title: 'Порядок 0', client_id: client.payload.id, crm_type: 'auto' },
@@ -1070,6 +1495,7 @@ try {
       },
     });
   }
+
   const orderHistory = await api('GET', `/api/deals/${orderDeal.payload.id}/history`);
   const orderAfter = (orderHistory.payload?.items ?? [])
     .map((item) => (item.changes ?? []).find((change) => change.field === 'Наименование')?.after)

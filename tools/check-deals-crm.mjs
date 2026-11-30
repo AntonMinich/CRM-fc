@@ -61,7 +61,7 @@ try {
   check(
     initial.value === 'Авто' &&
       initial.expanded === 'false' &&
-      initial.titles.join('|') === 'Новая|Коммерческое предложение|Столбец 3|Столбец 4',
+      initial.titles.join('|') === 'Новая|Коммерческое предложение|Подготовка документов|Отгрузка',
     'По умолчанию «Авто»: пять столбцов',
     `${initial.value}: ${initial.titles.join('|')}`,
   );
@@ -134,7 +134,7 @@ try {
   const byKeyboard = await read();
   check(
     byKeyboard.value === 'Авто' &&
-      byKeyboard.titles.join('|') === 'Новая|Коммерческое предложение|Столбец 3|Столбец 4' &&
+      byKeyboard.titles.join('|') === 'Новая|Коммерческое предложение|Подготовка документов|Отгрузка' &&
       byKeyboard.saved === 'auto',
     'Клавиатура: стрелки и Enter меняют выбор',
     `${byKeyboard.value}: ${byKeyboard.titles.join('|')}`,

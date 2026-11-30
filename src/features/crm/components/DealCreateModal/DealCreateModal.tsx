@@ -18,17 +18,41 @@ import { formatClientName, formatClientPhone } from '../../../clients/utils/clie
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import { InteractionsPanel } from '../../../interactions/components/InteractionsPanel/InteractionsPanel';
 import { DealHistoryPanel } from '../DealHistoryPanel/DealHistoryPanel';
+import {
+  DealSchedulePanel,
+  type DealSchedulesStatus,
+} from '../DealSchedulePanel/DealSchedulePanel';
 import { SearchSelect } from '../SearchSelect/SearchSelect';
 import { SupplierModal } from '../../../suppliers/components/SupplierModal/SupplierModal';
-import { DealApiError, createDeal, updateDeal } from '../../api/dealsApi';
-import { DEALS_LOSS_STATUS, dealStatuses, type DealsCrmType } from '../../config/crmType';
+import {
+  DealApiError,
+  createDeal,
+  createDealSchedule,
+  fetchDealSchedules,
+  setActiveDealSchedule,
+  updateDeal,
+} from '../../api/dealsApi';
+import {
+  DEALS_LOSS_STATUS,
+  dealScheduleAvailable,
+  dealScheduleCostEditable,
+  dealStatuses,
+  type DealsCrmType,
+} from '../../config/crmType';
 import {
   fetchDictionaryValues,
   type DictionaryValue,
 } from '../../../dictionaries/api/dictionariesApi';
 import { fetchSuppliers } from '../../../suppliers/api/suppliersApi';
 import type { Supplier } from '../../../suppliers/types';
-import type { Deal, DealFormErrors } from '../../types';
+import type {
+  Deal,
+  DealFormErrors,
+  DealFormValues,
+  DealSchedule,
+  DealScheduleFormValues,
+  DealVatMode,
+} from '../../types';
 import {
   DEAL_FIELD_ORDER,
   DEAL_LIMITS,
@@ -38,6 +62,13 @@ import {
   toDealPotentialValue,
   validateDealForm,
 } from '../../utils/validateDealForm';
+import {
+  DEAL_SCHEDULE_FIELDS,
+  dealScheduleFingerprint,
+  toDealScheduleFormValues,
+  toDealSchedulePayload,
+  validateDealScheduleForm,
+} from '../../utils/validateDealScheduleForm';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './DealCreateModal.css';
 
@@ -54,6 +85,8 @@ interface DealCreateModalProps {
   onClose: () => void;
   /** Успешное создание или сохранение: окно закрывается, канбан обновляется. */
   onSaved: () => void;
+  /** Сформирован или сменён действующий график: канбан перечитывается. */
+  onScheduleChanged: () => void;
 }
 
 export function DealCreateModal({
@@ -62,6 +95,7 @@ export function DealCreateModal({
   deal = null,
   onClose,
   onSaved,
+  onScheduleChanged,
 }: DealCreateModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
@@ -95,15 +129,77 @@ export function DealCreateModal({
   const [createClientOpen, setCreateClientOpen] = useState(false);
   /** Вложенная карточка клиента. */
   const [editClientId, setEditClientId] = useState<string | null>(null);
-  /** Активная вкладка карточки: «Сделка», «Взаимодействия» или «История». */
-  const [activeTab, setActiveTab] = useState<'main' | 'interactions' | 'history'>('main');
+  /** Активная вкладка карточки: «Сделка», «Взаимодействия», «История», «График». */
+  const [activeTab, setActiveTab] = useState<'main' | 'interactions' | 'history' | 'schedule'>(
+    'main',
+  );
   /** Число просроченных взаимодействий показывается в заголовке вкладки. */
   const [overdue, setOverdue] = useState(0);
+  /** Поля вкладки «График»: строки полей ввода. */
+  const [leaseValue, setLeaseValue] = useState('');
+  const [leaseTerm, setLeaseTerm] = useState('');
+  const [leaseRate, setLeaseRate] = useState('');
+  const [advance, setAdvance] = useState('');
+  const [advanceDate, setAdvanceDate] = useState('');
+  const [vatMode, setVatMode] = useState<DealVatMode>('none');
+  /** Сохранённая сделка: после сохранения вкладки «График» окно не закрывается. */
+  const [savedDealId, setSavedDealId] = useState<string | null>(null);
+  /** Отпечаток сохранённых значений вкладки: формирование только по ним. */
+  const [savedSchedule, setSavedSchedule] = useState('');
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
+  /** Сформированные графики сделки: снимки параметров. */
+  const [schedules, setSchedules] = useState<DealSchedule[]>([]);
+  const [schedulesStatus, setSchedulesStatus] = useState<DealSchedulesStatus>('loading');
+  const [schedulesReload, setSchedulesReload] = useState(0);
+  const [scheduleCreating, setScheduleCreating] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  /** Обновление журнала: смена значения перечитывает историю сделки. */
+  const [historyReload, setHistoryReload] = useState(0);
 
   const handleOverdueChange = useCallback((count: number) => setOverdue(count), []);
 
-  // Статусы берутся из тех же столбцов, что и канбан, — единый источник.
+  /** Статусы берутся из тех же столбцов, что и канбан, — единый источник. */
   const statuses = useMemo(() => dealStatuses(crmType), [crmType]);
+
+  /** Значения полей вкладки «График». */
+  const scheduleValues = useMemo<DealScheduleFormValues>(
+    () => ({ leaseValue, leaseTerm, leaseRate, advance, advanceDate, vatMode }),
+    [leaseValue, leaseTerm, leaseRate, advance, advanceDate, vatMode],
+  );
+
+  /** Смена значения поля вкладки «График». */
+  const setScheduleValue = useCallback(
+    (field: keyof DealScheduleFormValues, value: string) => {
+      if (field === 'leaseValue') {
+        // Стоимость правится вручную: автоподстановка «Потенциала» прекращается.
+        costTouchedRef.current = true;
+        setLeaseValue(value);
+      } else if (field === 'leaseTerm') setLeaseTerm(value);
+      else if (field === 'leaseRate') setLeaseRate(value);
+      else if (field === 'advance') setAdvance(value);
+      else if (field === 'advanceDate') setAdvanceDate(value);
+      else setVatMode(value as DealVatMode);
+    },
+    [],
+  );
+
+  /** Вкладка «График» доступна с этапа «Коммерческое предложение» и позже. */
+  const scheduleAvailable = dealScheduleAvailable(crmType, status);
+
+  /** Стоимость предмета лизинга редактируется только на этапе КП. */
+  const scheduleCostEditable = dealScheduleCostEditable(crmType, status);
+
+  /** Стоимость правилась вручную: подстановка «Потенциала» больше не нужна. */
+  const costTouchedRef = useRef(false);
+
+  // Стоимость нового графика предзаполняется значением «Потенциал», пока её не
+  // правили вручную: очистить поле и ввести своё значение можно в любой момент.
+  useEffect(() => {
+    if (!open || !scheduleCostEditable || costTouchedRef.current) return;
+    if (leaseValue.trim() !== '' || potential.trim() === '') return;
+    setLeaseValue(potential);
+  }, [open, scheduleCostEditable, leaseValue, potential]);
 
   const loadUsers = useCallback(async (signal?: AbortSignal) => {
     setUsersStatus('loading');
@@ -176,6 +272,26 @@ export function DealCreateModal({
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
+  /**
+   * Значения вкладки «График» из сделки: незаполненные поля остаются пустыми,
+   * а отпечаток сохранённых значений нужен формированию графика. Стоимость
+   * нового графика предзаполняется значением «Потенциал».
+   */
+  const applySchedule = useCallback((source: Deal | null, potentialText: string) => {
+    const values = toDealScheduleFormValues(source, potentialText);
+    setLeaseValue(values.leaseValue);
+    setLeaseTerm(values.leaseTerm);
+    setLeaseRate(values.leaseRate);
+    setAdvance(values.advance);
+    setAdvanceDate(values.advanceDate);
+    setVatMode(values.vatMode);
+    setSavedDealId(source?.id ?? null);
+    setSavedSchedule(dealScheduleFingerprint(values));
+    setScheduleNotice(null);
+    setScheduleError(null);
+    setScheduleBusy(false);
+  }, []);
+
   // Открытие: создание — пустые поля; редактирование — значения сделки.
   useLayoutEffect(() => {
     if (!open) return;
@@ -184,6 +300,9 @@ export function DealCreateModal({
     setSubmitting(false);
     setActiveTab('main');
     setOverdue(0);
+    // Стоимость графика ещё не правилась: подставляем «Потенциал».
+    costTouchedRef.current = false;
+    applySchedule(deal, deal ? toDealPotentialValue(deal.potential) : '');
 
     const controller = new AbortController();
     void loadUsers(controller.signal);
@@ -227,7 +346,7 @@ export function DealCreateModal({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [open, deal, crmType, loadUsers, loadChannels, loadLossReasons]);
+  }, [open, deal, crmType, loadUsers, loadChannels, loadLossReasons, applySchedule]);
 
   const clearError = useCallback((field: keyof DealFormErrors) => {
     setErrors((previous) => {
@@ -245,7 +364,15 @@ export function DealCreateModal({
       supplierId: 'deal-supplier',
       channelValueId: 'deal-channel',
       lossReasonValueId: 'deal-loss-reason',
+      leaseValue: 'deal-lease-value',
+      leaseTerm: 'deal-lease-term',
+      leaseRate: 'deal-lease-rate',
+      advance: 'deal-advance',
+      advanceDate: 'deal-advance-date',
+      vatMode: 'deal-vat-mode',
     };
+    // Ошибка поля вкладки «График»: сначала открываем саму вкладку.
+    if (DEAL_SCHEDULE_FIELDS.includes(field)) setActiveTab('schedule');
     window.setTimeout(() => {
       const element: HTMLElement | null =
         field === 'title'
@@ -276,9 +403,21 @@ export function DealCreateModal({
     requestClose();
   };
 
-  /** Клик по подложке: цель — сам <dialog>, а не его содержимое. */
+  /**
+   * Клик по подложке закрывает карточку только если и нажатие, и отпускание
+   * мыши пришлись на саму подложку: выделение текста мышью за пределами окна
+   * карточку не закрывает.
+   */
+  const backdropPressedRef = useRef(false);
+
+  const handleBackdropMouseDown = (event: ReactMouseEvent<HTMLDialogElement>) => {
+    backdropPressedRef.current = event.target === dialogRef.current;
+  };
+
   const handleBackdropClick = (event: ReactMouseEvent<HTMLDialogElement>) => {
-    if (event.target === dialogRef.current) requestClose();
+    const onBackdrop = event.target === dialogRef.current && backdropPressedRef.current;
+    backdropPressedRef.current = false;
+    if (onBackdrop) requestClose();
   };
 
   /** Созданный из сделки клиент сразу выбирается в поле. */
@@ -303,11 +442,9 @@ export function DealCreateModal({
     }
   }, []);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (submitting) return;
-
-    const nextErrors = validateDealForm({
+  /** Значения формы: поля карточки и поля вкладки «График». */
+  const formValues = useMemo<DealFormValues>(
+    () => ({
       title,
       potential,
       clientId: client?.id ?? '',
@@ -316,7 +453,198 @@ export function DealCreateModal({
       supplierId: supplier?.id ?? '',
       channelValueId,
       lossReasonValueId,
-    });
+      ...scheduleValues,
+    }),
+    [
+      title,
+      potential,
+      client,
+      managerUserId,
+      status,
+      supplier,
+      channelValueId,
+      lossReasonValueId,
+      scheduleValues,
+    ],
+  );
+
+  /** Тело запроса: поля карточки и параметры лизинга. */
+  const buildDealPayload = () => ({
+    title: title.trim(),
+    potential: toDealPotential(potential),
+    client_id: client?.id ?? '',
+    manager_user_id: managerUserId,
+    status,
+    comment: comment.trim() === '' ? null : comment.trim(),
+    supplier_id: supplier?.id ?? null,
+    channel_value_id: channelValueId === '' ? null : channelValueId,
+    // Причина проигрыша сохраняется только для статуса «Проиграна».
+    loss_reason_value_id:
+      status === DEALS_LOSS_STATUS && lossReasonValueId !== '' ? lossReasonValueId : null,
+    ...toDealSchedulePayload(scheduleValues),
+  });
+
+  /**
+   * Сохранение сделки: создание или обновление. После сохранения запоминаются
+   * идентификатор сделки и значения вкладки «График» — по ним формируется PDF.
+   */
+  const saveDeal = async (): Promise<Deal> => {
+    const payload = buildDealPayload();
+    // Тип CRM не меняется: смена статуса переносит сделку в другой столбец.
+    const id = deal?.id ?? savedDealId;
+    const saved = id
+      ? await updateDeal(id, payload)
+      : await createDeal({ ...payload, crm_type: crmType });
+    setSavedDealId(saved.id);
+    setSavedSchedule(
+      dealScheduleFingerprint(toDealScheduleFormValues(saved, toDealPotentialValue(saved.potential))),
+    );
+    // Журнал сделки перечитывается: в нём появилась запись об изменении.
+    setHistoryReload((token) => token + 1);
+    return saved;
+  };
+
+  /** Ошибки ответа сервера в форме: фокус на первом некорректном поле. */
+  const applyServerFieldErrors = (error: DealApiError): boolean => {
+    if (!error.fieldErrors) return false;
+    const mapped = mapDealServerFieldErrors(error.fieldErrors);
+    setErrors(mapped);
+    const firstField = DEAL_FIELD_ORDER.find((field) => mapped[field]);
+    if (firstField) focusField(firstField);
+    return true;
+  };
+
+  /** Сохранение вкладки «График»: окно остаётся открытым для формирования. */
+  const handleScheduleSave = async () => {
+    if (scheduleBusy) return;
+    setScheduleNotice(null);
+    setScheduleError(null);
+    setFormError(null);
+
+    const nextErrors = validateDealForm(formValues, { scheduleRequired: true });
+    setErrors(nextErrors);
+    const firstInvalid = DEAL_FIELD_ORDER.find((field) => nextErrors[field]);
+    if (firstInvalid) {
+      focusField(firstInvalid);
+      return;
+    }
+
+    setScheduleBusy(true);
+    try {
+      const saved = await saveDeal();
+      setScheduleNotice('Параметры лизинга сохранены');
+      // Созданная сделка должна появиться на канбане: окно закрывается.
+      if (!deal) {
+        setScheduleBusy(false);
+        onSaved();
+        return saved;
+      }
+      return saved;
+    } catch (error) {
+      if (!(error instanceof DealApiError) || !applyServerFieldErrors(error)) {
+        setFormError('Не удалось сохранить сделку. Попробуйте ещё раз');
+      }
+      return null;
+    } finally {
+      setScheduleBusy(false);
+    }
+  };
+
+  // Список сформированных графиков: перечитывается при смене сделки.
+  useEffect(() => {
+    if (!open || savedDealId === null) {
+      setSchedules([]);
+      setSchedulesStatus('ready');
+      return;
+    }
+
+    const controller = new AbortController();
+    setSchedulesStatus('loading');
+    void (async () => {
+      try {
+        const list = await fetchDealSchedules(savedDealId, controller.signal);
+        if (controller.signal.aborted) return;
+        setSchedules(list);
+        setSchedulesStatus('ready');
+      } catch {
+        if (controller.signal.aborted) return;
+        setSchedules([]);
+        setSchedulesStatus('error');
+      }
+    })();
+
+    return () => controller.abort();
+  }, [open, savedDealId, schedulesReload]);
+
+  /**
+   * Формирование графика по сохранённым параметрам сделки: первый график
+   * становится действующим, запись попадает в историю, канбан перечитывается.
+   */
+  const handleCreateSchedule = async () => {
+    if (savedDealId === null || scheduleCreating) return;
+    setScheduleError(null);
+    setScheduleNotice(null);
+
+    // Проверка полей — по нажатию кнопки: ошибка показывается под полем.
+    const nextErrors = validateDealScheduleForm(scheduleValues);
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      const firstInvalid = DEAL_FIELD_ORDER.find((field) => nextErrors[field]);
+      if (firstInvalid) focusField(firstInvalid);
+      return;
+    }
+
+    setScheduleCreating(true);
+    try {
+      // График строится по сохранённым параметрам: несохранённые правки сохраняются.
+      if (dealScheduleFingerprint(scheduleValues) !== savedSchedule) await saveDeal();
+      const created = await createDealSchedule(savedDealId);
+      setSchedules((previous) => [created, ...previous]);
+      setScheduleNotice(`График № ${schedules.length + 1} сформирован`);
+      setHistoryReload((token) => token + 1);
+      onScheduleChanged();
+    } catch (error) {
+      if (!(error instanceof DealApiError) || !applyServerFieldErrors(error)) {
+        setScheduleError(
+          error instanceof DealApiError && error.message
+            ? error.message
+            : 'Не удалось сформировать график. Попробуйте ещё раз',
+        );
+      }
+    } finally {
+      setScheduleCreating(false);
+    }
+  };
+
+  /** Смена действующего графика: активным может быть только один. */
+  const handleSetActiveSchedule = async (scheduleId: string) => {
+    if (savedDealId === null || scheduleCreating) return;
+    setScheduleError(null);
+    setScheduleNotice(null);
+    setScheduleCreating(true);
+    try {
+      const active = await setActiveDealSchedule(savedDealId, scheduleId);
+      const activeIndex = schedules.findIndex((schedule) => schedule.id === active.id);
+      setSchedules((previous) =>
+        previous.map((schedule) => ({ ...schedule, isActive: schedule.id === active.id })),
+      );
+      setScheduleNotice(
+        `График № ${activeIndex >= 0 ? schedules.length - activeIndex : active.number} стал действующим`,
+      );
+      setHistoryReload((token) => token + 1);
+      onScheduleChanged();
+    } catch {
+      setScheduleError('Не удалось сменить действующий график. Попробуйте ещё раз');
+    } finally {
+      setScheduleCreating(false);
+    }
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (submitting) return;
+
+    const nextErrors = validateDealForm(formValues, { scheduleRequired: scheduleAvailable });
     setErrors(nextErrors);
     setFormError(null);
 
@@ -327,38 +655,13 @@ export function DealCreateModal({
     }
 
     setSubmitting(true);
-    const trimmedComment = comment.trim();
-    const payload = {
-      title: title.trim(),
-      potential: toDealPotential(potential),
-      client_id: client?.id ?? '',
-      manager_user_id: managerUserId,
-      status,
-      comment: trimmedComment === '' ? null : trimmedComment,
-      supplier_id: supplier?.id ?? null,
-      channel_value_id: channelValueId === '' ? null : channelValueId,
-      // Причина проигрыша сохраняется только для статуса «Проиграна».
-      loss_reason_value_id:
-        status === DEALS_LOSS_STATUS && lossReasonValueId !== '' ? lossReasonValueId : null,
-    };
     try {
-      if (deal) {
-        // Тип CRM не меняется: смена статуса переносит сделку в другой столбец.
-        await updateDeal(deal.id, payload);
-      } else {
-        await createDeal({ ...payload, crm_type: crmType });
-      }
+      await saveDeal();
       setSubmitting(false);
       onSaved();
     } catch (error) {
       setSubmitting(false);
-      if (error instanceof DealApiError && error.fieldErrors) {
-        const mapped = mapDealServerFieldErrors(error.fieldErrors);
-        setErrors(mapped);
-        const firstField = DEAL_FIELD_ORDER.find((field) => mapped[field]);
-        if (firstField) focusField(firstField);
-        return;
-      }
+      if (error instanceof DealApiError && applyServerFieldErrors(error)) return;
       setFormError('Не удалось сохранить сделку. Попробуйте ещё раз');
     }
   };
@@ -370,6 +673,7 @@ export function DealCreateModal({
       aria-labelledby="deal-create-title"
       onCancel={handleCancel}
       onClick={handleBackdropClick}
+      onMouseDown={handleBackdropMouseDown}
     >
       <button
         type="button"
@@ -399,6 +703,20 @@ export function DealCreateModal({
           >
             Сделка
           </button>
+          {scheduleAvailable ? (
+            <button
+              type="button"
+              role="tab"
+              id="deal-tab-schedule"
+              className={`client-tab${activeTab === 'schedule' ? ' client-tab--active' : ''}`}
+              aria-selected={activeTab === 'schedule'}
+              aria-controls="deal-panel-schedule"
+              tabIndex={activeTab === 'schedule' ? 0 : -1}
+              onClick={() => setActiveTab('schedule')}
+            >
+              График
+            </button>
+          ) : null}
           <button
             type="button"
             role="tab"
@@ -422,7 +740,12 @@ export function DealCreateModal({
             aria-selected={activeTab === 'history'}
             aria-controls="deal-panel-history"
             tabIndex={activeTab === 'history' ? 0 : -1}
-            onClick={() => setActiveTab('history')}
+            onClick={() => {
+              // Журнал перечитывается при каждом открытии вкладки: сформированный
+              // график тоже попадает в историю.
+              setActiveTab('history');
+              setHistoryReload((token) => token + 1);
+            }}
           >
             История
           </button>
@@ -819,6 +1142,33 @@ export function DealCreateModal({
         </div>
 
         <div
+          className="client-form__fields client-form__fields--schedule"
+          role="tabpanel"
+          id="deal-panel-schedule"
+          aria-labelledby="deal-tab-schedule"
+          hidden={activeTab !== 'schedule'}
+        >
+          <DealSchedulePanel
+            dealId={savedDealId}
+            schedules={schedules}
+            schedulesStatus={schedulesStatus}
+            costEditable={scheduleCostEditable}
+            values={scheduleValues}
+            errors={errors}
+            busy={scheduleBusy || submitting}
+            creating={scheduleCreating}
+            notice={scheduleNotice}
+            errorText={scheduleError}
+            onChange={setScheduleValue}
+            onClearError={clearError}
+            onSave={() => void handleScheduleSave()}
+            onCreate={() => void handleCreateSchedule()}
+            onSetActive={(scheduleId) => void handleSetActiveSchedule(scheduleId)}
+            onRetry={() => setSchedulesReload((token) => token + 1)}
+          />
+        </div>
+
+        <div
           className="client-form__fields client-form__fields--interactions"
           role="tabpanel"
           id="deal-panel-interactions"
@@ -846,7 +1196,7 @@ export function DealCreateModal({
           aria-labelledby="deal-tab-history"
           hidden={activeTab !== 'history'}
         >
-          <DealHistoryPanel dealId={deal?.id ?? null} />
+          <DealHistoryPanel dealId={savedDealId} reloadKey={historyReload} />
         </div>
       </form>
 

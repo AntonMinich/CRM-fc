@@ -16,9 +16,11 @@ type PanelStatus = 'loading' | 'ready' | 'error';
 interface DealHistoryPanelProps {
   /** Сделка открытой карточки; null — сделка ещё не сохранена. */
   dealId: string | null;
+  /** Признак обновления: смена значения перечитывает журнал. */
+  reloadKey?: number;
 }
 
-export function DealHistoryPanel({ dealId }: DealHistoryPanelProps) {
+export function DealHistoryPanel({ dealId, reloadKey = 0 }: DealHistoryPanelProps) {
   const [status, setStatus] = useState<PanelStatus>('loading');
   const [items, setItems] = useState<DealHistoryEntry[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -54,7 +56,7 @@ export function DealHistoryPanel({ dealId }: DealHistoryPanelProps) {
     })();
 
     return () => controller.abort();
-  }, [dealId, reloadToken]);
+  }, [dealId, reloadToken, reloadKey]);
 
   /** Подгрузка следующей страницы: записи добавляются к уже показанным. */
   const loadMore = useCallback(async () => {

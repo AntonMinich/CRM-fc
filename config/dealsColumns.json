@@ -1,0 +1,33 @@
+{
+  "auto": [
+    { "id": "auto-1", "title": "Новая", "headerColor": "#3459BD" },
+    {
+      "id": "auto-2",
+      "title": "Коммерческое предложение",
+      "headerColor": "#307CA0",
+      "scheduleStage": true
+    },
+    { "id": "auto-3", "title": "Подготовка документов", "headerColor": "#22827C" },
+    { "id": "auto-4", "title": "Отгрузка", "headerColor": "#8E5FA6" },
+    {
+      "id": "auto-5",
+      "title": "Завершено",
+      "headerColor": "#917025",
+      "children": [
+        { "id": "auto-5-win", "title": "Выиграна", "headerColor": "#2E7D4F" },
+        {
+          "id": "auto-5-loss",
+          "title": "Проиграна",
+          "headerColor": "#B0413E",
+          "lossStatus": true
+        }
+      ]
+    }
+  ],
+  "other": [
+    { "id": "other-1", "title": "Столбец 1", "headerColor": "#3459BD" },
+    { "id": "other-2", "title": "Столбец 2", "headerColor": "#307CA0" },
+    { "id": "other-3", "title": "Столбец 3", "headerColor": "#22827C" },
+    { "id": "other-4", "title": "Столбец 4", "headerColor": "#8E5FA6" }
+  ]
+}

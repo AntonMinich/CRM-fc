@@ -1,0 +1,267 @@
+/* Вкладка «График»: список сформированных графиков и параметры лизинга. */
+
+/* Панель вкладки: шесть колонок, как у главной вкладки карточки. */
+.client-form__fields--schedule {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px var(--field-padding-x);
+}
+
+/* Список графиков над формой: высота растёт по числу графиков, прокрутки нет. */
+.deal-schedules {
+  display: grid;
+  gap: 10px;
+}
+
+.deal-schedules__title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.deal-schedules__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  table-layout: auto;
+}
+
+.deal-schedules__table th,
+.deal-schedules__table td {
+  padding: 6px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.deal-schedules__table thead th {
+  background-color: var(--surface);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.deal-schedules__table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Действующий график: полоска акцента слева, лёгкий фон и жирный шрифт. */
+.deal-schedules__row--active {
+  background-color: var(--nav-hover-bg);
+  font-weight: 600;
+}
+
+.deal-schedules__row--active > td:first-child {
+  box-shadow: inset 4px 0 0 var(--crm-tab-accent);
+}
+
+.deal-schedules__num {
+  text-align: right;
+}
+
+/* Автор: длинное ФИО переносится, чтобы таблица помещалась в окно. */
+.deal-schedules__author {
+  max-width: 120px;
+  white-space: normal;
+}
+
+/* Заголовок столбца с подсказкой «Действующий». */
+.deal-schedules__abbr {
+  border: none;
+  text-decoration: none;
+  cursor: help;
+}
+
+.deal-schedules__visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.deal-schedules__active {
+  width: 30px;
+  text-align: center;
+}
+
+/* Переключатель действующего графика: круг 20 px, без текста. */
+.deal-schedules__radio {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--surface);
+  background-color: transparent;
+  border: 1.5px solid var(--text-muted);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.deal-schedules__radio:hover:not(:disabled) {
+  border-color: var(--crm-tab-accent);
+}
+
+.deal-schedules__radio--on {
+  background-color: var(--crm-tab-accent);
+  border-color: var(--crm-tab-accent);
+  cursor: default;
+}
+
+.deal-schedules__radio:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Строка ошибки под полем: место зарезервировано, поля не смещаются. */
+.deal-schedule__error {
+  display: block;
+  height: 16px;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--error-text);
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Неверное поле: кроме красной рамки — лёгкий красный фон. */
+.client-form__fields--schedule .client-field__input[aria-invalid='true'] {
+  background-color: rgb(242 160 160 / 8%);
+}
+
+.deal-schedules__links {
+  display: flex;
+  gap: 8px;
+}
+
+.deal-schedules__link {
+  color: var(--crm-tab-accent);
+  text-decoration: none;
+}
+
+.deal-schedules__link:hover {
+  text-decoration: underline;
+}
+
+/* Раскрытие графика: шеврон и строка с параметрами и платежами. */
+.deal-schedules__expand {
+  width: 26px;
+  text-align: center;
+}
+
+.deal-schedules__expand-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.deal-schedules__expand-button:hover,
+.deal-schedules__expand-button:focus-visible {
+  color: var(--text-primary);
+  background-color: var(--nav-hover-bg);
+}
+
+.deal-schedules__chevron {
+  display: inline-flex;
+  transition: transform 0.15s ease;
+}
+
+.deal-schedules__chevron--open {
+  transform: rotate(180deg);
+}
+
+.deal-schedules__details td {
+  padding: 12px;
+  background-color: var(--nav-hover-bg);
+}
+
+/* Раскрытый график: параметры и платежи по снимку. */
+.deal-schedule-view {
+  display: grid;
+  gap: 10px;
+}
+
+.deal-schedule-view__params {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 20px;
+  margin: 0;
+}
+
+.deal-schedule-view__param {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.deal-schedule-view__param dt {
+  color: var(--text-muted);
+}
+
+.deal-schedule-view__param dd {
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.deal-schedule-view__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.deal-schedule-view__table th,
+.deal-schedule-view__table td {
+  padding: 3px 5px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+/* Шапка раскрытой таблицы тёмная, в стиле интерфейса. */
+.deal-schedule-view__table th {
+  background-color: var(--nav-active-bg);
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: left;
+}
+
+.deal-schedule-view__num {
+  text-align: right;
+}
+
+.deal-schedule-view__dash {
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.deal-schedule-view__totals td {
+  background-color: var(--surface);
+  font-weight: 700;
+}
+
+/* Ряд действий: сохранение параметров и формирование графика. */
+.deal-schedule__actions {
+  flex-wrap: wrap;
+  gap: var(--field-padding-x);
+}
+
+.deal-schedule__notice {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+

@@ -3,36 +3,31 @@
  * Правила совпадают с клиентской проверкой src/features/crm/utils/validateDealForm.ts.
  */
 
+import {
+  DEAL_CRM_COLUMNS,
+  DEAL_CRM_TYPES,
+  DEAL_LOSS_STATUS,
+  DEAL_SCHEDULE_STAGE,
+  dealScheduleAvailable,
+} from './dealsColumns.mjs';
+import { validateDealScheduleFields, dealScheduleStarted } from './dealScheduleValidation.mjs';
+
 /** Лимиты длины: те же значения в форме, API и базе. */
 export const DEAL_LIMITS = {
   title: 30,
   comment: 500,
 };
 
-/**
- * Тип CRM и допустимые статусы. Статус — идентификатор столбца канбана
- * (`auto-1` — «Новая», `auto-2` — «Коммерческое предложение» и т. д.).
- * Названия столбцов и их порядок задаёт клиентская конфигурация канбана.
- */
-export const DEAL_CRM_COLUMNS = {
-  auto: ['auto-1', 'auto-2', 'auto-3', 'auto-4', 'auto-5-win', 'auto-5-loss'],
-  other: ['other-1', 'other-2', 'other-3', 'other-4'],
-};
-
-/** Типы CRM в порядке объявления. */
-export const DEAL_CRM_TYPES = Object.keys(DEAL_CRM_COLUMNS);
-
-/** Статус «Проиграна»: для него обязательна причина проигрыша. */
-export const DEAL_LOSS_STATUS = 'auto-5-loss';
-
-/** Коды справочников карточки сделки. */
-export const DEAL_CHANNEL_DICTIONARY = 'channels';
-export const DEAL_LOSS_REASON_DICTIONARY = 'loss_reasons';
-
 /** Статус по умолчанию — первый столбец выбранной CRM («Новая» для «Авто»). */
 export function defaultDealStatus(crmType) {
   return DEAL_CRM_COLUMNS[crmType]?.[0] ?? null;
 }
+
+export { DEAL_CRM_COLUMNS, DEAL_CRM_TYPES, DEAL_LOSS_STATUS, DEAL_SCHEDULE_STAGE, dealScheduleAvailable };
+
+/** Коды справочников карточки сделки. */
+export const DEAL_CHANNEL_DICTIONARY = 'channels';
+export const DEAL_LOSS_REASON_DICTIONARY = 'loss_reasons';
 
 /** Наименование: буквы, цифры и пробелы. */
 export const DEAL_TITLE_PATTERN = /^[\p{L}\p{N} ]+$/u;
@@ -174,6 +169,12 @@ function collectDealFields(body, deps, crmType, fieldErrors) {
     supplier_id: supplierId === '' ? null : supplierId,
     channel_value_id: channelId === '' ? null : channelId,
     loss_reason_value_id: lossReasonId === '' ? null : lossReasonId,
+    // Поля вкладки «График»: формат проверяется всегда, обязательность — на
+    // этапе «Коммерческое предложение» и позже, если поля уже заполняются.
+    ...validateDealScheduleFields(body, fieldErrors, {
+      required: dealScheduleAvailable(crmType, status) && dealScheduleStarted(body),
+      valueWithVat: typeof potential.value === 'number' ? potential.value : 0,
+    }),
   };
 }
 

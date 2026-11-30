@@ -10,6 +10,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { getDb } from './db.mjs';
+import { DEAL_SCHEDULE_VAT_LABELS } from './dealSchedule.mjs';
+import { DEAL_STATUS_LABELS } from './dealsColumns.mjs';
 
 /** Сколько записей отдаётся за один запрос истории. */
 export const DEAL_HISTORY_PAGE_SIZE = 50;
@@ -46,6 +48,24 @@ export function formatHistoryDateTime(value) {
   )}:${pad(date.getMinutes())}`;
 }
 
+/** Дата в формате проекта: дд.мм.гггг (значение хранится как «ГГГГ-ММ-ДД»). */
+export function formatHistoryDate(value) {
+  if (!value) return EMPTY_HISTORY_VALUE;
+  const text = String(value).trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) return text === '' ? EMPTY_HISTORY_VALUE : text;
+  return `${match[3]}.${match[2]}.${match[1]}`;
+}
+
+/** Процент в формате проекта: `34,50 %`, `20 %`. */
+export function formatHistoryPercent(value) {
+  const minorUnits = Math.round(Number(value ?? 0) * 100);
+  const whole = Math.floor(minorUnits / 100);
+  const fraction = minorUnits % 100;
+  const fractionText = fraction === 0 ? '' : `,${String(fraction).padStart(2, '0')}`;
+  return `${whole}${fractionText}${NBSP}%`;
+}
+
 /** Читаемый текст значения: пустое и незаполненное — прочерк. */
 function text(value) {
   if (value === null || value === undefined) return EMPTY_HISTORY_VALUE;
@@ -53,19 +73,7 @@ function text(value) {
   return result === '' ? EMPTY_HISTORY_VALUE : result;
 }
 
-/** Названия столбцов канбана: в базе статус хранится идентификатором столбца. */
-const DEAL_STATUS_LABELS = {
-  'auto-1': 'Новая',
-  'auto-2': 'Коммерческое предложение',
-  'auto-3': 'Столбец 3',
-  'auto-4': 'Столбец 4',
-  'auto-5-win': 'Выиграна',
-  'auto-5-loss': 'Проиграна',
-  'other-1': 'Столбец 1',
-  'other-2': 'Столбец 2',
-  'other-3': 'Столбец 3',
-  'other-4': 'Столбец 4',
-};
+/** Названия столбцов канбана: берутся из общего конфига столбцов сделок. */
 
 /**
  * Поля сделки для журнала: название в истории и читаемое значение из карточки
@@ -81,6 +89,36 @@ const DEAL_HISTORY_FIELDS = [
   { label: 'Канал', value: (deal) => text(deal.channel_value) },
   { label: 'Причина проигрыша', value: (deal) => text(deal.loss_reason_value) },
   { label: 'Комментарий', value: (deal) => text(deal.comment) },
+  // Поля вкладки «График».
+  {
+    label: 'Срок лизинга',
+    value: (deal) =>
+      deal.lease_term_months === null || deal.lease_term_months === undefined
+        ? EMPTY_HISTORY_VALUE
+        : `${Number(deal.lease_term_months)} мес`,
+  },
+  {
+    label: 'Лизинговая ставка',
+    value: (deal) =>
+      deal.lease_rate_percent === null || deal.lease_rate_percent === undefined
+        ? EMPTY_HISTORY_VALUE
+        : formatHistoryPercent(deal.lease_rate_percent),
+  },
+  {
+    label: 'Аванс',
+    value: (deal) =>
+      deal.advance_amount === null || deal.advance_amount === undefined
+        ? EMPTY_HISTORY_VALUE
+        : formatHistoryMoney(deal.advance_amount),
+  },
+  { label: 'Дата аванса', value: (deal) => formatHistoryDate(deal.advance_date) },
+  {
+    label: 'НДС',
+    value: (deal) =>
+      deal.vat_mode === null || deal.vat_mode === undefined || deal.vat_mode === ''
+        ? EMPTY_HISTORY_VALUE
+        : (DEAL_SCHEDULE_VAT_LABELS[deal.vat_mode] ?? text(deal.vat_mode)),
+  },
 ];
 
 /**

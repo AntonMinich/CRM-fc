@@ -5,6 +5,7 @@
 
 import { DEALS_LOSS_STATUS } from '../config/crmType';
 import type { DealFormErrors, DealFormValues } from '../types';
+import { validateDealScheduleForm } from './validateDealScheduleForm';
 
 /** Лимиты длины: те же значения в форме, API и базе. */
 export const DEAL_LIMITS = {
@@ -39,6 +40,13 @@ export const DEAL_FIELD_ORDER = [
   'supplierId',
   'channelValueId',
   'lossReasonValueId',
+  // Поля вкладки «График»: проверяются с этапа «Коммерческое предложение».
+  'leaseValue',
+  'leaseTerm',
+  'leaseRate',
+  'advance',
+  'advanceDate',
+  'vatMode',
 ] as const;
 
 /** Соответствие полей формы и полей запроса. */
@@ -51,6 +59,12 @@ export const DEAL_API_FIELD_NAMES: Record<keyof DealFormValues, string> = {
   supplierId: 'supplier_id',
   channelValueId: 'channel_value_id',
   lossReasonValueId: 'loss_reason_value_id',
+  leaseValue: 'lease_value',
+  leaseTerm: 'lease_term_months',
+  leaseRate: 'lease_rate_percent',
+  advance: 'advance_amount',
+  advanceDate: 'advance_date',
+  vatMode: 'vat_mode',
 };
 
 /** Значение потенциала для запроса: число, округлённое до копеек. */
@@ -74,8 +88,17 @@ export function normalizeDealPotentialInput(value: string): string {
   return value;
 }
 
-/** Проверяет значения формы сделки. Обязательны наименование, клиент, менеджер. */
-export function validateDealForm(values: DealFormValues): DealFormErrors {
+/**
+ * Проверяет значения формы сделки. Обязательны наименование, клиент, менеджер,
+ * а с этапа «Коммерческое предложение» — ещё и поля вкладки «График».
+ *
+ * @param values значения формы
+ * @param options.scheduleRequired поля вкладки «График» обязательны
+ */
+export function validateDealForm(
+  values: DealFormValues,
+  options: { scheduleRequired?: boolean } = {},
+): DealFormErrors {
   const errors: DealFormErrors = {};
 
   const title = values.title.trim();
@@ -105,6 +128,11 @@ export function validateDealForm(values: DealFormValues): DealFormErrors {
   // Причина проигрыша обязательна только для статуса «Проиграна».
   if (values.status === DEALS_LOSS_STATUS && values.lossReasonValueId.trim() === '') {
     errors.lossReasonValueId = DEAL_FIELD_MESSAGES.lossReason;
+  }
+
+  // Поля вкладки «График» проверяются, когда вкладка доступна.
+  if (options.scheduleRequired) {
+    Object.assign(errors, validateDealScheduleForm(values));
   }
 
   return errors;

@@ -26,6 +26,15 @@ const DEAL_SELECT = `
          d.supplier_id,
          d.channel_value_id,
          d.loss_reason_value_id,
+         d.lease_term_months,
+         d.lease_rate_percent,
+         d.advance_amount,
+         d.advance_date,
+         d.vat_mode,
+         d.lease_value,
+         (SELECT s.value_with_vat
+            FROM deal_schedules s
+           WHERE s.deal_id = d.id AND s.is_active = 1) AS active_schedule_value,
          d.created_at,
          d.updated_at,
          c.last_name  AS client_last_name,
@@ -81,6 +90,19 @@ function toDealResponse(row) {
     channel_value: row.channel_value ?? null,
     loss_reason_value_id: row.loss_reason_value_id ?? null,
     loss_reason_value: row.loss_reason_value ?? null,
+    // Поля вкладки «График»: пока не заполнены — null.
+    lease_term_months: row.lease_term_months === null ? null : Number(row.lease_term_months),
+    lease_rate_percent: row.lease_rate_percent === null ? null : Number(row.lease_rate_percent),
+    advance_amount: row.advance_amount === null ? null : Number(row.advance_amount),
+    advance_date: row.advance_date ?? null,
+    vat_mode: row.vat_mode ?? null,
+    // Стоимость предмета лизинга для графика и стоимость действующего графика:
+    // сумма столбца канбана берёт вторую, а без графика — «Потенциал».
+    lease_value: row.lease_value === null || row.lease_value === undefined ? null : Number(row.lease_value),
+    active_schedule_value:
+      row.active_schedule_value === null || row.active_schedule_value === undefined
+        ? null
+        : Number(row.active_schedule_value),
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -123,8 +145,10 @@ export function createDeal(data, { userId = null } = {}) {
     db.prepare(
       `INSERT INTO deals
          (id, title, client_id, manager_user_id, crm_type, status, comment, potential,
-          supplier_id, channel_value_id, loss_reason_value_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          supplier_id, channel_value_id, loss_reason_value_id,
+          lease_term_months, lease_rate_percent, advance_amount, advance_date, vat_mode,
+          lease_value, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       data.title,
@@ -137,6 +161,12 @@ export function createDeal(data, { userId = null } = {}) {
       data.supplier_id ?? null,
       data.channel_value_id ?? null,
       data.loss_reason_value_id ?? null,
+      data.lease_term_months ?? null,
+      data.lease_rate_percent ?? null,
+      data.advance_amount ?? null,
+      data.advance_date ?? null,
+      data.vat_mode ?? null,
+      data.lease_value ?? null,
       now,
       now,
     );
@@ -186,6 +216,12 @@ export function updateDeal(id, data, { userId = null } = {}) {
               supplier_id = ?,
               channel_value_id = ?,
               loss_reason_value_id = ?,
+              lease_term_months = ?,
+              lease_rate_percent = ?,
+              advance_amount = ?,
+              advance_date = ?,
+              vat_mode = ?,
+              lease_value = ?,
               updated_at = ?
         WHERE id = ?`,
     ).run(
@@ -198,6 +234,12 @@ export function updateDeal(id, data, { userId = null } = {}) {
       data.supplier_id ?? null,
       data.channel_value_id ?? null,
       data.loss_reason_value_id ?? null,
+      data.lease_term_months ?? null,
+      data.lease_rate_percent ?? null,
+      data.advance_amount ?? null,
+      data.advance_date ?? null,
+      data.vat_mode ?? null,
+      data.lease_value ?? null,
       now,
       id,
     );
@@ -230,3 +272,4 @@ export function updateDeal(id, data, { userId = null } = {}) {
     throw error;
   }
 }
+

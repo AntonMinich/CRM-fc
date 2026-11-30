@@ -1,8 +1,29 @@
-/** Тип CRM на вкладке «Сделки» и наборы столбцов канбана (пока заглушки). */
+/**
+ * Тип CRM на вкладке «Сделки» и наборы столбцов канбана.
+ *
+ * Названия и цвета столбцов заданы один раз — в общем конфиге
+ * config/dealsColumns.json: его же читает сервер, поэтому названия статусов в
+ * канбане, в списке статусов карточки и в истории сделки не расходятся.
+ */
 
+import dealsColumns from '../../../../config/dealsColumns.json';
 import type { KanbanColumnConfig } from '../types';
 
 export type DealsCrmType = 'auto' | 'other';
+
+/** Описание столбца в общем конфиге. */
+interface DealColumnConfig {
+  id: string;
+  title: string;
+  headerColor: string;
+  /** Этап «Коммерческое предложение»: с него доступна вкладка «График». */
+  scheduleStage?: boolean;
+  /** Статус «Проиграна»: для него обязательна причина проигрыша. */
+  lossStatus?: boolean;
+  children?: readonly DealColumnConfig[];
+}
+
+const DEAL_COLUMNS = dealsColumns as unknown as Record<DealsCrmType, readonly DealColumnConfig[]>;
 
 /** Варианты выпадающего списка «CRM» на вкладке «Сделки». */
 export const DEALS_CRM_TYPES: readonly { value: DealsCrmType; label: string }[] = [
@@ -10,29 +31,26 @@ export const DEALS_CRM_TYPES: readonly { value: DealsCrmType; label: string }[] 
   { value: 'other', label: 'Иные' },
 ];
 
-/** Зелёный и красный закреплены за частями «Выиграна» и «Проиграна». */
-export const DEALS_WIN_COLOR = '#2E7D4F';
-export const DEALS_LOSS_COLOR = '#B0413E';
+/** Конфигурация столбца: порядок задаётся позицией в общем конфиге. */
+function toColumnConfig(column: DealColumnConfig, index: number): KanbanColumnConfig {
+  const config: KanbanColumnConfig = {
+    id: column.id,
+    title: column.title,
+    order: index + 1,
+    headerColor: column.headerColor,
+  };
+  if (column.children?.length) {
+    config.children = column.children.map((child, childIndex) =>
+      toColumnConfig(child, childIndex),
+    );
+  }
+  return config;
+}
 
-/**
- * Цвета шапок столбцов. Внутри одной CRM цвета не повторяются, зелёный и
- * красный не используются: они зарезервированы под «Выиграна» и «Проиграна».
- */
-const DEALS_CRM_COLUMN_COLORS: Record<DealsCrmType, readonly string[]> = {
-  auto: ['#3459BD', '#307CA0', '#22827C', '#8E5FA6'],
-  other: ['#3459BD', '#307CA0', '#22827C', '#8E5FA6'],
-};
-
-/** Заголовок объединённого столбца «Завершено». */
-const DEALS_DONE_COLOR = '#917025';
-
-/** Названия столбцов CRM «Иные»: не меняются. */
-const DEALS_OTHER_TITLES: readonly string[] = [
-  'Столбец 1',
-  'Столбец 2',
-  'Столбец 3',
-  'Столбец 4',
-];
+/** Все столбцы CRM, включая части: нужны для поиска отметок конфига. */
+function allColumns(crmType: DealsCrmType): readonly DealColumnConfig[] {
+  return (DEAL_COLUMNS[crmType] ?? []).flatMap((column) => [column, ...(column.children ?? [])]);
+}
 
 /**
  * Столбцы канбана для выбранного типа CRM — единый источник и для канбана, и
@@ -42,37 +60,8 @@ const DEALS_OTHER_TITLES: readonly string[] = [
  * «Проиграна». У «Иные» названия и число столбцов не меняются.
  */
 export function dealsCrmColumns(crmType: DealsCrmType): readonly KanbanColumnConfig[] {
-  if (crmType === 'auto') {
-    const colors = DEALS_CRM_COLUMN_COLORS.auto;
-    return [
-      { id: 'auto-1', title: 'Новая', order: 1, headerColor: colors[0] },
-      { id: 'auto-2', title: 'Коммерческое предложение', order: 2, headerColor: colors[1] },
-      { id: 'auto-3', title: 'Столбец 3', order: 3, headerColor: colors[2] },
-      { id: 'auto-4', title: 'Столбец 4', order: 4, headerColor: colors[3] },
-      {
-        id: 'auto-5',
-        title: 'Завершено',
-        order: 5,
-        headerColor: DEALS_DONE_COLOR,
-        children: [
-          { id: 'auto-5-win', title: 'Выиграна', order: 1, headerColor: DEALS_WIN_COLOR },
-          { id: 'auto-5-loss', title: 'Проиграна', order: 2, headerColor: DEALS_LOSS_COLOR },
-        ],
-      },
-    ];
-  }
-
-  const colors = DEALS_CRM_COLUMN_COLORS.other;
-  return DEALS_OTHER_TITLES.map((title, index) => ({
-    id: `other-${index + 1}`,
-    title,
-    order: index + 1,
-    headerColor: colors[index],
-  }));
+  return (DEAL_COLUMNS[crmType] ?? []).map((column, index) => toColumnConfig(column, index));
 }
-
-/** Статус «Проиграна»: для него обязательна причина проигрыша. */
-export const DEALS_LOSS_STATUS = 'auto-5-loss';
 
 /**
  * Статусы для выпадающего списка карточки: у столбца с частями берутся сами
@@ -86,6 +75,42 @@ export function dealStatuses(crmType: DealsCrmType): readonly KanbanColumnConfig
   }
   return result;
 }
+
+/** Идентификаторы статусов CRM по порядку воронки. */
+export function dealsCrmStatusIds(crmType: DealsCrmType): readonly string[] {
+  return dealStatuses(crmType).map((column) => column.id);
+}
+
+/** Статус «Проиграна»: для него обязательна причина проигрыша. */
+export const DEALS_LOSS_STATUS =
+  allColumns('auto').find((column) => column.lossStatus)?.id ?? 'auto-5-loss';
+
+/** Этап «Коммерческое предложение»: с него доступна вкладка «График». */
+export function dealScheduleStageId(crmType: DealsCrmType): string | null {
+  return allColumns(crmType).find((column) => column.scheduleStage)?.id ?? null;
+}
+
+/**
+ * Доступна ли вкладка «График» для сделки: этап «Коммерческое предложение» и
+ * последующие этапы воронки. До этого этапа вкладки нет; введённые значения
+ * хранятся в сделке и при возврате на прежний этап не теряются.
+ */
+export function dealScheduleAvailable(crmType: DealsCrmType, status: string): boolean {
+  const stageId = dealScheduleStageId(crmType);
+  if (!stageId) return false;
+  const statuses = dealsCrmStatusIds(crmType);
+  const startIndex = statuses.indexOf(stageId);
+  return startIndex >= 0 && statuses.indexOf(status) >= startIndex;
+}
+
+/**
+ * Стоимость предмета лизинга редактируется только на этапе «Коммерческое
+ * предложение»; на последующих этапах поле графика только для чтения.
+ */
+export function dealScheduleCostEditable(crmType: DealsCrmType, status: string): boolean {
+  return dealScheduleStageId(crmType) === status;
+}
+
 
 /** Значение по умолчанию и ключ сохранения выбора в браузере. */
 export const DEFAULT_DEALS_CRM: DealsCrmType = 'auto';
