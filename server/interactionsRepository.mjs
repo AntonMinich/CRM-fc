@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { getDb } from './db.mjs';
+import { EMPTY_HISTORY_VALUE, formatHistoryDateTime, insertDealHistory } from './dealHistoryRepository.mjs';
 import { paginate } from './search.mjs';
 
 /** Срок, в течение которого автор может править результат. */
@@ -49,13 +50,19 @@ const INTERACTION_SELECT = `
          cl.last_name AS client_last_name,
          cl.first_name AS client_first_name,
          cl.middle_name AS client_middle_name,
-         s.name AS supplier_name
+         s.name AS supplier_name,
+         dl.title AS deal_title,
+         dcl.last_name AS deal_client_last_name,
+         dcl.first_name AS deal_client_first_name,
+         dcl.middle_name AS deal_client_middle_name
     FROM interactions i
     JOIN users u ON u.id = i.responsible_user_id
     LEFT JOIN users cb ON cb.id = i.completed_by_user_id
     LEFT JOIN users ed ON ed.id = i.edited_by_user_id
     LEFT JOIN clients cl ON cl.id = i.client_id
-    LEFT JOIN suppliers s ON s.id = i.supplier_id`;
+    LEFT JOIN suppliers s ON s.id = i.supplier_id
+    LEFT JOIN deals dl ON dl.id = i.deal_id
+    LEFT JOIN clients dcl ON dcl.id = dl.client_id`;
 
 /** ФИО из частей: незаполненные части пропускаются. */
 function fullName(lastName, firstName, middleName) {
@@ -84,6 +91,27 @@ function nextTimestamp(previousIso) {
   const previous = Date.parse(previousIso ?? '');
   const value = Number.isFinite(previous) && previous >= now ? previous + 1 : now;
   return new Date(value).toISOString();
+}
+
+/**
+ * Запись действия по взаимодействию в журнал его сделки («История» карточки).
+ * Вызывается внутри транзакции изменения; у взаимодействия без предмета
+ * (deal_id пуст) записи не создаётся.
+ */
+function logInteraction(dealId, userId, description, createdAt, changes = []) {
+  insertDealHistory(
+    getDb(),
+    { dealId, userId, action: 'interaction', description, changes },
+    createdAt,
+  );
+}
+
+/** Изменение темы взаимодействия для журнала сделки. */
+function titleChanges(before, after) {
+  const from = (before ?? '').trim() || EMPTY_HISTORY_VALUE;
+  const to = (after ?? '').trim() || EMPTY_HISTORY_VALUE;
+  if (from === to) return [];
+  return [{ field: 'Тема', before: from, after: to }];
 }
 
 /**
@@ -182,6 +210,16 @@ export function toInteractionResponse(
       ? fullName(row.client_last_name, row.client_first_name, row.client_middle_name)
       : null,
     supplier_name: row.supplier_name ?? null,
+    /** Предмет взаимодействия: сделка и её клиент. */
+    deal_id: row.deal_id ?? null,
+    deal_title: row.deal_title ?? null,
+    deal_client_name: row.deal_id
+      ? fullName(
+          row.deal_client_last_name,
+          row.deal_client_first_name,
+          row.deal_client_middle_name,
+        )
+      : null,
   };
 }
 
@@ -204,13 +242,25 @@ function sortInteractions(items) {
  *
  * @returns {{ items: object[], total: number, overdue: number }}
  */
-export function listInteractions({ clientId = null, supplierId = null, status = 'all' } = {}) {
+export function listInteractions({
+  clientId = null,
+  supplierId = null,
+  status = 'all',
+  dealId = null,
+} = {}) {
   const now = Date.now();
   const currentUserId = getCurrentUserId();
-  const ownerWhere = clientId ? 'i.client_id = ?' : 'i.supplier_id = ?';
-  const ownerId = clientId ?? supplierId;
+  const conditions = [clientId ? 'i.client_id = ?' : 'i.supplier_id = ?'];
+  const params = [clientId ?? supplierId];
+  // Вкладка «Взаимодействия» карточки сделки: только записи с этим предметом.
+  if (dealId) {
+    conditions.push('i.deal_id = ?');
+    params.push(dealId);
+  }
 
-  const rows = getDb().prepare(`${INTERACTION_SELECT} WHERE ${ownerWhere}`).all(ownerId);
+  const rows = getDb()
+    .prepare(`${INTERACTION_SELECT} WHERE ${conditions.join(' AND ')}`)
+    .all(...params);
 
   // Количество переносов нужно значку «Перенесено» в списке.
   const counts = new Map(
@@ -403,28 +453,38 @@ export function createPlannedInteraction(owner, data, currentUserId) {
     return { status: 'contact_not_found' };
   }
 
-  db.prepare(
-    `INSERT INTO interactions
-       (id, client_id, supplier_id, type, title, planned_at, result_due_at, status,
-        responsible_user_id, plan_comment, remind_at, reminder_shown_at, reminder_dismissed,
-        supplier_contact_id, created_by_user_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?, NULL, 0, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    owner.clientId ?? null,
-    owner.supplierId ?? null,
-    data.type,
-    data.title,
-    data.planned_at,
-    data.result_due_at ?? null,
-    data.responsible_user_id,
-    data.plan_comment,
-    data.remind_at,
-    data.supplier_contact_id ?? null,
-    currentUserId,
-    now,
-    now,
-  );
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `INSERT INTO interactions
+         (id, client_id, supplier_id, deal_id, type, title, planned_at, result_due_at, status,
+          responsible_user_id, plan_comment, remind_at, reminder_shown_at, reminder_dismissed,
+          supplier_contact_id, created_by_user_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?, NULL, 0, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      owner.clientId ?? null,
+      owner.supplierId ?? null,
+      data.deal_id ?? null,
+      data.type,
+      data.title,
+      data.planned_at,
+      data.result_due_at ?? null,
+      data.responsible_user_id,
+      data.plan_comment,
+      data.remind_at,
+      data.supplier_contact_id ?? null,
+      currentUserId,
+      now,
+      now,
+    );
+
+    logInteraction(data.deal_id ?? null, currentUserId, 'Добавил взаимодействие', now);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 
   return { status: 'ok', interaction: getInteractionById(id).interaction };
 }
@@ -447,31 +507,46 @@ export function completeWithoutPlan(owner, data, currentUserId) {
   const now = new Date().toISOString();
   const id = randomUUID();
 
-  db.prepare(
-    `INSERT INTO interactions
-       (id, client_id, supplier_id, type, title, planned_at, status, responsible_user_id,
-        remind_at, reminder_shown_at, reminder_dismissed, supplier_contact_id,
-        supplier_contact_name, result_text, occurred_at, next_step, completed_by_user_id,
-        completed_at, created_by_user_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, NULL, 'done', ?, NULL, NULL, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    owner.clientId ?? null,
-    owner.supplierId ?? null,
-    data.type,
-    data.title,
-    currentUserId,
-    data.supplier_contact_id ?? null,
-    contactName,
-    data.result_text,
-    data.occurred_at,
-    data.next_step,
-    currentUserId,
-    now,
-    currentUserId,
-    now,
-    now,
-  );
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `INSERT INTO interactions
+         (id, client_id, supplier_id, deal_id, type, title, planned_at, status, responsible_user_id,
+          remind_at, reminder_shown_at, reminder_dismissed, supplier_contact_id,
+          supplier_contact_name, result_text, occurred_at, next_step, completed_by_user_id,
+          completed_at, created_by_user_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, 'done', ?, NULL, NULL, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      owner.clientId ?? null,
+      owner.supplierId ?? null,
+      data.deal_id ?? null,
+      data.type,
+      data.title,
+      currentUserId,
+      data.supplier_contact_id ?? null,
+      contactName,
+      data.result_text,
+      data.occurred_at,
+      data.next_step,
+      currentUserId,
+      now,
+      currentUserId,
+      now,
+      now,
+    );
+
+    logInteraction(
+      data.deal_id ?? null,
+      currentUserId,
+      'Зафиксировал результат взаимодействия',
+      now,
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 
   return { status: 'ok', interaction: getInteractionById(id).interaction };
 }
@@ -497,6 +572,7 @@ export function updatePlan(id, data, currentUserId) {
       `UPDATE interactions
           SET type = ?,
               title = ?,
+              deal_id = ?,
               planned_at = ?,
               result_due_at = ?,
               responsible_user_id = ?,
@@ -510,6 +586,7 @@ export function updatePlan(id, data, currentUserId) {
     ).run(
       data.type,
       data.title,
+      data.deal_id ?? null,
       data.planned_at,
       data.result_due_at ?? null,
       data.responsible_user_id,
@@ -522,6 +599,13 @@ export function updatePlan(id, data, currentUserId) {
 
     if (oldPlannedAt && oldPlannedAt !== data.planned_at) {
       insertReschedule(db, id, oldPlannedAt, data.planned_at, null, currentUserId, updatedAt);
+    }
+
+    // Журнал сделки: изменение темы и перенос предмета взаимодействия.
+    const changes = titleChanges(found.interaction.title, data.title);
+    logInteraction(data.deal_id ?? null, currentUserId, 'Изменил взаимодействие', updatedAt, changes);
+    if (found.row.deal_id && found.row.deal_id !== (data.deal_id ?? null)) {
+      logInteraction(found.row.deal_id, currentUserId, 'Изменил взаимодействие', updatedAt, changes);
     }
 
     db.exec('COMMIT');
@@ -562,6 +646,14 @@ export function rescheduleInteraction(id, data, currentUserId) {
               updated_at = ?
         WHERE id = ?`,
     ).run(data.planned_at, data.remind_at, changedAt, id);
+
+    logInteraction(found.row.deal_id, currentUserId, 'Перенёс взаимодействие', changedAt, [
+      {
+        field: 'Дата',
+        before: formatHistoryDateTime(found.row.planned_at),
+        after: formatHistoryDateTime(data.planned_at),
+      },
+    ]);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -592,34 +684,50 @@ export function completeInteraction(id, data, currentUserId) {
 
   const db = getDb();
   const now = new Date().toISOString();
-  db.prepare(
-    `UPDATE interactions
-        SET type = ?,
-            title = ?,
-            status = 'done',
-            result_text = ?,
-            occurred_at = ?,
-            next_step = ?,
-            supplier_contact_id = ?,
-            supplier_contact_name = ?,
-            completed_by_user_id = ?,
-            completed_at = ?,
-            reminder_dismissed = 1,
-            updated_at = ?
-      WHERE id = ?`,
-  ).run(
-    data.type,
-    data.title,
-    data.result_text,
-    data.occurred_at,
-    data.next_step,
-    data.supplier_contact_id ?? null,
-    contactName,
-    currentUserId,
-    now,
-    nextOffset(found.row.updated_at),
-    id,
-  );
+  const updatedAt = nextOffset(found.row.updated_at);
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `UPDATE interactions
+          SET type = ?,
+              title = ?,
+              deal_id = ?,
+              status = 'done',
+              result_text = ?,
+              occurred_at = ?,
+              next_step = ?,
+              supplier_contact_id = ?,
+              supplier_contact_name = ?,
+              completed_by_user_id = ?,
+              completed_at = ?,
+              reminder_dismissed = 1,
+              updated_at = ?
+        WHERE id = ?`,
+    ).run(
+      data.type,
+      data.title,
+      data.deal_id ?? null,
+      data.result_text,
+      data.occurred_at,
+      data.next_step,
+      data.supplier_contact_id ?? null,
+      contactName,
+      currentUserId,
+      now,
+      updatedAt,
+      id,
+    );
+
+    const changes = titleChanges(found.interaction.title, data.title);
+    logInteraction(data.deal_id ?? null, currentUserId, 'Внёс результат взаимодействия', now, changes);
+    if (found.row.deal_id && found.row.deal_id !== (data.deal_id ?? null)) {
+      logInteraction(found.row.deal_id, currentUserId, 'Внёс результат взаимодействия', now, changes);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 
   return { status: 'ok', interaction: getInteractionById(id).interaction };
 }
@@ -642,51 +750,89 @@ export function updateResult(id, data, currentUserId, now = Date.now()) {
   }
 
   const db = getDb();
-  db.prepare(
-    `UPDATE interactions
-        SET type = ?,
-            title = ?,
-            result_text = ?,
-            occurred_at = ?,
-            next_step = ?,
-            supplier_contact_id = ?,
-            supplier_contact_name = ?,
-            edited_by_user_id = ?,
-            edited_at = ?,
-            updated_at = ?
-      WHERE id = ?`,
-  ).run(
-    data.type,
-    data.title,
-    data.result_text,
-    data.occurred_at,
-    data.next_step,
-    data.supplier_contact_id ?? null,
-    contactName,
-    currentUserId,
-    new Date(now).toISOString(),
-    nextOffset(found.row.updated_at, now),
-    id,
-  );
+  const changedAt = new Date(now).toISOString();
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `UPDATE interactions
+          SET type = ?,
+              title = ?,
+              deal_id = ?,
+              result_text = ?,
+              occurred_at = ?,
+              next_step = ?,
+              supplier_contact_id = ?,
+              supplier_contact_name = ?,
+              edited_by_user_id = ?,
+              edited_at = ?,
+              updated_at = ?
+        WHERE id = ?`,
+    ).run(
+      data.type,
+      data.title,
+      data.deal_id ?? null,
+      data.result_text,
+      data.occurred_at,
+      data.next_step,
+      data.supplier_contact_id ?? null,
+      contactName,
+      currentUserId,
+      changedAt,
+      nextOffset(found.row.updated_at, now),
+      id,
+    );
+
+    const changes = titleChanges(found.interaction.title, data.title);
+    logInteraction(
+      data.deal_id ?? null,
+      currentUserId,
+      'Изменил результат взаимодействия',
+      changedAt,
+      changes,
+    );
+    if (found.row.deal_id && found.row.deal_id !== (data.deal_id ?? null)) {
+      logInteraction(
+        found.row.deal_id,
+        currentUserId,
+        'Изменил результат взаимодействия',
+        changedAt,
+        changes,
+      );
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 
   return { status: 'ok', interaction: getInteractionById(id).interaction };
 }
 
 /** Отмена запланированного взаимодействия: назад из «Отменено» не возвращаем. */
-export function cancelInteraction(id, data) {
+export function cancelInteraction(id, data, currentUserId = null) {
   const found = getInteractionById(id);
   if (!found) return { status: 'not_found' };
   if (found.row.status !== 'planned') return { status: 'invalid_status' };
 
   const db = getDb();
-  db.prepare(
-    `UPDATE interactions
-        SET status = 'cancelled',
-            cancel_reason = ?,
-            reminder_dismissed = 1,
-            updated_at = ?
-      WHERE id = ?`,
-  ).run(data.cancel_reason, nextTimestamp(found.row.updated_at), id);
+  const changedAt = nextTimestamp(found.row.updated_at);
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `UPDATE interactions
+          SET status = 'cancelled',
+              cancel_reason = ?,
+              reminder_dismissed = 1,
+              updated_at = ?
+        WHERE id = ?`,
+    ).run(data.cancel_reason, changedAt, id);
+
+    logInteraction(found.row.deal_id, currentUserId, 'Отменил взаимодействие', changedAt);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 
   return { status: 'ok', interaction: getInteractionById(id).interaction };
 }

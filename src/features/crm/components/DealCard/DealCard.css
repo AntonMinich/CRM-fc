@@ -1,0 +1,43 @@
+.deal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+  background-color: var(--surface);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.deal-card:hover {
+  border-color: var(--crm-tab-accent);
+}
+
+.deal-card:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.deal-card__title {
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.deal-card__client {
+  color: var(--text-muted);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+/* Телефон клиента: мелким приглушённым текстом в одну строку с многоточием. */
+.deal-card__phone {
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

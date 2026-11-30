@@ -1,0 +1,121 @@
+/**
+ * Клиентская проверка карточки сделки.
+ * Правила и сообщения совпадают с серверной проверкой server/dealsValidation.mjs.
+ */
+
+import { DEALS_LOSS_STATUS } from '../config/crmType';
+import type { DealFormErrors, DealFormValues } from '../types';
+
+/** Лимиты длины: те же значения в форме, API и базе. */
+export const DEAL_LIMITS = {
+  title: 30,
+  comment: 500,
+} as const;
+
+/** Наименование: буквы, цифры и пробелы. Совпадает с серверной проверкой. */
+export const DEAL_TITLE_PATTERN = /^[\p{L}\p{N} ]+$/u;
+
+/** Сообщения об ошибках полей. */
+export const DEAL_FIELD_MESSAGES = {
+  titleRequired: 'Укажите наименование',
+  titleLength: `Наименование не длиннее ${DEAL_LIMITS.title} символов`,
+  titleSymbols: 'Только буквы и цифры',
+  client: 'Выберите клиента',
+  manager: 'Выберите менеджера',
+  lossReason: 'Выберите причину проигрыша',
+  potential: 'Укажите потенциал',
+  potentialFormat: 'Потенциал: число не меньше нуля, до двух знаков после запятой',
+} as const;
+
+/** Потенциал: неотрицательное число, до двух знаков после запятой. */
+export const DEAL_POTENTIAL_PATTERN = /^\d+(?:[.,]\d{1,2})?$/;
+
+/** Порядок полей формы: перевод фокуса к первому некорректному. */
+export const DEAL_FIELD_ORDER = [
+  'title',
+  'potential',
+  'clientId',
+  'managerUserId',
+  'supplierId',
+  'channelValueId',
+  'lossReasonValueId',
+] as const;
+
+/** Соответствие полей формы и полей запроса. */
+export const DEAL_API_FIELD_NAMES: Record<keyof DealFormValues, string> = {
+  title: 'title',
+  potential: 'potential',
+  clientId: 'client_id',
+  managerUserId: 'manager_user_id',
+  status: 'status',
+  supplierId: 'supplier_id',
+  channelValueId: 'channel_value_id',
+  lossReasonValueId: 'loss_reason_value_id',
+};
+
+/** Значение потенциала для запроса: число, округлённое до копеек. */
+export function toDealPotential(value: string): number {
+  const number = Number(value.trim().replace(',', '.'));
+  return Number.isFinite(number) && number >= 0 ? Math.round(number * 100) / 100 : 0;
+}
+
+/** Потенциал записи для поля формы: ноль и пустое значение показываются пустым полем. */
+export function toDealPotentialValue(potential: number): string {
+  return potential === 0 ? '' : String(potential);
+}
+
+/**
+ * Потенциал: первая цифра — больше нуля, поэтому ведущий ноль полем не
+ * принимается («0» и «0,5» не вводятся), как и ведущий разделитель дробной
+ * части. Проверка выполняется до сохранения, поэтому поле остаётся пустым.
+ */
+export function normalizeDealPotentialInput(value: string): string {
+  if (value.startsWith('0') || value.startsWith(',') || value.startsWith('.')) return '';
+  return value;
+}
+
+/** Проверяет значения формы сделки. Обязательны наименование, клиент, менеджер. */
+export function validateDealForm(values: DealFormValues): DealFormErrors {
+  const errors: DealFormErrors = {};
+
+  const title = values.title.trim();
+  if (title === '') {
+    errors.title = DEAL_FIELD_MESSAGES.titleRequired;
+  } else if (title.length > DEAL_LIMITS.title) {
+    errors.title = DEAL_FIELD_MESSAGES.titleLength;
+  } else if (!DEAL_TITLE_PATTERN.test(title)) {
+    errors.title = DEAL_FIELD_MESSAGES.titleSymbols;
+  }
+
+  // Потенциал обязателен: число не меньше нуля, до двух знаков после запятой.
+  const potential = values.potential.trim();
+  if (potential === '') {
+    errors.potential = DEAL_FIELD_MESSAGES.potential;
+  } else if (!DEAL_POTENTIAL_PATTERN.test(potential)) {
+    errors.potential = DEAL_FIELD_MESSAGES.potentialFormat;
+  }
+
+  if (values.clientId.trim() === '') {
+    errors.clientId = DEAL_FIELD_MESSAGES.client;
+  }
+  if (values.managerUserId.trim() === '') {
+    errors.managerUserId = DEAL_FIELD_MESSAGES.manager;
+  }
+
+  // Причина проигрыша обязательна только для статуса «Проиграна».
+  if (values.status === DEALS_LOSS_STATUS && values.lossReasonValueId.trim() === '') {
+    errors.lossReasonValueId = DEAL_FIELD_MESSAGES.lossReason;
+  }
+
+  return errors;
+}
+
+/** Ошибки полей ответа сервера в формате формы. */
+export function mapDealServerFieldErrors(fieldErrors: Record<string, string>): DealFormErrors {
+  const mapped: DealFormErrors = {};
+  for (const field of DEAL_FIELD_ORDER) {
+    const message = fieldErrors[DEAL_API_FIELD_NAMES[field]];
+    if (message) mapped[field] = message;
+  }
+  return mapped;
+}

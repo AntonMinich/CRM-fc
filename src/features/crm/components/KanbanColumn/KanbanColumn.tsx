@@ -1,18 +1,59 @@
 import { ColumnBody } from '../ColumnBody/ColumnBody';
 import { ColumnHeader } from '../ColumnHeader/ColumnHeader';
-import type { KanbanColumn as KanbanColumnModel } from '../../types';
+import type { Deal, KanbanColumn as KanbanColumnModel } from '../../types';
 import './KanbanColumn.css';
 
 interface KanbanColumnProps {
   column: KanbanColumnModel;
+  onOpenDeal: (deal: Deal) => void;
+  /** Свёрнутая часть «Завершено»: одновременно свёрнута не более одной. */
+  collapsedPart?: string | null;
+  /** Переключение свёрнутой части; null — развернуть обе. */
+  onTogglePart?: (partId: string | null) => void;
 }
 
-/** Столбец канбана: цветная шапка и пустое тело. */
-export function KanbanColumn({ column }: KanbanColumnProps) {
+/**
+ * Столбец канбана: цветная шапка и карточки сделок по статусу.
+ * Столбец с частями («Завершено») делится по высоте на подстолбцы, у каждого
+ * своя шапка с суммой и свои карточки. Свёрнутая часть показывает только шапку,
+ * а её высоту занимает вторая часть.
+ */
+export function KanbanColumn({
+  column,
+  onOpenDeal,
+  collapsedPart = null,
+  onTogglePart,
+}: KanbanColumnProps) {
+  if (column.children?.length) {
+    return (
+      <div className="kanban-column kanban-column--split" data-column-id={column.id}>
+        <div className="kanban-column__parts">
+          {column.children.map((child) => {
+            const collapsed = collapsedPart === child.id;
+            return (
+              <div
+                className={`kanban-part${collapsed ? ' kanban-part--collapsed' : ''}`}
+                key={child.id}
+                data-column-id={child.id}
+              >
+                <ColumnHeader
+                  column={child}
+                  collapsed={collapsed}
+                  onToggle={() => onTogglePart?.(collapsed ? null : child.id)}
+                />
+                {collapsed ? null : <ColumnBody deals={child.deals} onOpenDeal={onOpenDeal} />}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="kanban-column" data-column-id={column.id}>
       <ColumnHeader column={column} />
-      <ColumnBody />
+      <ColumnBody deals={column.deals} onOpenDeal={onOpenDeal} />
     </div>
   );
 }

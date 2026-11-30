@@ -18,6 +18,7 @@ import { fetchInteraction, fetchInteractions } from '../../api/interactionsApi';
 import { FILTERS, typeLabel } from '../../config/interactionFields';
 import type {
   Interaction,
+  InteractionDealOption,
   InteractionFilter,
   InteractionModalMode,
   InteractionOwner,
@@ -45,6 +46,11 @@ export interface InteractionsTabProps {
   onOverdueChange: (count: number) => void;
   /** Переход из напоминания: открыть запись в нужном режиме. */
   entry?: { interactionId: string; mode: InteractionModalMode } | null;
+  /**
+   * Предмет взаимодействия: карточка сделки показывает только записи с этой
+   * сделкой и предзаполняет её при создании.
+   */
+  deal?: InteractionDealOption | null;
 }
 
 interface InteractionsPanelProps extends InteractionsTabProps {
@@ -62,6 +68,7 @@ export function InteractionsPanel({
   ownerId,
   onOverdueChange,
   entry = null,
+  deal = null,
 }: InteractionsPanelProps) {
   const [status, setStatus] = useState<PanelStatus>('loading');
   const [items, setItems] = useState<Interaction[]>([]);
@@ -87,7 +94,13 @@ export function InteractionsPanel({
     setStatus('loading');
     void (async () => {
       try {
-        const page = await fetchInteractions(owner, ownerId, filter, controller.signal);
+        const page = await fetchInteractions(
+          owner,
+          ownerId,
+          filter,
+          deal?.id ?? null,
+          controller.signal,
+        );
         if (controller.signal.aborted) return;
         setItems(page.items);
         onOverdueChange(page.overdue);
@@ -100,7 +113,7 @@ export function InteractionsPanel({
     })();
 
     return () => controller.abort();
-  }, [filter, onOverdueChange, owner, ownerId, reloadToken]);
+  }, [filter, onOverdueChange, owner, ownerId, reloadToken, deal?.id]);
 
   // Пользователи: нужны выпадающему списку ответственного.
   useEffect(() => {
@@ -315,6 +328,7 @@ export function InteractionsPanel({
               onClose={() => setModal(null)}
               onSaved={handleSaved}
               onRefresh={reload}
+              defaultDeal={deal}
             />,
             document.body,
           )

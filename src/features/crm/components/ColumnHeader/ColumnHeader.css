@@ -9,3 +9,42 @@
   border-radius: var(--kanban-column-radius) var(--kanban-column-radius) 0 0;
   color: var(--column-header-text);
 }
+
+/* Название и кнопка сворачивания — одной строкой. */
+.column-header__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Сворачиваемая часть: клик по шапке переключает состояние. */
+.column-header--toggleable {
+  cursor: pointer;
+}
+
+.column-header__toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+/* Свёрнутая часть: шеврон повёрнут вправо. */
+.column-header__toggle[aria-expanded='false'] {
+  transform: rotate(-90deg);
+}
+
+.column-header__toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

@@ -1,0 +1,106 @@
+/* Вкладка «История»: журнал изменений сделки, только чтение. */
+
+.deal-history {
+  display: grid;
+  gap: 12px;
+}
+
+/* Прокрутка внутри вкладки: длинный журнал не растягивает карточку. */
+.deal-history__scroll {
+  display: grid;
+  gap: 10px;
+  max-height: 50dvh;
+  padding-right: 4px;
+  overflow-y: auto;
+}
+
+.deal-history__wrap {
+  margin: 0;
+  min-height: 160px;
+  overflow-x: hidden;
+}
+
+.deal-history__list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deal-history__item {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--nav-hover-bg);
+}
+
+/* Строка записи: дата, автор и действие. */
+.deal-history__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.deal-history__date {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.deal-history__user {
+  color: var(--text-primary);
+}
+
+.deal-history__action {
+  color: var(--crm-tab-accent);
+}
+
+/* Изменения записи: «поле — было → стало». */
+.deal-history__changes {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.deal-history__change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 12px;
+}
+
+.deal-history__field {
+  min-width: 118px;
+  color: var(--text-muted);
+}
+
+.deal-history__values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+}
+
+.deal-history__before {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.deal-history__arrow {
+  color: var(--text-muted);
+}
+
+.deal-history__after {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.deal-history__more {
+  justify-self: start;
+}

@@ -39,9 +39,9 @@ const ROUTES = [
   { name: 'crm-suppliers', path: '/crm/suppliers', title: 'CRM', tab: 'Поставщики' },
   { name: 'service-desk', path: '/service-desk', title: 'Service Desk' },
 ];
-const KANBAN_TITLES = Array.from({ length: 5 }, (_, index) => `Столбец ${index + 1}`);
+// CRM «Авто» по умолчанию: заголовки четырёх столбцов; у «Завершено» своей плашки нет.
+const KANBAN_TITLES = ['Новая', 'Коммерческое предложение', 'Столбец 3', 'Столбец 4'];
 const KANBAN_IDS = Array.from({ length: 5 }, (_, index) => `auto-${index + 1}`);
-const CREATE_NOTICE_TEXT = 'Форма создания будет добавлена на следующем этапе';
 const CLIENTS_EMPTY_TEXT = 'Клиенты пока не созданы';
 const CLIENTS_NOT_FOUND_TEXT = 'Клиенты не найдены';
 const CLIENTS_ERROR_TEXT = 'Не удалось загрузить клиентов';
@@ -131,8 +131,13 @@ async function collect(page) {
     const avatar = document.querySelector('.header__avatar');
     const createButton = document.querySelector('.create-button');
     const board = document.querySelector('.kanban-board');
-    const columns = Array.from(document.querySelectorAll('.kanban-column'));
+    // Верхнеуровневые столбцы: части «Завершено» не считаем отдельными столбцами.
+    const columns = Array.from(document.querySelectorAll('.kanban-board > .kanban-column'));
     const headers = columns.map((column) => column.querySelector('.column-header'));
+    // Заголовки верхнеуровневых столбцов: у «Завершено» своей плашки нет.
+    const titledColumns = columns.filter(
+      (column) => column.querySelector(':scope > .column-header') !== null,
+    );
     const trim = (value) => (value ?? '').replace(/\u00A0/g, ' ').trim();
     return {
       scrollWidth: root.scrollWidth,
@@ -186,7 +191,9 @@ async function collect(page) {
       createButtonRight: createButton ? Math.round(createButton.getBoundingClientRect().right) : 0,
       columnCount: columns.length,
       columnIds: columns.map((column) => column.getAttribute('data-column-id')),
-      columnTitles: columns.map((column) => trim(column.querySelector('.column-title')?.textContent)),
+      columnTitles: titledColumns.map((column) =>
+        trim(column.querySelector(':scope > .column-header .column-title')?.textContent),
+      ),
       columnTotals: columns.map((column) => trim(column.querySelector('.contract-value')?.textContent)),
       columnBadges: document.querySelectorAll('.kanban-column .badge, .kanban-column .count').length,
       columnHeaderColors: headers.map((header) =>
@@ -2187,58 +2194,124 @@ async function checkClientsFlow(browser) {
   await context.close();
 }
 
-/** Кнопка «Создать»: уведомление-заглушка, автозакрытие и доступность. */
+/** Кнопка «Создать»: форма создания сделки, поля, маска телефона и закрытие. */
 async function checkCreateButton(browser, engine) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   page.on('console', (message) => {
     if (message.type() === 'error') {
-      problems.push(`[${engine} уведомление] console: ${message.text()}`);
+      problems.push(`[${engine} сделка] console: ${message.text()}`);
     }
   });
   page.on('pageerror', (error) => {
-    problems.push(`[${engine} уведомление] pageerror: ${error.message}`);
+    problems.push(`[${engine} сделка] pageerror: ${error.message}`);
   });
+
+  // Окно сделки: у него уникальный заголовок. Общий селектор dialog.client-modal
+  // не годится — в шапке всегда есть закрытое окно «Карточка задачи».
+  const DEAL_DIALOG = 'dialog.client-modal[aria-labelledby="deal-create-title"]';
+  const dialogOpen = () =>
+    page.evaluate((selector) => document.querySelector(selector)?.open === true, DEAL_DIALOG);
+  const waitOpen = () =>
+    page.waitForFunction((selector) => document.querySelector(selector)?.open === true, DEAL_DIALOG);
+  const waitClosed = () =>
+    page.waitForFunction((selector) => document.querySelector(selector)?.open !== true, DEAL_DIALOG);
+  const readModal = () =>
+    page.evaluate((selector) => {
+      const dialog = document.querySelector(selector);
+      if (!dialog) return null;
+      return {
+        title: dialog.querySelector('.client-modal__title')?.textContent?.trim() ?? null,
+        // Поля самой карточки: вложенное окно клиента не учитывается.
+        fieldIds: Array.from(dialog.querySelectorAll(':scope > form .client-field__input')).map(
+          (el) => el.id,
+        ),
+        saveText: dialog.querySelector('.client-button--primary')?.textContent?.trim() ?? null,
+      };
+    }, DEAL_DIALOG);
 
   await page.goto(`${BASE_URL}/crm`, { waitUntil: 'load' });
   await page.waitForSelector('.create-button');
-  check(
-    (await collect(page)).noticeCount === 0,
-    `[${engine}] уведомление видно до нажатия «Создать»`,
-  );
+  check(!(await dialogOpen()), `[${engine} сделка] окно открыто до нажатия «Создать»`);
 
   await page.click('.create-button');
-  await page.waitForSelector('.create-notice__message');
-  const afterClick = await collect(page);
+  await waitOpen();
+  const modal = await readModal();
+  check(modal?.title === 'Сделка', `[${engine} сделка] заголовок: "${modal?.title}"`);
   check(
-    afterClick.noticeText === CREATE_NOTICE_TEXT,
-    `[${engine}] текст уведомления: "${afterClick.noticeText}"`,
+    modal?.fieldIds.join('|') ===
+      'deal-title|deal-client|deal-client-phone|deal-manager|deal-status|deal-comment',
+    `[${engine} сделка] поля карточки: ${modal?.fieldIds.join('|')}`,
   );
-  check(afterClick.noticeCount === 1, `[${engine}] уведомлений: ${afterClick.noticeCount}`);
   check(
-    afterClick.columnTotals.every((total) => total === '0 BYN'),
-    `[${engine}] суммы изменились после нажатия: ${afterClick.columnTotals.join('|')}`,
+    modal?.saveText === 'Сохранить сделку',
+    `[${engine} сделка] кнопка сохранения: "${modal?.saveText}"`,
+  );
+  check(
+    (await page.getAttribute('#deal-client-phone', 'readonly')) !== null &&
+      (await page.getAttribute('#deal-client-phone', 'tabindex')) === '-1',
+    `[${engine} сделка] поле контактного номера доступно для правки`,
+  );
+  check(
+    (await page.getAttribute('.deal-form__new-client', 'title')) === 'Создать клиента',
+    `[${engine} сделка] нет подсказки кнопки создания клиента`,
+  );
+
+  // Столбцы CRM «Авто»: первые два переименованы, остальные — прежние.
+  const columnTitles = await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll('.kanban-board > .kanban-column > .column-header .column-title'),
+    ).map((title) => title.textContent),
+  );
+  check(
+    columnTitles.join('|') === 'Новая|Коммерческое предложение|Столбец 3|Столбец 4',
+    `[${engine} сделка] названия столбцов: ${columnTitles.join('|')}`,
+  );
+
+  // Столбец «Завершено» делится на «Выиграна» и «Проиграна».
+  const partTitles = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.kanban-part .column-title')).map(
+      (title) => title.textContent,
+    ),
+  );
+  check(
+    partTitles.join('|') === 'Выиграна|Проиграна',
+    `[${engine} сделка] части «Завершено»: ${partTitles.join('|')}`,
+  );
+
+  // Суммы столбцов остаются нулевыми: расчёт не подключён.
+  const totals = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('.contract-value')).map((el) => el.textContent?.trim()),
+  );
+  check(
+    totals.length > 0 && totals.every((total) => total === '0 BYN'),
+    `[${engine} сделка] суммы после нажатия: ${totals.join('|')}`,
   );
 
   if (engine === 'chromium') {
-    const file = `${OUT_DIR}/crm-dark-notice-1440x900.png`;
+    const file = `${OUT_DIR}/crm-deal-create-1440x900.png`;
     await page.screenshot({ path: file });
     notes.push(`скриншот: ${file}`);
   }
 
-  // Повторное нажатие не создаёт второе уведомление.
-  await page.click('.create-button');
-  check(
-    (await collect(page)).noticeCount === 1,
-    `[${engine}] второе нажатие добавило уведомление`,
-  );
+  // Escape закрывает окно.
+  await page.keyboard.press('Escape');
+  await waitClosed();
+  check(!(await dialogOpen()), `[${engine} сделка] Escape не закрыл окно`);
 
-  // Уведомление скрывается примерно через 3,5 секунды.
-  await page.waitForSelector('.create-notice__message', { state: 'detached', timeout: 8000 });
-  check(
-    (await collect(page)).noticeCount === 0,
-    `[${engine}] уведомление не скрылось автоматически`,
-  );
+  // Клик вне окна (по подложке) закрывает окно.
+  await page.click('.create-button');
+  await waitOpen();
+  await page.mouse.click(5, 5);
+  await waitClosed();
+  check(!(await dialogOpen()), `[${engine} сделка] клик вне окна не закрыл окно`);
+
+  // Кнопка «Отмена» закрывает окно.
+  await page.click('.create-button');
+  await waitOpen();
+  await page.click('dialog.client-modal .client-button--secondary');
+  await waitClosed();
+  check(!(await dialogOpen()), `[${engine} сделка] «Отмена» не закрыла окно`);
 
   await context.close();
 }

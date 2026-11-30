@@ -4,6 +4,35 @@
   flex-direction: column;
   min-width: var(--kanban-column-min-width);
   min-height: 0;
+  /* Прокручивается только тело столбца: шапка остаётся на месте. */
+  overflow: hidden;
+}
+
+/* Столбец «Завершено»: две части по высоте — «Выиграна» и «Проиграна». */
+.kanban-column__parts {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+/* Часть объединённого столбца: шапка с суммой и своё тело с карточками.
+   Смена высоты при сворачивании — короткая и плавная. */
+.kanban-part {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  transition: flex-grow 0.18s ease, flex-basis 0.18s ease;
+}
+
+/* Свёрнутая часть: только шапка; свободную высоту занимает вторая часть. */
+.kanban-part--collapsed {
+  flex-grow: 0;
+  flex-basis: auto;
 }
 
 @media (max-width: 650px) {

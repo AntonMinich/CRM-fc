@@ -1,0 +1,105 @@
+/* Поле выбора с поиском: поле, иконка открытия карточки и список вариантов. */
+.search-select {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.search-select__field {
+  position: relative;
+  min-width: 0;
+}
+
+/* Поле занимает всю ширину обёртки: у input иначе своя внутренняя ширина.
+   Длинное название обрезается многоточием. */
+.search-select__field .client-field__input {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+/* Место под иконку резервируется, чтобы название под неё не заходило. */
+.search-select__field--selected .client-field__input {
+  padding-right: 40px;
+}
+
+/* Иконка открытия карточки внутри поля: высоту поля не меняет. */
+.search-select__open {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  transform: translateY(-50%);
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.search-select__open:hover {
+  background-color: var(--nav-hover-bg);
+  color: var(--text-primary);
+}
+
+.search-select__open:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.search-select__open svg {
+  width: 16px;
+  height: 16px;
+}
+
+.search-select__menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 220px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+  background-color: var(--surface);
+  box-shadow: 0 12px 32px rgb(4 11 28 / 18%);
+}
+
+.search-select__option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.search-select__option--active {
+  background-color: var(--nav-hover-bg);
+}
+
+.search-select__name {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.search-select__secondary {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.search-select__empty {
+  padding: 8px 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}

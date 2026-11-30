@@ -40,9 +40,17 @@ try {
       return {
         value: button?.querySelector('.crm-type__value')?.textContent ?? null,
         expanded: button?.getAttribute('aria-expanded') ?? null,
-        titles: Array.from(document.querySelectorAll('.kanban-column .column-title')).map(
+        titles: Array.from(
+          document.querySelectorAll('.kanban-board > .kanban-column > .column-header .column-title'),
+        ).map((title) => title.textContent),
+        parts: Array.from(document.querySelectorAll('.kanban-part .column-title')).map(
           (title) => title.textContent,
         ),
+        colors: Array.from(
+          document.querySelectorAll(
+            '.kanban-board > .kanban-column > .column-header, .kanban-part > .column-header',
+          ),
+        ).map((header) => getComputedStyle(header).backgroundColor),
         saved: window.localStorage.getItem('fincode-deals-crm'),
       };
     });
@@ -53,9 +61,24 @@ try {
   check(
     initial.value === 'Авто' &&
       initial.expanded === 'false' &&
-      initial.titles.join('|') === 'Столбец 1|Столбец 2|Столбец 3|Столбец 4|Столбец 5',
+      initial.titles.join('|') === 'Новая|Коммерческое предложение|Столбец 3|Столбец 4',
     'По умолчанию «Авто»: пять столбцов',
     `${initial.value}: ${initial.titles.join('|')}`,
+  );
+  check(
+    initial.parts.join('|') === 'Выиграна|Проиграна',
+    'Столбец «Завершено» делится на «Выиграна» и «Проиграна»',
+    initial.parts.join('|'),
+  );
+  check(
+    new Set(initial.colors).size === initial.colors.length,
+    'Цвета столбцов не повторяются',
+    initial.colors.join('|'),
+  );
+  check(
+    initial.colors.includes('rgb(46, 125, 79)') && initial.colors.includes('rgb(176, 65, 62)'),
+    'Зелёный и красный закреплены за «Выиграна» и «Проиграна»',
+    initial.colors.join('|'),
   );
 
   await page.locator('#deals-crm').click();
@@ -111,7 +134,7 @@ try {
   const byKeyboard = await read();
   check(
     byKeyboard.value === 'Авто' &&
-      byKeyboard.titles.join('|') === 'Столбец 1|Столбец 2|Столбец 3|Столбец 4|Столбец 5' &&
+      byKeyboard.titles.join('|') === 'Новая|Коммерческое предложение|Столбец 3|Столбец 4' &&
       byKeyboard.saved === 'auto',
     'Клавиатура: стрелки и Enter меняют выбор',
     `${byKeyboard.value}: ${byKeyboard.titles.join('|')}`,

@@ -169,6 +169,8 @@ export function validatePlanPayload(payload, { now = Date.now(), requireFuture =
       plan_comment: comment.value,
       remind_at: reminder.value,
       supplier_contact_id: asId(body.supplier_contact_id),
+      // Предмет взаимодействия необязателен.
+      deal_id: asId(body.deal_id),
     },
   };
 }
@@ -242,6 +244,8 @@ export function validateResultPayload(payload, { now = Date.now() } = {}) {
       result_text: result.value,
       next_step: nextStep.value,
       supplier_contact_id: asId(body.supplier_contact_id),
+      // Предмет взаимодействия необязателен.
+      deal_id: asId(body.deal_id),
     },
   };
 }

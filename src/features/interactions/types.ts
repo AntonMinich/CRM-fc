@@ -88,6 +88,10 @@ export interface InteractionDto {
   reschedule_count?: number;
   client_name: string | null;
   supplier_name: string | null;
+  /** Предмет взаимодействия: сделка и её клиент. */
+  deal_id?: string | null;
+  deal_title?: string | null;
+  deal_client_name?: string | null;
   reschedules?: InteractionRescheduleDto[];
 }
 
@@ -157,7 +161,18 @@ export interface Interaction {
   rescheduleCount: number;
   clientName: string | null;
   supplierName: string | null;
+  /** Предмет взаимодействия: сделка и её клиент. */
+  dealId: string | null;
+  dealTitle: string | null;
+  dealClientName: string | null;
   reschedules: InteractionReschedule[];
+}
+
+/** Сделка для поля «Предмет взаимодействия». */
+export interface InteractionDealOption {
+  id: string;
+  title: string;
+  clientFullName: string;
 }
 
 /** Список взаимодействий для интерфейса. */
@@ -170,6 +185,8 @@ export interface InteractionsPage {
 /** Значения формы: план, перенос и результат используют один набор полей. */
 export interface InteractionFormValues {
   type: InteractionType;
+  /** Предмет взаимодействия: идентификатор сделки или пустая строка. */
+  dealId: string;
   plannedAt: string;
   /** Срок внесения результата: по умолчанию начало + 3 часа. */
   resultDueAt: string;

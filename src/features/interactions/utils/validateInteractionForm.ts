@@ -35,6 +35,7 @@ export const INTERACTION_FIELD_MESSAGES = {
 /** Пустые значения формы. */
 export const EMPTY_INTERACTION_FORM: InteractionFormValues = {
   type: 'call',
+  dealId: '',
   plannedAt: '',
   resultDueAt: '',
   title: '',
@@ -257,6 +258,7 @@ export function toPlanPayload(
     remind_at: computeRemindAt(values),
     result_due_at: fromDateTimeLocalValue(values.resultDueAt),
     supplier_contact_id: values.contactId ? values.contactId : null,
+    deal_id: values.dealId ? values.dealId : null,
   };
 }
 
@@ -271,6 +273,7 @@ export function toPlanUpdatePayload(values: InteractionFormValues): InteractionR
     plan_comment: optionalText(values.planComment),
     remind_at: computeRemindAt(values),
     supplier_contact_id: values.contactId ? values.contactId : null,
+    deal_id: values.dealId ? values.dealId : null,
   };
 }
 
@@ -292,6 +295,7 @@ export function toResultPayload(values: InteractionFormValues): InteractionReque
     result_text: values.resultText.trim(),
     next_step: optionalText(values.nextStep),
     supplier_contact_id: values.contactId ? values.contactId : null,
+    deal_id: values.dealId ? values.dealId : null,
   };
 }
 
@@ -319,6 +323,7 @@ export function interactionFormValues(
   return {
     ...EMPTY_INTERACTION_FORM,
     type: interaction.type,
+    dealId: interaction.dealId ?? '',
     plannedAt: toDateTimeLocalValue(interaction.plannedAt),
     resultDueAt: toDateTimeLocalValue(interaction.resultDueAt),
     title: interaction.title,
@@ -340,6 +345,7 @@ export function mapInteractionServerErrors(
 ): InteractionFormErrors {
   const mapping: Record<string, keyof InteractionFormValues> = {
     type: 'type',
+    deal_id: 'dealId',
     title: 'title',
     planned_at: 'plannedAt',
     result_due_at: 'resultDueAt',

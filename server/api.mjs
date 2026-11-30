@@ -38,6 +38,16 @@
  *   PATCH /api/tasks/{id}
  *   POST  /api/tasks/{id}/close
  *   GET   /api/agenda?view=list|kanban&column=&offset=&limit=&kind=all|task|interaction&dateFrom=&dateTo=
+ *   GET   /api/deals?crmType=auto|other&search=&dateFrom=&dateTo=
+ *   POST  /api/deals
+ *   GET   /api/deals/{id}
+ *   PATCH /api/deals/{id}
+ *   GET   /api/deals/{id}/history?limit=50&offset=0
+ *   GET   /api/dictionaries
+ *   GET   /api/dictionaries/{code}/values?includeInactive=true
+ *   POST  /api/dictionaries/{code}/values
+ *   PATCH /api/dictionaries/{code}/values/{id}
+ *   DELETE /api/dictionaries/{code}/values/{id}
  *
  * Значения `id`, `created_at`, `updated_at` задаёт сервер; клиент их не передаёт.
  * Внутренние ошибки базы наружу не выводятся.
@@ -137,6 +147,19 @@ import {
   validateStickerPatch,
 } from './notesValidation.mjs';
 import { validateClientPayload } from './validation.mjs';
+import { createDeal, getDealById, listDeals, updateDeal } from './dealsRepository.mjs';
+import { listDealHistory } from './dealHistoryRepository.mjs';
+import { validateDealPayload, validateDealUpdatePayload } from './dealsValidation.mjs';
+import {
+  createDictionaryValue,
+  deactivateDictionaryValue,
+  dictionaryValueBelongsTo,
+  getDictionaryByCode,
+  listDictionaries,
+  listDictionaryValues,
+  renameDictionaryValue,
+} from './dictionariesRepository.mjs';
+import { validateDictionaryValue } from './dictionariesValidation.mjs';
 
 /** Ограничение размера тела запроса. */
 const MAX_BODY_BYTES = 64 * 1024;
@@ -175,6 +198,16 @@ const TASK_CANCEL_PATTERN = /^\/api\/tasks\/([^/]+)\/cancel$/;
 const STICKER_ITEM_PATTERN = /^\/api\/notes\/stickers\/([^/]+)$/;
 const BACKLOG_ITEM_PATTERN = /^\/api\/notes\/backlog\/([^/]+)$/;
 const BACKLOG_CONVERT_PATTERN = /^\/api\/notes\/backlog\/([^/]+)\/convert$/;
+
+/** Сделка: /api/deals/{id}. */
+const DEAL_ITEM_PATTERN = /^\/api\/deals\/([^/]+)$/;
+
+/** История изменений сделки: /api/deals/{id}/history. */
+const DEAL_HISTORY_PATTERN = /^\/api\/deals\/([^/]+)\/history$/;
+
+/** Справочники: значения справочника и отдельное значение. */
+const DICTIONARY_VALUES_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values$/;
+const DICTIONARY_VALUE_ITEM_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values\/([^/]+)$/;
 
 
 /** Ошибка с HTTP-статусом, ошибками полей и дополнительными данными ответа. */
@@ -644,6 +677,13 @@ function sendInteractionResult(res, result, statusCode = 200) {
   sendJson(res, statusCode, result.interaction);
 }
 
+/** Предмет взаимодействия: необязательная сделка должна существовать. */
+function assertInteractionDeal(data) {
+  if (data.deal_id && !getDealById(data.deal_id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { deal_id: 'Сделка не найдена' });
+  }
+}
+
 /** Список взаимодействий клиента или поставщика вместе с числом просроченных. */
 function handleListInteractions(ownerType, ownerId, url, res) {
   const exists = ownerType === 'client' ? getClientById(ownerId) : getSupplierById(ownerId);
@@ -651,11 +691,15 @@ function handleListInteractions(ownerType, ownerId, url, res) {
     throw new HttpError(404, ownerType === 'client' ? 'Клиент не найден' : 'Поставщик не найден');
   }
   const status = url.searchParams.get('status') ?? 'all';
+  // Предмет взаимодействия: карточка сделки просит только её взаимодействия.
+  const dealId = (url.searchParams.get('dealId') ?? '').trim() || null;
   sendJson(
     res,
     200,
     listInteractions(
-      ownerType === 'client' ? { clientId: ownerId, status } : { supplierId: ownerId, status },
+      ownerType === 'client'
+        ? { clientId: ownerId, status, dealId }
+        : { supplierId: ownerId, status, dealId },
     ),
   );
 }
@@ -681,6 +725,7 @@ async function handleCreateInteraction(req, res) {
   if (withPlan) {
     const validation = validatePlanPayload(body);
     assertValidation(validation);
+    assertInteractionDeal(validation.data);
     if (!isResponsibleSelectable(validation.data.responsible_user_id)) {
       throw new HttpError(422, 'Проверьте заполнение полей', {
         responsible_user_id: 'Выберите ответственного',
@@ -692,6 +737,7 @@ async function handleCreateInteraction(req, res) {
 
   const validation = validateResultPayload(body);
   assertValidation(validation);
+  assertInteractionDeal(validation.data);
   sendInteractionResult(res, completeWithoutPlan(owner, validation.data, currentUserId), 201);
 }
 
@@ -705,6 +751,7 @@ async function handleUpdateInteraction(req, res, id) {
   if (found.row.status === 'planned') {
     const validation = validatePlanPayload(body);
     assertValidation(validation);
+    assertInteractionDeal(validation.data);
     if (!isResponsibleSelectable(validation.data.responsible_user_id)) {
       throw new HttpError(422, 'Проверьте заполнение полей', {
         responsible_user_id: 'Выберите ответственного',
@@ -719,6 +766,7 @@ async function handleUpdateInteraction(req, res, id) {
   if (found.row.status === 'done') {
     const validation = validateResultPayload(body);
     assertValidation(validation);
+    assertInteractionDeal(validation.data);
     const result = updateResult(id, validation.data, currentUserId);
     if (result.status === 'ok') dropInteractionReminderNotifications(id);
     sendInteractionResult(res, result);
@@ -744,6 +792,7 @@ async function handleInteractionResult(req, res, id) {
   const body = await readJsonBody(req);
   const validation = validateResultPayload(body);
   assertValidation(validation);
+  assertInteractionDeal(validation.data);
   const result = completeInteraction(id, validation.data, getCurrentUserId());
   if (result.status === 'ok') dropInteractionReminderNotifications(id);
   sendInteractionResult(res, result);
@@ -754,7 +803,7 @@ async function handleCancelInteraction(req, res, id) {
   const body = await readJsonBody(req);
   const validation = validateCancelPayload(body);
   assertValidation(validation);
-  const result = cancelInteraction(id, validation.data);
+  const result = cancelInteraction(id, validation.data, getCurrentUserId());
   if (result.status === 'ok') dropInteractionReminderNotifications(id);
   sendInteractionResult(res, result);
 }
@@ -1208,6 +1257,137 @@ async function handleConvertBacklog(req, res, id) {
   sendJson(res, 200, result.card);
 }
 
+/** Список сделок выбранной CRM: отбор по дате создания и поиск по полям. */
+function handleListDeals(url, res) {
+  const crmType = (url.searchParams.get('crmType') ?? '').trim();
+  const search = url.searchParams.get('search') ?? '';
+  const dateFrom = (url.searchParams.get('dateFrom') ?? '').trim();
+  const dateTo = (url.searchParams.get('dateTo') ?? '').trim();
+  sendJson(res, 200, { items: listDeals({ crmType, search, dateFrom, dateTo }) });
+}
+
+/** Зависимости проверки полей сделки: клиент, менеджер, поставщик и справочники. */
+function dealValidationDeps() {
+  return {
+    clientExists: (id) => Boolean(getClientById(id)),
+    isManagerSelectable: isResponsibleSelectable,
+    currentUserId: getCurrentUserId(),
+    supplierExists: (id) => Boolean(getSupplierById(id)),
+    dictionaryValueBelongsTo,
+  };
+}
+
+/**
+ * Создание сделки. Дата и время, а также статус по умолчанию задаёт сервер;
+ * клиент передаёт наименование, клиента, менеджера, CRM и (необязательно) статус.
+ */
+async function handleCreateDeal(req, res) {
+  const body = await readJsonBody(req);
+  const validation = validateDealPayload(body, dealValidationDeps());
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  // Автор действия попадает в журнал сделки вместе с самой сделкой.
+  sendJson(res, 201, createDeal(validation.data, { userId: getCurrentUserId() }));
+}
+
+/** Просмотр сделки: дата создания и данные клиента. */
+function handleGetDeal(id, res) {
+  const deal = getDealById(id);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+  sendJson(res, 200, deal);
+}
+
+/**
+ * История изменений сделки: только чтение, от новых к старым, страницами.
+ * Права те же, что у самой карточки: нет сделки — нет истории.
+ */
+function handleDealHistory(url, res, id) {
+  const deal = getDealById(id);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+
+  const limitParam = Number(url.searchParams.get('limit') ?? '');
+  const offsetParam = Number(url.searchParams.get('offset') ?? '');
+  sendJson(res, 200, {
+    ...listDealHistory(id, {
+      limit: Number.isFinite(limitParam) && limitParam > 0 ? limitParam : undefined,
+      offset: Number.isFinite(offsetParam) && offsetParam > 0 ? offsetParam : 0,
+    }),
+  });
+}
+
+/**
+ * Обновление сделки. Тип CRM не меняется, поэтому статус проверяется по столбцам
+ * уже выбранной CRM; проверки полей — те же, что при создании.
+ */
+async function handleUpdateDeal(req, res, id) {
+  const existing = getDealById(id);
+  if (!existing) throw new HttpError(404, 'Сделка не найдена');
+
+  const body = await readJsonBody(req);
+  const validation = validateDealUpdatePayload(body, dealValidationDeps(), existing.crm_type);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+
+  const updated = updateDeal(id, validation.data, { userId: getCurrentUserId() });
+  if (!updated) throw new HttpError(404, 'Сделка не найдена');
+  sendJson(res, 200, updated);
+}
+
+/** Список справочников: интерфейс рисует их универсально, без отдельного кода. */
+function handleListDictionaries(res) {
+  sendJson(res, 200, { items: listDictionaries() });
+}
+
+/** Значения справочника по коду. `includeInactive` нужен карточке сделки. */
+function handleListDictionaryValues(url, res, code) {
+  const dictionary = getDictionaryByCode(code);
+  if (!dictionary) throw new HttpError(404, 'Справочник не найден');
+  const includeInactive = url.searchParams.get('includeInactive') === 'true';
+  sendJson(res, 200, {
+    dictionary,
+    items: listDictionaryValues(dictionary.id, { includeInactive }),
+  });
+}
+
+/** Добавление значения справочника. */
+async function handleCreateDictionaryValue(req, res, code) {
+  const dictionary = getDictionaryByCode(code);
+  if (!dictionary) throw new HttpError(404, 'Справочник не найден');
+  const body = await readJsonBody(req);
+  const validation = validateDictionaryValue(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  sendJson(res, 201, createDictionaryValue(dictionary.id, validation.data.value));
+}
+
+/** Переименование значения справочника. */
+async function handleRenameDictionaryValue(req, res, code, id) {
+  const dictionary = getDictionaryByCode(code);
+  if (!dictionary) throw new HttpError(404, 'Справочник не найден');
+  const body = await readJsonBody(req);
+  const validation = validateDictionaryValue(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  if (!renameDictionaryValue(dictionary.id, id, validation.data.value)) {
+    throw new HttpError(404, 'Значение не найдено');
+  }
+  sendJson(res, 200, { id, value: validation.data.value, is_active: true });
+}
+
+/** Удаление значения — деактивация: старые сделки продолжают его показывать. */
+function handleDeleteDictionaryValue(res, code, id) {
+  const dictionary = getDictionaryByCode(code);
+  if (!dictionary) throw new HttpError(404, 'Справочник не найден');
+  if (!deactivateDictionaryValue(dictionary.id, id)) {
+    throw new HttpError(404, 'Значение не найдено');
+  }
+  sendJson(res, 200, { id, is_active: false });
+}
+
 export async function handleApiRequest(req, res, url) {
   const { pathname } = url;
   if (!pathname.startsWith('/api/')) return false;
@@ -1245,6 +1425,39 @@ export async function handleApiRequest(req, res, url) {
       }
       if (req.method === 'PATCH') {
         await handleUpdateClient(req, res, id);
+        return true;
+      }
+    }
+
+    // Справочники: список, значения, добавление, переименование и удаление.
+    if (pathname === '/api/dictionaries' && req.method === 'GET') {
+      handleListDictionaries(res);
+      return true;
+    }
+
+    const dictionaryValuesMatch = DICTIONARY_VALUES_PATTERN.exec(pathname);
+    if (dictionaryValuesMatch) {
+      const code = decodeURIComponent(dictionaryValuesMatch[1]);
+      if (req.method === 'GET') {
+        handleListDictionaryValues(url, res, code);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateDictionaryValue(req, res, code);
+        return true;
+      }
+    }
+
+    const dictionaryValueMatch = DICTIONARY_VALUE_ITEM_PATTERN.exec(pathname);
+    if (dictionaryValueMatch) {
+      const code = decodeURIComponent(dictionaryValueMatch[1]);
+      const valueId = decodeURIComponent(dictionaryValueMatch[2]);
+      if (req.method === 'PATCH') {
+        await handleRenameDictionaryValue(req, res, code, valueId);
+        return true;
+      }
+      if (req.method === 'DELETE') {
+        handleDeleteDictionaryValue(res, code, valueId);
         return true;
       }
     }
@@ -1308,6 +1521,35 @@ export async function handleApiRequest(req, res, url) {
 
     if (pathname === '/api/tasks' && req.method === 'POST') {
       await handleCreateTask(req, res);
+      return true;
+    }
+
+    // Сделки CRM: список по CRM, создание и просмотр.
+    if (pathname === '/api/deals' && req.method === 'GET') {
+      handleListDeals(url, res);
+      return true;
+    }
+
+    if (pathname === '/api/deals' && req.method === 'POST') {
+      await handleCreateDeal(req, res);
+      return true;
+    }
+
+    // История сделки регистрируется до шаблона /api/deals/{id}.
+    const dealHistoryMatch = DEAL_HISTORY_PATTERN.exec(pathname);
+    if (dealHistoryMatch && req.method === 'GET') {
+      handleDealHistory(url, res, decodeURIComponent(dealHistoryMatch[1]));
+      return true;
+    }
+
+    const dealMatch = DEAL_ITEM_PATTERN.exec(pathname);
+    if (dealMatch && req.method === 'GET') {
+      handleGetDeal(decodeURIComponent(dealMatch[1]), res);
+      return true;
+    }
+
+    if (dealMatch && req.method === 'PATCH') {
+      await handleUpdateDeal(req, res, decodeURIComponent(dealMatch[1]));
       return true;
     }
 

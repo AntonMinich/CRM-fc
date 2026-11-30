@@ -21,6 +21,7 @@
     "check:notifications": "node tools/check-notifications.mjs",
     "check:tasks": "node tools/check-tasks.mjs",
     "check:deals-crm": "node tools/check-deals-crm.mjs",
+    "check:deals-api": "node tools/check-deals-api.mjs",
     "check:notes": "node tools/check-notes.mjs",
     "check:sticker-font": "node tools/check-sticker-font.mjs"
   },

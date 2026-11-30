@@ -8,8 +8,41 @@
     var(--crm-toolbar-gap);
 }
 
+/* Поля отбора по дате: фиксированная ширина, высота как у кнопки «Создать». */
+.crm-toolbar__date {
+  flex: 0 0 auto;
+  width: 160px;
+}
+
+/* Поиск занимает оставшееся место строки и сжимается на узких экранах. */
+.crm-toolbar__search {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 180px;
+}
+
+.crm-toolbar__search::placeholder {
+  color: var(--text-muted);
+}
+
+.crm-toolbar__reset {
+  flex: 0 0 auto;
+  min-height: var(--create-button-height);
+  white-space: nowrap;
+}
+
+.crm-toolbar__reset:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 @media (max-width: 650px) {
   .crm-toolbar {
+    flex-wrap: wrap;
     padding: 18px var(--kanban-padding-x-narrow) 16px;
+  }
+
+  .crm-toolbar__search {
+    flex: 1 1 100%;
   }
 }

@@ -124,6 +124,9 @@ function toInteraction(dto: InteractionDto): Interaction {
         : (dto.reschedules ?? []).length,
     clientName: dto.client_name ?? null,
     supplierName: dto.supplier_name ?? null,
+    dealId: dto.deal_id ?? null,
+    dealTitle: dto.deal_title ?? null,
+    dealClientName: dto.deal_client_name ?? null,
     reschedules: (dto.reschedules ?? []).map(toReschedule),
   };
 }
@@ -145,16 +148,22 @@ export interface InteractionRequestPayload {
   next_step?: string | null;
   reason?: string | null;
   cancel_reason?: string | null;
+  deal_id?: string | null;
 }
 
-/** Взаимодействия клиента или поставщика вместе с числом просроченных. */
+/**
+ * Взаимодействия клиента или поставщика вместе с числом просроченных.
+ * `dealId` — карточка сделки просит только записи с этим предметом.
+ */
 export async function fetchInteractions(
   owner: InteractionOwner,
   ownerId: string,
   filter: string,
+  dealId?: string | null,
   signal?: AbortSignal,
 ): Promise<InteractionsPage> {
   const params = new URLSearchParams({ status: filter });
+  if (dealId) params.set('dealId', dealId);
   const path =
     owner === 'client'
       ? `/clients/${encodeURIComponent(ownerId)}/interactions`

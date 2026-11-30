@@ -1,0 +1,96 @@
+/* Строка «Клиент»: поле клиента растягивается до кнопки создания клиента (+),
+   затем идёт кнопка и поле контактного номера фиксированной ширины. */
+.deal-form__client-row {
+  display: flex;
+  gap: var(--field-padding-x);
+  align-items: start;
+}
+
+.deal-form__client-cell {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.deal-form__new-client-cell {
+  flex: 0 0 auto;
+}
+
+.deal-form__phone-cell {
+  flex: 0 0 auto;
+  width: 190px;
+}
+
+/* Ряд «Поставщик»: поле с поиском и кнопка создания поставщика.
+   Общая длина «поле + кнопка» равна прежней длине поля. */
+.deal-form__supplier-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+/* Кнопка-иконка «Создать поставщика»: квадрат размером с поле, без подписи. */
+.deal-form__new-supplier {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--field-height);
+  min-width: var(--field-height);
+  padding: 0;
+}
+
+/* Кнопка-иконка «Создать клиента»: квадрат размером с поле, без подписи. */
+.deal-form__new-client {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--field-height);
+  min-width: var(--field-height);
+  padding: 0;
+}
+
+/* Потенциал: поле с подписью валюты «BYN» внутри, справа от наименования. */
+.deal-form__potential {
+  position: relative;
+  display: block;
+}
+
+.deal-form__potential .client-field__input {
+  width: 100%;
+  padding-right: 46px;
+}
+
+.deal-form__potential-suffix {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* Поля только для чтения: их не спутать с полями ввода. */
+.deal-form__readonly {
+  background-color: var(--nav-hover-bg);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.deal-form__readonly:focus,
+.deal-form__readonly:focus-visible {
+  outline: none;
+  border-color: var(--border);
+}
+
+@media (max-width: 559px) {
+  .deal-form__client-row {
+    flex-wrap: wrap;
+  }
+
+  .deal-form__client-cell,
+  .deal-form__phone-cell {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}

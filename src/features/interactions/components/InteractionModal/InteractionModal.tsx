@@ -25,6 +25,7 @@ import {
 } from '../../config/interactionFields';
 import type {
   Interaction,
+  InteractionDealOption,
   InteractionFormErrors,
   InteractionFormValues,
   InteractionModalMode,
@@ -54,6 +55,8 @@ import {
   validatePlanForm,
   validateResultForm,
 } from '../../utils/validateInteractionForm';
+import { fetchDealOptions } from '../../../crm/api/dealsApi';
+import { SearchSelect } from '../../../crm/components/SearchSelect/SearchSelect';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './InteractionModal.css';
 
@@ -93,6 +96,8 @@ interface InteractionModalProps {
   beforeSubmit?: () => boolean;
   /** Смена контрагента сбрасывает выбранное контактное лицо. */
   contactResetKey?: string;
+  /** Сделка карточки, из которой создаётся взаимодействие: предзаполняет предмет. */
+  defaultDeal?: InteractionDealOption | null;
 }
 
 interface FieldRefs {
@@ -125,15 +130,39 @@ export function InteractionModal({
   counterpartyField,
   beforeSubmit,
   contactResetKey,
+  defaultDeal = null,
 }: InteractionModalProps) {
   const isCreate = interaction === null;
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const initialValues = useMemo(
-    () => interactionFormValues(interaction, currentUserId),
-    [interaction, currentUserId],
-  );
+  const initialValues = useMemo(() => {
+    const base = interactionFormValues(interaction, currentUserId);
+    // Создание из карточки сделки: предмет предзаполнен, но его можно изменить.
+    if (!interaction && defaultDeal) return { ...base, dealId: defaultDeal.id };
+    return base;
+  }, [interaction, currentUserId, defaultDeal]);
   const [values, setValues] = useState<InteractionFormValues>(initialValues);
   const originalRef = useRef(initialValues);
+  /** Выбранный предмет взаимодействия: нужен для показа наименования сделки. */
+  const [dealOption, setDealOption] = useState<InteractionDealOption | null>(() => {
+    if (interaction?.dealId) {
+      return {
+        id: interaction.dealId,
+        title: interaction.dealTitle ?? '',
+        clientFullName: interaction.dealClientName ?? '',
+      };
+    }
+    return defaultDeal;
+  });
+
+  /** Варианты поля «Предмет взаимодействия»: поиск по сделкам выполняет сервер. */
+  const loadDealOptions = useCallback(async (search: string, signal?: AbortSignal) => {
+    const deals = await fetchDealOptions(search, signal);
+    return deals.slice(0, 20).map((deal) => ({
+      id: deal.id,
+      title: deal.title,
+      clientFullName: deal.clientFullName,
+    }));
+  }, []);
   const [errors, setErrors] = useState<InteractionFormErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -455,9 +484,7 @@ export function InteractionModal({
             ) : null}
 
             <label
-              className={`client-field ${
-                mode === 'result' ? 'interaction-field--span-4' : 'interaction-field--span-6'
-              }`}
+              className="client-field interaction-field--span-4"
               htmlFor="interaction-type"
             >
               <span className="client-field__label">
@@ -485,6 +512,32 @@ export function InteractionModal({
                 </span>
               ) : null}
             </label>
+
+            <div className="client-field interaction-field--span-8">
+              <label className="client-field__label" htmlFor="interaction-deal">
+                Предмет взаимодействия
+              </label>
+              <SearchSelect<InteractionDealOption>
+                id="interaction-deal"
+                value={dealOption}
+                placeholder="Наименование сделки или клиент"
+                ariaLabel="Предмет взаимодействия"
+                getKey={(item) => item.id}
+                getLabel={(item) => item.title}
+                getSecondary={(item) => item.clientFullName}
+                loadOptions={loadDealOptions}
+                disabled={submitting}
+                onSelect={(selected) => {
+                  setDealOption(selected);
+                  updateField('dealId', selected?.id ?? '');
+                }}
+              />
+              {errors.dealId ? (
+                <span className="client-field__error" id="interaction-deal-error">
+                  {errors.dealId}
+                </span>
+              ) : null}
+            </div>
 
             <label
               className={`client-field ${
@@ -769,6 +822,15 @@ export function InteractionModal({
               <dt>Тип</dt>
               <dd>{typeLabel(interaction.type)}</dd>
             </div>
+            {interaction.dealId ? (
+              <div className="interaction-view__row">
+                <dt>Предмет взаимодействия</dt>
+                <dd>
+                  {interaction.dealTitle ?? ''}
+                  {interaction.dealClientName ? ` · ${interaction.dealClientName}` : ''}
+                </dd>
+              </div>
+            ) : null}
             <div className="interaction-view__row">
               <dt>Тема</dt>
               <dd>{interaction.title}</dd>

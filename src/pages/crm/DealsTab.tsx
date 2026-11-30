@@ -1,64 +1,155 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { CreateNotice } from '../../features/crm/components/CreateNotice/CreateNotice';
 import { CRMToolbar } from '../../features/crm/components/CRMToolbar/CRMToolbar';
+import { DealCreateModal } from '../../features/crm/components/DealCreateModal/DealCreateModal';
 import { KanbanBoard } from '../../features/crm/components/KanbanBoard/KanbanBoard';
+import { fetchDeals, type DealsFilter } from '../../features/crm/api/dealsApi';
 import { EMPTY_COLUMN_TOTALS } from '../../features/crm/config/columns';
 import {
   dealsCrmColumns,
+  readCollapsedPart,
   readDealsCrm,
+  storeCollapsedPart,
   storeDealsCrm,
   type DealsCrmType,
 } from '../../features/crm/config/crmType';
-import type { KanbanColumn } from '../../features/crm/types';
+import { useDebouncedValue } from '../../features/clients/hooks/useDebouncedValue';
+import type {
+  ColumnTotals,
+  Deal,
+  KanbanColumn,
+  KanbanColumnConfig,
+} from '../../features/crm/types';
 
-/** Сколько показывается уведомление-заглушка (раздел 6 ТЗ на канбан). */
-const NOTICE_TIMEOUT_MS = 3500;
+/** Задержка поиска по мере ввода. */
+const SEARCH_DELAY_MS = 300;
 
 /**
- * Столбцы доски: набор зависит от выбранного типа CRM, итоги — явный ноль.
- * Расчёт сумм не подключён.
+ * Столбец с карточками: у столбца с частями («Завершено») карточки хранят сами
+ * части, а не объединяющий столбец. Итоги — явный ноль: расчёт не подключён.
  */
-function columnsFor(crmType: DealsCrmType): readonly KanbanColumn[] {
-  return dealsCrmColumns(crmType).map((column) => ({
-    ...column,
-    totals: EMPTY_COLUMN_TOTALS,
-  }));
+function withDeals(column: KanbanColumnConfig, deals: readonly Deal[]): KanbanColumn {
+  const { children, ...rest } = column;
+  if (children?.length) {
+    return {
+      ...rest,
+      totals: EMPTY_COLUMN_TOTALS,
+      deals: [],
+      children: children.map((child) => withDeals(child, deals)),
+    };
+  }
+  const columnDeals = deals.filter((deal) => deal.status === column.id);
+  return { ...rest, totals: totalsFor(columnDeals), deals: columnDeals };
 }
 
 /**
- * Вкладка «Сделки»: прежняя панель действий с кнопкой «Создать» и канбан
- * без изменения согласованного поведения.
+ * Итог столбца — сумма потенциалов сделок, которые сейчас видны в столбце
+ * (с учётом отбора и поиска). Считается по карточкам, а не по всей базе.
+ */
+function totalsFor(columnDeals: readonly Deal[]): ColumnTotals {
+  const sum = columnDeals.reduce((total, deal) => total + (deal.potential ?? 0), 0);
+  return { totalContractValueBYN: Math.round(sum * 100) / 100, state: 'ready' };
+}
+
+/**
+ * Столбцы доски: сделки выбранной CRM разложены по статусу (идентификатору
+ * столбца).
+ */
+function columnsFor(crmType: DealsCrmType, deals: readonly Deal[]): readonly KanbanColumn[] {
+  return dealsCrmColumns(crmType).map((column) => withDeals(column, deals));
+}
+
+/**
+ * Вкладка «Сделки»: панель действий с кнопкой «Создать», канбан сделок выбранной
+ * CRM и просмотр сделки. Кнопка открывает карточку создания сделки.
  */
 export function DealsTab() {
-  const [noticeVisible, setNoticeVisible] = useState(false);
   /** Тип CRM: выбор сохраняется в браузере, по умолчанию «Авто». */
   const [crmType, setCrmType] = useState<DealsCrmType>(readDealsCrm);
-  const noticeTimer = useRef<number | null>(null);
+  /** Свёрнутая часть «Завершено»: своя для каждой CRM, сохраняется в браузере. */
+  const [collapsedPart, setCollapsedPart] = useState<string | null>(() =>
+    readCollapsedPart(crmType),
+  );
+  /** Окно создания сделки: открывается кнопкой «Создать». */
+  const [createOpen, setCreateOpen] = useState(false);
+  /** Сделки выбранной CRM для канбана. */
+  const [deals, setDeals] = useState<Deal[]>([]);
+  /** Сделка, открытая из канбана для редактирования; null — карточка закрыта. */
+  const [editDeal, setEditDeal] = useState<Deal | null>(null);
+  /** Поиск и отбор по дате создания: применяются к выбранной CRM. */
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, SEARCH_DELAY_MS);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+
+  const filters = useMemo<DealsFilter>(
+    () => ({ search: debouncedSearch.trim(), dateFrom, dateTo }),
+    [debouncedSearch, dateFrom, dateTo],
+  );
+
+  const reload = useCallback(
+    async (type: DealsCrmType, activeFilters: DealsFilter, signal?: AbortSignal) => {
+      try {
+        const list = await fetchDeals(type, activeFilters, signal);
+        if (signal?.aborted) return;
+        setDeals(list);
+      } catch {
+        if (signal?.aborted) return;
+        setDeals([]);
+      }
+    },
+    [],
+  );
+
+  // Смена CRM, отбора или поиска перезагружает сделки этой CRM.
+  useEffect(() => {
+    const controller = new AbortController();
+    void reload(crmType, filters, controller.signal);
+    return () => controller.abort();
+  }, [crmType, filters, reload]);
+
+  /** Сброс отбора и поиска: показываются все сделки выбранной CRM. */
+  const handleReset = useCallback(() => {
+    setSearch('');
+    setDateFrom('');
+    setDateTo('');
+  }, []);
+
+  const hasFilter = search.trim() !== '' || dateFrom !== '' || dateTo !== '';
 
   const changeCrmType = useCallback((value: DealsCrmType) => {
     setCrmType(value);
     storeDealsCrm(value);
+    // У каждой CRM своё сохранённое состояние свёрнутых частей.
+    setCollapsedPart(readCollapsedPart(value));
   }, []);
 
-  const clearNoticeTimer = useCallback(() => {
-    if (noticeTimer.current !== null) {
-      window.clearTimeout(noticeTimer.current);
-      noticeTimer.current = null;
-    }
-  }, []);
+  /** Сворачивание части «Завершено»: состояние сохраняется для этой CRM. */
+  const handleTogglePart = useCallback(
+    (partId: string | null) => {
+      setCollapsedPart(partId);
+      storeCollapsedPart(crmType, partId);
+    },
+    [crmType],
+  );
 
-  /** Повторное нажатие перезапускает таймер, а не добавляет второе уведомление. */
   const handleCreate = useCallback(() => {
-    clearNoticeTimer();
-    setNoticeVisible(true);
-    noticeTimer.current = window.setTimeout(() => {
-      noticeTimer.current = null;
-      setNoticeVisible(false);
-    }, NOTICE_TIMEOUT_MS);
-  }, [clearNoticeTimer]);
+    setEditDeal(null);
+    setCreateOpen(true);
+  }, []);
 
-  useEffect(() => clearNoticeTimer, [clearNoticeTimer]);
+  /** Закрытие карточки: вместе закрываются и создание, и редактирование. */
+  const handleCloseModal = useCallback(() => {
+    setCreateOpen(false);
+    setEditDeal(null);
+  }, []);
+
+  /** Успешное создание или сохранение: окно закрывается, канбан обновляется. */
+  const handleSaved = useCallback(() => {
+    setCreateOpen(false);
+    setEditDeal(null);
+    void reload(crmType, filters);
+  }, [crmType, filters, reload]);
 
   return (
     <div className="crm-view">
@@ -66,9 +157,29 @@ export function DealsTab() {
         onCreate={handleCreate}
         crmType={crmType}
         onCrmTypeChange={changeCrmType}
+        search={search}
+        onSearchChange={setSearch}
+        dateFrom={dateFrom}
+        onDateFromChange={setDateFrom}
+        dateTo={dateTo}
+        onDateToChange={setDateTo}
+        onReset={handleReset}
+        hasFilter={hasFilter}
       />
-      <KanbanBoard columns={columnsFor(crmType)} />
-      <CreateNotice visible={noticeVisible} />
+      <KanbanBoard
+        columns={columnsFor(crmType, deals)}
+        onOpenDeal={setEditDeal}
+        collapsedPart={collapsedPart}
+        onTogglePart={handleTogglePart}
+      />
+      {/* Одна карточка на создание и редактирование: id полей не дублируются. */}
+      <DealCreateModal
+        open={createOpen || editDeal !== null}
+        crmType={crmType}
+        deal={createOpen ? null : editDeal}
+        onClose={handleCloseModal}
+        onSaved={handleSaved}
+      />
     </div>
   );
 }

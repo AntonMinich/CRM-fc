@@ -8,3 +8,11 @@
   border-radius: 0 0 var(--kanban-column-radius) var(--kanban-column-radius);
   background-color: var(--kanban-body-bg);
 }
+
+/* Карточки сделок столбца: одна под другой с отступом от краёв тела. */
+.column-body__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
