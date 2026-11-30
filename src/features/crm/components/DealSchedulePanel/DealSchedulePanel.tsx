@@ -11,6 +11,7 @@
 import { Fragment, useMemo, useState } from 'react';
 
 import { ChevronIcon } from '../../../../components/icons/ChevronIcon';
+import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import { dealSchedulePdfUrl, fetchDealScheduleDetails } from '../../api/dealsApi';
 import { formatMoney } from '../../utils/formatMoney';
 import type {
@@ -412,43 +413,45 @@ export function DealSchedulePanel({
         <span className="client-field__label">
           Стоимость предмета лизинга, BYN <span className="client-field__required">*</span>
         </span>
-        {costEditable ? (
-          <span className="deal-form__potential">
+        <span
+          className={
+            errors.leaseValue
+              ? 'deal-schedule__control deal-schedule__control--money deal-schedule__control--invalid'
+              : 'deal-schedule__control deal-schedule__control--money'
+          }
+        >
+          {costEditable ? (
+            <span className="deal-form__potential">
+              <input
+                id="deal-lease-value"
+                className="client-field__input"
+                inputMode="decimal"
+                placeholder="0"
+                value={values.leaseValue}
+                onChange={(event) =>
+                  change('leaseValue', normalizeDealLeaseValueInput(event.target.value))
+                }
+                disabled={disabled}
+                required
+                aria-required="true"
+                aria-invalid={Boolean(errors.leaseValue)}
+                aria-describedby={errors.leaseValue ? 'deal-lease-value-error' : undefined}
+              />
+              <span className="deal-form__potential-suffix" aria-hidden="true">
+                BYN
+              </span>
+            </span>
+          ) : (
             <input
               id="deal-lease-value"
-              className="client-field__input"
-              inputMode="decimal"
-              placeholder="0"
-              value={values.leaseValue}
-              onChange={(event) =>
-                change('leaseValue', normalizeDealLeaseValueInput(event.target.value))
-              }
-              disabled={disabled}
-              required
-              aria-required="true"
-              aria-invalid={Boolean(errors.leaseValue)}
-              aria-describedby={errors.leaseValue ? 'deal-lease-value-error' : undefined}
+              className="client-field__input deal-form__readonly"
+              value={formatMoney(toDealPotential(values.leaseValue))}
+              readOnly
+              tabIndex={-1}
+              aria-readonly="true"
             />
-            <span className="deal-form__potential-suffix" aria-hidden="true">
-              BYN
-            </span>
-          </span>
-        ) : (
-          <input
-            id="deal-lease-value"
-            className="client-field__input deal-form__readonly"
-            value={formatMoney(toDealPotential(values.leaseValue))}
-            readOnly
-            tabIndex={-1}
-            aria-readonly="true"
-          />
-        )}
-        <span
-          className="deal-schedule__error"
-          id="deal-lease-value-error"
-          title={errors.leaseValue}
-        >
-          {errors.leaseValue ?? ''}
+          )}
+          <FieldErrorTip id="deal-lease-value-error" message={errors.leaseValue ?? null} />
         </span>
       </label>
 
@@ -456,26 +459,28 @@ export function DealSchedulePanel({
         <span className="client-field__label">
           Срок лизинга, мес <span className="client-field__required">*</span>
         </span>
-        <input
-          id="deal-lease-term"
-          className="client-field__input"
-          inputMode="numeric"
-          placeholder="Например, 36"
-          value={values.leaseTerm}
-          maxLength={String(DEAL_SCHEDULE_LIMITS.termMonths).length}
-          onChange={(event) => change('leaseTerm', normalizeDealLeaseTermInput(event.target.value))}
-          disabled={disabled}
-          required
-          aria-required="true"
-          aria-invalid={Boolean(errors.leaseTerm)}
-          aria-describedby={errors.leaseTerm ? 'deal-lease-term-error' : undefined}
-        />
         <span
-          className="deal-schedule__error"
-          id="deal-lease-term-error"
-          title={errors.leaseTerm}
+          className={
+            errors.leaseTerm
+              ? 'deal-schedule__control deal-schedule__control--invalid'
+              : 'deal-schedule__control'
+          }
         >
-          {errors.leaseTerm ?? ''}
+          <input
+            id="deal-lease-term"
+            className="client-field__input"
+            inputMode="numeric"
+            placeholder="Например, 36"
+            value={values.leaseTerm}
+            maxLength={String(DEAL_SCHEDULE_LIMITS.termMonths).length}
+            onChange={(event) => change('leaseTerm', normalizeDealLeaseTermInput(event.target.value))}
+            disabled={disabled}
+            required
+            aria-required="true"
+            aria-invalid={Boolean(errors.leaseTerm)}
+            aria-describedby={errors.leaseTerm ? 'deal-lease-term-error' : undefined}
+          />
+          <FieldErrorTip id="deal-lease-term-error" message={errors.leaseTerm ?? null} />
         </span>
       </label>
 
@@ -483,25 +488,27 @@ export function DealSchedulePanel({
         <span className="client-field__label">
           Лизинговая ставка, % <span className="client-field__required">*</span>
         </span>
-        <input
-          id="deal-lease-rate"
-          className="client-field__input"
-          inputMode="decimal"
-          placeholder="Например, 34"
-          value={values.leaseRate}
-          onChange={(event) => change('leaseRate', normalizeDealLeaseRateInput(event.target.value))}
-          disabled={disabled}
-          required
-          aria-required="true"
-          aria-invalid={Boolean(errors.leaseRate)}
-          aria-describedby={errors.leaseRate ? 'deal-lease-rate-error' : undefined}
-        />
         <span
-          className="deal-schedule__error"
-          id="deal-lease-rate-error"
-          title={errors.leaseRate}
+          className={
+            errors.leaseRate
+              ? 'deal-schedule__control deal-schedule__control--invalid'
+              : 'deal-schedule__control'
+          }
         >
-          {errors.leaseRate ?? ''}
+          <input
+            id="deal-lease-rate"
+            className="client-field__input"
+            inputMode="decimal"
+            placeholder="Например, 34"
+            value={values.leaseRate}
+            onChange={(event) => change('leaseRate', normalizeDealLeaseRateInput(event.target.value))}
+            disabled={disabled}
+            required
+            aria-required="true"
+            aria-invalid={Boolean(errors.leaseRate)}
+            aria-describedby={errors.leaseRate ? 'deal-lease-rate-error' : undefined}
+          />
+          <FieldErrorTip id="deal-lease-rate-error" message={errors.leaseRate ?? null} />
         </span>
       </label>
 
@@ -510,25 +517,27 @@ export function DealSchedulePanel({
         <span className="client-field__label">
           Аванс, BYN <span className="client-field__required">*</span>
         </span>
-        <input
-          id="deal-advance"
-          className="client-field__input"
-          inputMode="numeric"
-          placeholder="0"
-          value={values.advance}
-          onChange={(event) => change('advance', normalizeDealAdvanceInput(event.target.value))}
-          disabled={disabled}
-          required
-          aria-required="true"
-          aria-invalid={Boolean(errors.advance)}
-          aria-describedby={errors.advance ? 'deal-advance-error' : undefined}
-        />
         <span
-          className="deal-schedule__error"
-          id="deal-advance-error"
-          title={errors.advance}
+          className={
+            errors.advance
+              ? 'deal-schedule__control deal-schedule__control--invalid'
+              : 'deal-schedule__control'
+          }
         >
-          {errors.advance ?? ''}
+          <input
+            id="deal-advance"
+            className="client-field__input"
+            inputMode="numeric"
+            placeholder="0"
+            value={values.advance}
+            onChange={(event) => change('advance', normalizeDealAdvanceInput(event.target.value))}
+            disabled={disabled}
+            required
+            aria-required="true"
+            aria-invalid={Boolean(errors.advance)}
+            aria-describedby={errors.advance ? 'deal-advance-error' : undefined}
+          />
+          <FieldErrorTip id="deal-advance-error" message={errors.advance ?? null} />
         </span>
       </label>
 
@@ -536,50 +545,54 @@ export function DealSchedulePanel({
         <span className="client-field__label">
           Дата аванса <span className="client-field__required">*</span>
         </span>
-        <input
-          id="deal-advance-date"
-          type="date"
-          className="client-field__input"
-          value={values.advanceDate}
-          onChange={(event) => change('advanceDate', event.target.value)}
-          disabled={disabled}
-          required
-          aria-required="true"
-          aria-invalid={Boolean(errors.advanceDate)}
-          aria-describedby={errors.advanceDate ? 'deal-advance-date-error' : undefined}
-        />
         <span
-          className="deal-schedule__error"
-          id="deal-advance-date-error"
-          title={errors.advanceDate}
+          className={
+            errors.advanceDate
+              ? 'deal-schedule__control deal-schedule__control--date deal-schedule__control--invalid'
+              : 'deal-schedule__control deal-schedule__control--date'
+          }
         >
-          {errors.advanceDate ?? ''}
+          <input
+            id="deal-advance-date"
+            type="date"
+            className="client-field__input"
+            value={values.advanceDate}
+            onChange={(event) => change('advanceDate', event.target.value)}
+            disabled={disabled}
+            required
+            aria-required="true"
+            aria-invalid={Boolean(errors.advanceDate)}
+            aria-describedby={errors.advanceDate ? 'deal-advance-date-error' : undefined}
+          />
+          <FieldErrorTip id="deal-advance-date-error" message={errors.advanceDate ?? null} />
         </span>
       </label>
 
       <label className="client-field client-field--span-3" htmlFor="deal-vat-mode">
         <span className="client-field__label">НДС</span>
-        <select
-          id="deal-vat-mode"
-          className="client-field__input"
-          value={values.vatMode}
-          onChange={(event) => change('vatMode', event.target.value as DealVatMode)}
-          disabled={disabled}
-          aria-invalid={Boolean(errors.vatMode)}
-          aria-describedby={errors.vatMode ? 'deal-vat-mode-error' : undefined}
-        >
-          {DEAL_VAT_MODE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
         <span
-          className="deal-schedule__error"
-          id="deal-vat-mode-error"
-          title={errors.vatMode}
+          className={
+            errors.vatMode
+              ? 'deal-schedule__control deal-schedule__control--select deal-schedule__control--invalid'
+              : 'deal-schedule__control deal-schedule__control--select'
+          }
         >
-          {errors.vatMode ?? ''}
+          <select
+            id="deal-vat-mode"
+            className="client-field__input"
+            value={values.vatMode}
+            onChange={(event) => change('vatMode', event.target.value as DealVatMode)}
+            disabled={disabled}
+            aria-invalid={Boolean(errors.vatMode)}
+            aria-describedby={errors.vatMode ? 'deal-vat-mode-error' : undefined}
+          >
+            {DEAL_VAT_MODE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <FieldErrorTip id="deal-vat-mode-error" message={errors.vatMode ?? null} />
         </span>
       </label>
 

@@ -116,17 +116,52 @@
   outline-offset: 2px;
 }
 
-/* Строка ошибки под полем: место зарезервировано, поля не смещаются. */
-.deal-schedule__error {
+/* Поле со значком ошибки: значок внутри поля, текст — только в подсказке. */
+.deal-schedule__control {
+  position: relative;
   display: block;
-  height: 16px;
-  margin-top: 2px;
-  overflow: hidden;
-  color: var(--error-text);
-  font-size: 11px;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+/* Поля растягиваются на всю ширину ячейки, как и до обёртки. */
+.deal-schedule__control .client-field__input {
+  width: 100%;
+}
+
+.deal-schedule__control > .field-error-tip__icon {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+}
+
+/* Поля со встроенными иконками: значок левее календаря и стрелки списка. */
+.deal-schedule__control--date > .field-error-tip__icon {
+  right: 34px;
+}
+
+.deal-schedule__control--select > .field-error-tip__icon {
+  right: 30px;
+}
+
+/* Место под значок: вводимый текст не перекрывается. */
+.deal-schedule__control--invalid .client-field__input {
+  padding-right: 36px;
+}
+
+.deal-schedule__control--money.deal-schedule__control--invalid .deal-form__potential-suffix {
+  right: 36px;
+}
+
+.deal-schedule__control--money.deal-schedule__control--invalid .client-field__input {
+  padding-right: 80px;
+}
+
+.deal-schedule__control--date.deal-schedule__control--invalid .client-field__input {
+  padding-right: 62px;
+}
+
+.deal-schedule__control--select.deal-schedule__control--invalid .client-field__input {
+  padding-right: 56px;
 }
 
 /* Неверное поле: кроме красной рамки — лёгкий красный фон. */

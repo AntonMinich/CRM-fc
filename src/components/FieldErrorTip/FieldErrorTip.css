@@ -1,0 +1,42 @@
+/* Ошибка поля: значок «!» у правого края и всплывающая подсказка. */
+
+.field-error-tip__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--error-text);
+  border-radius: 50%;
+  color: var(--error-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+}
+
+.field-error-tip__icon:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Подсказка поверх интерфейса: не участвует в раскладке и не обрезается. */
+.field-error-tip__bubble {
+  position: fixed;
+  z-index: 1200;
+  display: block;
+  max-width: 240px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--surface);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 45%);
+  color: var(--error-text);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
