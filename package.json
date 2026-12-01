@@ -25,7 +25,8 @@
     "check:deals-api": "node tools/check-deals-api.mjs",
     "check:notes": "node tools/check-notes.mjs",
     "check:responsible": "node tools/check-responsible.mjs",
-    "check:sticker-font": "node tools/check-sticker-font.mjs"
+    "check:sticker-font": "node tools/check-sticker-font.mjs",
+    "check:committees": "node tools/check-committees.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

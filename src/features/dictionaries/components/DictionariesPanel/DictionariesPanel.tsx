@@ -18,6 +18,7 @@ import {
   type Dictionary,
   type DictionaryValue,
 } from '../../api/dictionariesApi';
+import { CommitteeMembersPanel } from '../../../committees/components/CommitteeMembersPanel/CommitteeMembersPanel';
 import './DictionariesPanel.css';
 
 type Status = 'loading' | 'ready' | 'error';
@@ -248,6 +249,9 @@ export function DictionariesPanel() {
           ))}
         </ul>
       </section>
+
+      {/* Участники комитета: блок в оформлении остальных блоков страницы. */}
+      <CommitteeMembersPanel />
     </div>
   );
 }

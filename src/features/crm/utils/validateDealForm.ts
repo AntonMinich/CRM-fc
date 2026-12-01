@@ -37,6 +37,8 @@ export const DEAL_FIELD_ORDER = [
   'potential',
   'clientId',
   'managerUserId',
+  // Статус проверяется сервером: переход на этап «Комитет» требует графика.
+  'status',
   'supplierId',
   'channelValueId',
   'lossReasonValueId',

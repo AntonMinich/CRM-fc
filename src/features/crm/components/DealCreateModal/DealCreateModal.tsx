@@ -372,6 +372,7 @@ export function DealCreateModal({
     const ids: Partial<Record<keyof DealFormErrors, string>> = {
       potential: 'deal-potential',
       clientId: 'deal-client',
+      status: 'deal-status',
       supplierId: 'deal-supplier',
       channelValueId: 'deal-channel',
       lossReasonValueId: 'deal-loss-reason',
@@ -404,6 +405,8 @@ export function DealCreateModal({
   /** Смена статуса: причина проигрыша нужна только для статуса «Проиграна». */
   const handleStatusChange = (next: string) => {
     setStatus(next);
+    // Ошибка сервера о статусе (этап «Комитет» без графика) снимается правкой.
+    clearError('status');
     if (next !== DEALS_LOSS_STATUS) {
       setLossReasonValueId('');
       clearError('lossReasonValueId');
@@ -1033,19 +1036,24 @@ export function DealCreateModal({
 
           <label className="client-field client-field--span-3" htmlFor="deal-status">
             <span className="client-field__label">Статус</span>
-            <select
-              id="deal-status"
-              className="client-field__input"
-              value={status}
-              onChange={(event) => handleStatusChange(event.target.value)}
-              disabled={submitting}
-            >
-              {statuses.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title}
-                </option>
-              ))}
-            </select>
+            <span className={controlClass('status', ' field-error-tip__control--select')}>
+              <select
+                id="deal-status"
+                className="client-field__input"
+                value={status}
+                onChange={(event) => handleStatusChange(event.target.value)}
+                disabled={submitting}
+                aria-invalid={Boolean(errors.status)}
+                aria-describedby={errors.status ? 'deal-status-error' : undefined}
+              >
+                {statuses.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                  </option>
+                ))}
+              </select>
+              <FieldErrorTip id="deal-status-error" message={errors.status ?? null} />
+            </span>
           </label>
 
           {status === DEALS_LOSS_STATUS ? (

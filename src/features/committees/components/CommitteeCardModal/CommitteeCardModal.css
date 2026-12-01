@@ -1,0 +1,225 @@
+/* Карточка комитета: снимок сделки, голосование, журнал и два чата.
+   Окно, вкладки, поля и кнопки оформлены общими классами системы
+   (.client-modal, .client-tabs, .client-field, .client-button). */
+
+.committee-card {
+  width: var(--modal-width);
+}
+
+/* Итог комитета: плашка статуса и пояснения к нему. */
+.committee-card__result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.committee-status {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.committee-status--pending {
+  color: var(--text-muted);
+}
+
+.committee-status--approved {
+  border-color: rgb(46 125 79 / 55%);
+  background-color: rgb(46 125 79 / 18%);
+  color: #8fd6ab;
+}
+
+.committee-status--approved-with-conditions {
+  border-color: rgb(145 112 37 / 60%);
+  background-color: rgb(145 112 37 / 20%);
+  color: #e3c37a;
+}
+
+.committee-status--rejected {
+  border-color: rgb(176 65 62 / 60%);
+  background-color: rgb(176 65 62 / 20%);
+  color: var(--error-text);
+}
+
+.committee-card__decided {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.committee-card__section {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--clients-surface-border);
+  border-radius: 12px;
+  background-color: var(--clients-surface);
+}
+
+.committee-card__heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Снимок данных: подписи и значения в две колонки. */
+.committee-card__snapshot {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.committee-card__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.committee-card__row dt {
+  flex: 0 0 200px;
+  color: var(--text-muted);
+}
+
+.committee-card__row dd {
+  flex: 1 1 200px;
+  margin: 0;
+  word-break: break-word;
+}
+
+.committee-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Список голосов: участник и его решение. */
+.committee-card__votes,
+.committee-card__journal,
+.committee-card__messages {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.committee-card__vote {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.committee-card__vote-name {
+  flex: 0 0 220px;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.committee-card__vote-value {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--text-muted);
+}
+
+.committee-card__vote-value--waiting {
+  font-style: italic;
+}
+
+.committee-card__voting {
+  display: grid;
+  gap: 12px;
+}
+
+.committee-card__fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+}
+
+.committee-card__legend {
+  padding: 0 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.committee-card__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.committee-card__note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.committee-card__journal-row {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.committee-card__journal-meta {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* Чаты: переписка и поле отправки. */
+.committee-card__chat {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--clients-surface-border);
+  border-radius: 12px;
+  background-color: var(--clients-surface);
+}
+
+.committee-card__message {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+  background-color: var(--surface);
+}
+
+.committee-card__message-head {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.committee-card__message-text {
+  font-size: 14px;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.committee-card__message-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.committee-card__message-form textarea {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+@media (max-width: 650px) {
+  .committee-card__row dt,
+  .committee-card__vote-name {
+    flex: 1 1 100%;
+  }
+}

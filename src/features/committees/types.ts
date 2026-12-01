@@ -1,0 +1,136 @@
+/**
+ * Типы модуля «Комитет».
+ * Контракт общий: сервер — snake_case, интерфейс — camelCase.
+ */
+
+/** Статус комитета: до итога — «На рассмотрении». */
+export type CommitteeStatus = 'pending' | 'approved' | 'approved_with_conditions' | 'rejected';
+
+/** Решение участника голосования. */
+export type CommitteeDecision = 'rejected' | 'approved' | 'approved_with_conditions';
+
+/** Дополнительное условие решения «Одобрено с доп. условиями». */
+export type CommitteeCondition = 'advance' | 'pdk' | 'guarantor';
+
+/** Чат карточки комитета: участников и общий. */
+export type CommitteeChat = 'members' | 'general';
+
+/** Участник комитета из «Справочника». */
+export interface CommitteeMember {
+  id: string;
+  userId: string;
+  fullName: string;
+  /** Начало периода участия; null — без ограничения. */
+  startsAt: string | null;
+  /** Конец периода участия; null — без ограничения. */
+  endsAt: string | null;
+}
+
+/** Запись списка комитетов. */
+export interface CommitteeSummary {
+  id: string;
+  dealId: string;
+  title: string;
+  status: CommitteeStatus;
+  statusLabel: string;
+  dealTitle: string;
+  clientFullName: string;
+  initiatorUserId: string | null;
+  initiatorFullName: string;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** Голос участника. */
+export interface CommitteeVote {
+  id: string;
+  userId: string;
+  fullName: string;
+  decision: CommitteeDecision;
+  decisionLabel: string;
+  conditions: CommitteeCondition[];
+  conditionsLabels: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Участник комитета с его голосом: голос есть не у всех. */
+export interface CommitteeVoter {
+  userId: string;
+  fullName: string;
+  hasVoted: boolean;
+  vote: CommitteeVote | null;
+}
+
+/** Сообщение чата. */
+export interface CommitteeMessage {
+  id: string;
+  chat: CommitteeChat;
+  userId: string;
+  authorFullName: string;
+  body: string;
+  createdAt: string;
+}
+
+/** Запись журнала комитета. */
+export interface CommitteeHistoryEntry {
+  id: string;
+  action: string;
+  description: string;
+  userFullName: string;
+  createdAt: string;
+}
+
+/** Права текущего пользователя в комитете. */
+export interface CommitteeAccess {
+  isVoter: boolean;
+  isInitiator: boolean;
+  canVote: boolean;
+  canWriteMembersChat: boolean;
+  canWriteGeneralChat: boolean;
+}
+
+/** Данные клиента в снимке комитета. */
+export interface CommitteeSnapshotClient {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  comment: string | null;
+  address: { label: string; value: string }[];
+}
+
+/** Действующий график в снимке комитета. */
+export interface CommitteeSnapshotSchedule {
+  id: string;
+  number: number;
+  createdAt: string;
+  valueWithVat: number;
+  vatMode: 'none' | '20';
+  leaseTermMonths: number;
+  leaseRatePercent: number;
+  advanceAmount: number;
+  advanceDate: string;
+  userFullName: string;
+}
+
+/** Снимок данных сделки на момент создания комитета. */
+export interface CommitteeSnapshot {
+  client: CommitteeSnapshotClient | null;
+  schedule: CommitteeSnapshotSchedule | null;
+  initiator: { userId: string; fullName: string } | null;
+  voters: { userId: string; fullName: string }[];
+}
+
+/** Полная карточка комитета. */
+export interface CommitteeDetails extends CommitteeSummary {
+  snapshot: CommitteeSnapshot;
+  votes: CommitteeVote[];
+  voters: CommitteeVoter[];
+  resultConditions: CommitteeCondition[];
+  history: CommitteeHistoryEntry[];
+  messages: Record<CommitteeChat, CommitteeMessage[]>;
+  access: CommitteeAccess;
+  /** Голос текущего пользователя: форма голосования предзаполняется им. */
+  myVote: CommitteeVote | null;
+}

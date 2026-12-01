@@ -151,6 +151,7 @@ export type DealFormErrors = Partial<
     | 'potential'
     | 'clientId'
     | 'managerUserId'
+    | 'status'
     | 'supplierId'
     | 'channelValueId'
     | 'lossReasonValueId'

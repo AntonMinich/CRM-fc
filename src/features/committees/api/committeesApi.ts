@@ -1,0 +1,429 @@
+/**
+ * Клиентская часть обращений к API модуля «Комитет».
+ * Контракт повторяет остальные разделы: сервер — snake_case, интерфейс — camelCase.
+ */
+
+import type {
+  CommitteeAccess,
+  CommitteeChat,
+  CommitteeCondition,
+  CommitteeDecision,
+  CommitteeDetails,
+  CommitteeHistoryEntry,
+  CommitteeMember,
+  CommitteeMessage,
+  CommitteeSnapshot,
+  CommitteeStatus,
+  CommitteeSummary,
+  CommitteeVote,
+  CommitteeVoter,
+} from '../types';
+
+const API_BASE = '/api';
+
+/** Ошибка запроса: статус и ошибки полей. */
+export class CommitteeApiError extends Error {
+  readonly status: number;
+  readonly fieldErrors: Record<string, string> | null;
+
+  constructor(status: number, message: string, fieldErrors: Record<string, string> | null = null) {
+    super(message);
+    this.name = 'CommitteeApiError';
+    this.status = status;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      headers: { Accept: 'application/json', ...(init.headers ?? {}) },
+      ...init,
+    });
+  } catch {
+    throw new CommitteeApiError(0, 'Нет связи с сервером');
+  }
+
+  const text = await response.text();
+  let payload: unknown = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (!response.ok) {
+    const body = (payload ?? {}) as {
+      error?: { message?: string; fieldErrors?: Record<string, string> };
+    };
+    throw new CommitteeApiError(
+      response.status,
+      body.error?.message ?? 'Ошибка сервера',
+      body.error?.fieldErrors ?? null,
+    );
+  }
+
+  return payload as T;
+}
+
+interface CommitteeMemberDto {
+  id: string;
+  user_id: string;
+  full_name: string;
+  starts_at: string | null;
+  ends_at: string | null;
+}
+
+function toMember(dto: CommitteeMemberDto): CommitteeMember {
+  return {
+    id: dto.id,
+    userId: dto.user_id,
+    fullName: dto.full_name,
+    startsAt: dto.starts_at ?? null,
+    endsAt: dto.ends_at ?? null,
+  };
+}
+
+interface CommitteeSummaryDto {
+  id: string;
+  deal_id: string;
+  title: string;
+  status: string;
+  status_label: string;
+  deal_title: string;
+  client_full_name: string;
+  initiator_user_id: string | null;
+  initiator_full_name: string;
+  created_at: string;
+  decided_at: string | null;
+}
+
+function toSummary(dto: CommitteeSummaryDto): CommitteeSummary {
+  return {
+    id: dto.id,
+    dealId: dto.deal_id,
+    title: dto.title,
+    status: dto.status as CommitteeStatus,
+    statusLabel: dto.status_label,
+    dealTitle: dto.deal_title,
+    clientFullName: dto.client_full_name,
+    initiatorUserId: dto.initiator_user_id ?? null,
+    initiatorFullName: dto.initiator_full_name,
+    createdAt: dto.created_at,
+    decidedAt: dto.decided_at ?? null,
+  };
+}
+
+interface CommitteeVoteDto {
+  id: string;
+  user_id: string;
+  full_name: string;
+  decision: string;
+  decision_label: string;
+  conditions: string[];
+  conditions_labels: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+function toVote(dto: CommitteeVoteDto): CommitteeVote {
+  return {
+    id: dto.id,
+    userId: dto.user_id,
+    fullName: dto.full_name,
+    decision: dto.decision as CommitteeDecision,
+    decisionLabel: dto.decision_label,
+    conditions: (dto.conditions ?? []) as CommitteeCondition[],
+    conditionsLabels: dto.conditions_labels ?? [],
+    createdAt: dto.created_at,
+    updatedAt: dto.updated_at,
+  };
+}
+
+interface CommitteeMessageDto {
+  id: string;
+  chat: string;
+  user_id: string;
+  author_full_name: string;
+  body: string;
+  created_at: string;
+}
+
+function toMessage(dto: CommitteeMessageDto): CommitteeMessage {
+  return {
+    id: dto.id,
+    chat: dto.chat as CommitteeChat,
+    userId: dto.user_id,
+    authorFullName: dto.author_full_name,
+    body: dto.body,
+    createdAt: dto.created_at,
+  };
+}
+
+interface CommitteeHistoryDto {
+  id: string;
+  action: string;
+  description: string;
+  user_full_name: string;
+  created_at: string;
+}
+
+function toHistory(dto: CommitteeHistoryDto): CommitteeHistoryEntry {
+  return {
+    id: dto.id,
+    action: dto.action,
+    description: dto.description,
+    userFullName: dto.user_full_name,
+    createdAt: dto.created_at,
+  };
+}
+
+interface CommitteeAccessDto {
+  is_voter: boolean;
+  is_initiator: boolean;
+  can_vote: boolean;
+  can_write_members_chat: boolean;
+  can_write_general_chat: boolean;
+}
+
+function toAccess(dto: CommitteeAccessDto): CommitteeAccess {
+  return {
+    isVoter: dto.is_voter === true,
+    isInitiator: dto.is_initiator === true,
+    canVote: dto.can_vote === true,
+    canWriteMembersChat: dto.can_write_members_chat === true,
+    canWriteGeneralChat: dto.can_write_general_chat === true,
+  };
+}
+
+interface CommitteeSnapshotDto {
+  client?: {
+    id: string;
+    full_name: string;
+    phone: string;
+    email?: string | null;
+    comment?: string | null;
+    address?: { label: string; value: string }[];
+  } | null;
+  schedule?: {
+    id: string;
+    number: number;
+    created_at: string;
+    value_with_vat: number;
+    vat_mode: string;
+    lease_term_months: number;
+    lease_rate_percent: number;
+    advance_amount: number;
+    advance_date: string;
+    user_full_name: string;
+  } | null;
+  initiator?: { user_id: string; full_name: string } | null;
+  voters?: { user_id: string; full_name: string }[];
+}
+
+/** Снимок комитета: значения зафиксированы на момент создания записи. */
+function toSnapshot(dto: CommitteeSnapshotDto | null | undefined): CommitteeSnapshot {
+  const source = dto ?? {};
+  return {
+    client: source.client
+      ? {
+          id: source.client.id,
+          fullName: source.client.full_name,
+          phone: source.client.phone,
+          email: source.client.email ?? null,
+          comment: source.client.comment ?? null,
+          address: source.client.address ?? [],
+        }
+      : null,
+    schedule: source.schedule
+      ? {
+          id: source.schedule.id,
+          number: source.schedule.number,
+          createdAt: source.schedule.created_at,
+          valueWithVat: source.schedule.value_with_vat,
+          vatMode: source.schedule.vat_mode === '20' ? '20' : 'none',
+          leaseTermMonths: source.schedule.lease_term_months,
+          leaseRatePercent: source.schedule.lease_rate_percent,
+          advanceAmount: source.schedule.advance_amount,
+          advanceDate: source.schedule.advance_date,
+          userFullName: source.schedule.user_full_name,
+        }
+      : null,
+    initiator: source.initiator
+      ? { userId: source.initiator.user_id, fullName: source.initiator.full_name }
+      : null,
+    voters: (source.voters ?? []).map((voter) => ({
+      userId: voter.user_id,
+      fullName: voter.full_name,
+    })),
+  };
+}
+
+interface CommitteeVoterDto {
+  user_id: string;
+  full_name: string;
+  has_voted: boolean;
+  vote: CommitteeVoteDto | null;
+}
+
+interface CommitteeDetailsDto extends CommitteeSummaryDto {
+  snapshot: CommitteeSnapshotDto;
+  votes: CommitteeVoteDto[];
+  voters: CommitteeVoterDto[];
+  result_conditions: string[];
+  history: CommitteeHistoryDto[];
+  messages: Record<string, CommitteeMessageDto[]>;
+  access: CommitteeAccessDto;
+  my_vote: CommitteeVoteDto | null;
+}
+
+function toDetails(dto: CommitteeDetailsDto): CommitteeDetails {
+  const voters: CommitteeVoter[] = (dto.voters ?? []).map((voter) => ({
+    userId: voter.user_id,
+    fullName: voter.full_name,
+    hasVoted: voter.has_voted === true,
+    vote: voter.vote ? toVote(voter.vote) : null,
+  }));
+  return {
+    ...toSummary(dto),
+    snapshot: toSnapshot(dto.snapshot),
+    votes: (dto.votes ?? []).map(toVote),
+    voters,
+    resultConditions: (dto.result_conditions ?? []) as CommitteeCondition[],
+    history: (dto.history ?? []).map(toHistory),
+    messages: {
+      members: (dto.messages?.members ?? []).map(toMessage),
+      general: (dto.messages?.general ?? []).map(toMessage),
+    },
+    access: toAccess(dto.access),
+    myVote: dto.my_vote ? toVote(dto.my_vote) : null,
+  };
+}
+
+/** Участники комитета из «Справочника»: ФИО и период участия. */
+export async function fetchCommitteeMembers(signal?: AbortSignal): Promise<CommitteeMember[]> {
+  const dto = await request<{ items: CommitteeMemberDto[] }>('/committee/members', { signal });
+  return (dto.items ?? []).map(toMember);
+}
+
+/** Добавление участника: период участия необязателен. */
+export async function createCommitteeMember(
+  input: { userId: string; startsAt: string | null; endsAt: string | null },
+  signal?: AbortSignal,
+): Promise<CommitteeMember> {
+  const dto = await request<CommitteeMemberDto>('/committee/members', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      user_id: input.userId,
+      starts_at: input.startsAt,
+      ends_at: input.endsAt,
+    }),
+    signal,
+  });
+  return toMember(dto);
+}
+
+/** Правка периода участия: пользователь записи не меняется. */
+export async function updateCommitteeMember(
+  id: string,
+  input: { startsAt: string | null; endsAt: string | null },
+  signal?: AbortSignal,
+): Promise<CommitteeMember> {
+  const dto = await request<CommitteeMemberDto>(
+    `/committee/members/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ starts_at: input.startsAt, ends_at: input.endsAt }),
+      signal,
+    },
+  );
+  return toMember(dto);
+}
+
+export async function deleteCommitteeMember(id: string, signal?: AbortSignal): Promise<void> {
+  await request<{ status: string }>(`/committee/members/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    signal,
+  });
+}
+
+/** Отбор списка комитетов: дата создания, инициатор, статус и поиск. */
+export interface CommitteeFilter {
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  /** Инициаторы комитета; пустой список не ограничивает. */
+  initiator?: string[];
+  /** Статус комитета; пустая строка не ограничивает. */
+  status?: string;
+}
+
+/** Список комитетов: от новых к старым. */
+export async function fetchCommittees(
+  filters: CommitteeFilter = {},
+  signal?: AbortSignal,
+): Promise<CommitteeSummary[]> {
+  const params = new URLSearchParams();
+  if (filters.search) params.set('search', filters.search);
+  if (filters.dateFrom) params.set('dateFrom', filters.dateFrom);
+  if (filters.dateTo) params.set('dateTo', filters.dateTo);
+  if (filters.status) params.set('status', filters.status);
+  for (const id of filters.initiator ?? []) params.append('initiator', id);
+  const query = params.toString();
+  const dto = await request<{ items: CommitteeSummaryDto[] }>(
+    `/committees${query ? `?${query}` : ''}`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toSummary);
+}
+
+/** Полная карточка комитета: снимок, голоса, чаты, журнал и права. */
+export async function fetchCommittee(id: string, signal?: AbortSignal): Promise<CommitteeDetails> {
+  const dto = await request<CommitteeDetailsDto>(`/committees/${encodeURIComponent(id)}`, {
+    signal,
+  });
+  return toDetails(dto);
+}
+
+/** Голос участника: повторный голос заменяет прежний, пока итог не принят. */
+export async function saveCommitteeVote(
+  id: string,
+  input: { decision: CommitteeDecision; conditions: CommitteeCondition[] },
+  signal?: AbortSignal,
+): Promise<CommitteeDetails> {
+  const dto = await request<CommitteeDetailsDto>(
+    `/committees/${encodeURIComponent(id)}/vote`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: input.decision, conditions: input.conditions }),
+      signal,
+    },
+  );
+  return toDetails(dto);
+}
+
+/** Сообщение чата: после принятого итога сервер отвечает 409. */
+export async function sendCommitteeMessage(
+  id: string,
+  input: { chat: CommitteeChat; body: string },
+  signal?: AbortSignal,
+): Promise<CommitteeMessage> {
+  const dto = await request<CommitteeMessageDto>(
+    `/committees/${encodeURIComponent(id)}/messages`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat: input.chat, body: input.body }),
+      signal,
+    },
+  );
+  return toMessage(dto);
+}
+
+

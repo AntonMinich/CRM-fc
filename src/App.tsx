@@ -9,6 +9,7 @@ import { ClientsTab } from './pages/crm/ClientsTab';
 import { DealsTab } from './pages/crm/DealsTab';
 import { InteractionsTab } from './pages/crm/InteractionsTab';
 import { SuppliersTab } from './pages/crm/SuppliersTab';
+import CommitteesPage from './pages/CommitteesPage';
 import DictionariesPage from './pages/DictionariesPage';
 import LoginPage from './pages/LoginPage';
 import NotesPage from './pages/NotesPage';
@@ -73,6 +74,7 @@ export default function App() {
           <Route path="/service-desk" element={<ServiceDeskPage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/notes" element={<NotesPage />} />
+          <Route path="/committees" element={<CommitteesPage />} />
           <Route path="/dictionaries" element={<DictionariesPage />} />
           <Route path="*" element={<Navigate to={DEFAULT_SECTION_PATH} replace />} />
         </Route>

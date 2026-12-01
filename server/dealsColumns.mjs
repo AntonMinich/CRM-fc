@@ -79,3 +79,24 @@ export function dealScheduleAvailable(crmType, status) {
 export function dealScheduleCostEditable(crmType, status) {
   return DEAL_SCHEDULE_STAGE[crmType] === status;
 }
+
+/** Этап «Комитет»: при переходе на него создаётся запись комитета. */
+export const DEAL_COMMITTEE_TITLE = 'Комитет';
+
+/** Этап «Подготовка документов»: на него переводится одобренная комитетом сделка. */
+export const DEAL_DOCS_STAGE_TITLE = 'Подготовка документов';
+
+/** Статус этапа по названию столбца: у CRM без такого столбца — null. */
+export function dealStatusByTitle(crmType, title) {
+  return statusColumns(crmType).find((column) => column.title === title)?.id ?? null;
+}
+
+/** Этап «Комитет» выбранной CRM: у «Иных» такого этапа нет. */
+export function dealCommitteeStage(crmType) {
+  return dealStatusByTitle(crmType, DEAL_COMMITTEE_TITLE);
+}
+
+/** Статус «Проиграна» выбранной CRM. */
+export function dealLossStatus(crmType) {
+  return statusColumns(crmType).find((column) => column.lossStatus)?.id ?? DEAL_LOSS_STATUS;
+}

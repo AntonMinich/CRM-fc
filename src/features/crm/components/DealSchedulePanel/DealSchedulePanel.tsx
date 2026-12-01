@@ -56,7 +56,7 @@ function formatMinor(minor: number): string {
 }
 
 /** Параметры и платежи снимка: те же колонки и итоги, что в PDF. */
-function DealSchedulePreview({ details }: { details: DealScheduleDetails }) {
+export function DealSchedulePreview({ details }: { details: DealScheduleDetails }) {
   const { calculation } = details;
   const withVat = calculation.vatMode === '20';
 

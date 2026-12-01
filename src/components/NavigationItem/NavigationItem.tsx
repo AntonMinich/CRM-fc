@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom';
 
 import type { Section } from '../../app/navigation';
+import { CommitteeIcon } from '../icons/CommitteeIcon';
 import { CrmIcon } from '../icons/CrmIcon';
 import { DictionariesIcon } from '../icons/DictionariesIcon';
 import { NotesIcon } from '../icons/NotesIcon';
@@ -13,6 +14,7 @@ const ICONS = {
   'service-desk': ServiceDeskIcon,
   tasks: TasksIcon,
   notes: NotesIcon,
+  committees: CommitteeIcon,
   dictionaries: DictionariesIcon,
 } as const;
 

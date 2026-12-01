@@ -191,6 +191,27 @@ import {
   renameDictionaryValue,
 } from './dictionariesRepository.mjs';
 import { validateDictionaryValue } from './dictionariesValidation.mjs';
+import {
+  activeDealSchedule,
+  castCommitteeVote,
+  committeeAccess,
+  createCommitteeForDeal,
+  createCommitteeMember,
+  createCommitteeMessage,
+  deleteCommitteeMember,
+  findCommitteeMemberByUser,
+  getCommitteeById,
+  getCommitteeMemberById,
+  listCommittees,
+  listCommitteeMembers,
+  updateCommitteeMember,
+} from './committeesRepository.mjs';
+import {
+  validateCommitteeMemberPayload,
+  validateCommitteeMessagePayload,
+  validateCommitteeVotePayload,
+} from './committeesValidation.mjs';
+import { dealCommitteeStage } from './dealsColumns.mjs';
 
 /** Ограничение размера тела запроса. */
 const MAX_BODY_BYTES = 64 * 1024;
@@ -248,6 +269,15 @@ const DEAL_SCHEDULE_ITEM_PATTERN = /^\/api\/deals\/([^/]+)\/schedules\/([^/]+)$/
 /** Справочники: значения справочника и отдельное значение. */
 const DICTIONARY_VALUES_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values$/;
 const DICTIONARY_VALUE_ITEM_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values\/([^/]+)$/;
+
+/** Участники комитета в «Справочнике»: список и отдельная запись. */
+const COMMITTEE_MEMBERS_PATTERN = /^\/api\/committee\/members$/;
+const COMMITTEE_MEMBER_ITEM_PATTERN = /^\/api\/committee\/members\/([^/]+)$/;
+
+/** Комитеты: карточка, голос и сообщения чатов. */
+const COMMITTEE_ITEM_PATTERN = /^\/api\/committees\/([^/]+)$/;
+const COMMITTEE_VOTE_PATTERN = /^\/api\/committees\/([^/]+)\/vote$/;
+const COMMITTEE_MESSAGES_PATTERN = /^\/api\/committees\/([^/]+)\/messages$/;
 
 
 /** Ошибка с HTTP-статусом, ошибками полей и дополнительными данными ответа. */
@@ -1400,14 +1430,18 @@ function dealValidationDeps() {
  * Создание сделки. Дата и время, а также статус по умолчанию задаёт сервер;
  * клиент передаёт наименование, клиента, менеджера, CRM и (необязательно) статус.
  */
-async function handleCreateDeal(req, res) {
+async function handleCreateDeal(req, res, actorUserId = null) {
   const body = await readJsonBody(req);
   const validation = validateDealPayload(body, dealValidationDeps());
   if (!validation.ok) {
     throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
   }
+  // У новой сделки графика ещё нет, поэтому этап «Комитет» недоступен.
+  assertCommitteeStageAllowed(null, validation.data.crm_type, validation.data.status);
   // Автор действия попадает в журнал сделки вместе с самой сделкой.
-  sendJson(res, 201, createDeal(validation.data, { userId: getCurrentUserId() }));
+  const deal = createDeal(validation.data, { userId: getCurrentUserId() });
+  maybeCreateCommittee(null, deal, actorUserId);
+  sendJson(res, 201, deal);
 }
 
 /** Просмотр сделки: дата создания и данные клиента. */
@@ -1524,7 +1558,7 @@ async function handleDealSchedulePdf(res, dealId, scheduleId, download) {
  * Обновление сделки. Тип CRM не меняется, поэтому статус проверяется по столбцам
  * уже выбранной CRM; проверки полей — те же, что при создании.
  */
-async function handleUpdateDeal(req, res, id) {
+async function handleUpdateDeal(req, res, id, actorUserId = null) {
   const existing = getDealById(id);
   if (!existing) throw new HttpError(404, 'Сделка не найдена');
 
@@ -1534,8 +1568,13 @@ async function handleUpdateDeal(req, res, id) {
     throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
   }
 
+  // Перевод на этап «Комитет» возможен только при действующем графике.
+  assertCommitteeStageAllowed(id, existing.crm_type, validation.data.status);
+
   const updated = updateDeal(id, validation.data, { userId: getCurrentUserId() });
   if (!updated) throw new HttpError(404, 'Сделка не найдена');
+  // Переход на этап «Комитет»: новая запись комитета со снимком данных сделки.
+  maybeCreateCommittee(existing, updated, actorUserId);
   sendJson(res, 200, updated);
 }
 
@@ -1592,6 +1631,165 @@ function handleDeleteDictionaryValue(res, code, id) {
   sendJson(res, 200, { id, is_active: false });
 }
 
+/**
+ * Этап «Комитет» без действующего графика недоступен: сделка не переводится,
+ * ошибка показывается у поля «Статус» карточки сделки.
+ */
+function assertCommitteeStageAllowed(dealId, crmType, status) {
+  const stage = dealCommitteeStage(crmType);
+  if (!stage || status !== stage) return;
+  if (dealId && activeDealSchedule(dealId)) return;
+  throw new HttpError(422, 'Проверьте заполнение полей', {
+    status: 'Для этапа «Комитет» нужен действующий график',
+  });
+}
+
+/**
+ * Переход сделки на этап «Комитет»: создаётся новая запись комитета со снимком
+ * данных клиента, действующего графика, инициатора и состава голосующих.
+ * Правка других полей записи не создаёт; повторный переход создаёт новую.
+ */
+function maybeCreateCommittee(before, after, actorUserId) {
+  const stage = dealCommitteeStage(after.crm_type);
+  if (!stage || after.status !== stage || before?.status === stage) return null;
+  return createCommitteeForDeal(after, { userId: actorUserId });
+}
+
+/** Участники комитета: список справочника. */
+function handleListCommitteeMembers(res) {
+  sendJson(res, 200, { items: listCommitteeMembers() });
+}
+
+/** Добавление участника комитета: пользователь обязателен, период необязателен. */
+async function handleCreateCommitteeMember(req, res) {
+  const body = await readJsonBody(req);
+  const validation = validateCommitteeMemberPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  if (!isResponsibleSelectable(validation.data.user_id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { user_id: 'Пользователь не найден' });
+  }
+  if (findCommitteeMemberByUser(validation.data.user_id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      user_id: 'Этот пользователь уже в списке',
+    });
+  }
+  sendJson(
+    res,
+    201,
+    createCommitteeMember({
+      userId: validation.data.user_id,
+      startsAt: validation.data.starts_at,
+      endsAt: validation.data.ends_at,
+    }),
+  );
+}
+
+/** Правка периода участия: пользователь записи не меняется. */
+async function handleUpdateCommitteeMember(req, res, id) {
+  if (!getCommitteeMemberById(id)) throw new HttpError(404, 'Участник не найден');
+  const body = await readJsonBody(req);
+  const validation = validateCommitteeMemberPayload(body, { partial: true });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const member = updateCommitteeMember(id, {
+    startsAt: validation.data.starts_at,
+    endsAt: validation.data.ends_at,
+  });
+  if (!member) throw new HttpError(404, 'Участник не найден');
+  sendJson(res, 200, member);
+}
+
+function handleDeleteCommitteeMember(res, id) {
+  if (!deleteCommitteeMember(id)) throw new HttpError(404, 'Участник не найден');
+  sendJson(res, 200, { status: 'ok' });
+}
+
+/**
+ * Идентификаторы инициаторов из параметров отбора: `initiator=id1,id2`.
+ * Пустой список означает «все инициаторы» — отбор не применяется.
+ */
+function readInitiatorIds(url) {
+  return url.searchParams
+    .getAll('initiator')
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
+    .filter((value) => value !== '' && value !== 'all');
+}
+
+/** Список комитетов: отбор по дате, инициатору и статусу, поиск по тексту. */
+function handleListCommittees(url, res) {
+  sendJson(res, 200, {
+    items: listCommittees({
+      search: url.searchParams.get('search') ?? '',
+      dateFrom: (url.searchParams.get('dateFrom') ?? '').trim(),
+      dateTo: (url.searchParams.get('dateTo') ?? '').trim(),
+      initiator: readInitiatorIds(url),
+      status: (url.searchParams.get('status') ?? '').trim(),
+    }),
+  });
+}
+
+/** Карточка комитета: снимок, голоса, чаты, журнал и права текущего пользователя. */
+function handleGetCommittee(res, id, actorUserId) {
+  const committee = getCommitteeById(id);
+  if (!committee) throw new HttpError(404, 'Комитет не найден');
+  sendJson(res, 200, {
+    ...committee,
+    access: committeeAccess(committee, actorUserId),
+    // Свой голос участника: форма голосования предзаполняется им.
+    my_vote: committee.votes.find((vote) => vote.user_id === actorUserId) ?? null,
+  });
+}
+
+/** Голос участника: только участники комитета и только до принятого итога. */
+async function handleCommitteeVote(req, res, id, actorUserId) {
+  const body = await readJsonBody(req);
+  const validation = validateCommitteeVotePayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const result = castCommitteeVote(id, {
+    userId: actorUserId,
+    decision: validation.data.decision,
+    conditions: validation.data.conditions,
+  });
+  if (result.status === 'not_found') throw new HttpError(404, 'Комитет не найден');
+  if (result.status === 'forbidden') {
+    throw new HttpError(403, 'Голосовать могут только участники комитета');
+  }
+  if (result.status === 'decided') throw new HttpError(409, 'Итог комитета уже принят');
+  sendJson(res, 200, {
+    ...result.committee,
+    access: committeeAccess(result.committee, actorUserId),
+    my_vote: result.committee.votes.find((vote) => vote.user_id === actorUserId) ?? null,
+  });
+}
+
+/** Сообщение чата: в чат участников пишут только участники, в общий — ещё инициатор. */
+async function handleCommitteeMessage(req, res, id, actorUserId) {
+  const body = await readJsonBody(req);
+  const validation = validateCommitteeMessagePayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const result = createCommitteeMessage(id, {
+    userId: actorUserId,
+    chat: validation.data.chat,
+    body: validation.data.body,
+  });
+  if (result.status === 'not_found') throw new HttpError(404, 'Комитет не найден');
+  if (result.status === 'forbidden') {
+    throw new HttpError(403, 'В этот чат пишут только участники комитета');
+  }
+  if (result.status === 'decided') {
+    throw new HttpError(409, 'После итога комитета переписка доступна только для чтения');
+  }
+  sendJson(res, 201, result.message);
+}
+
 export async function handleApiRequest(req, res, url) {
   const { pathname } = url;
   if (!pathname.startsWith('/api/')) return false;
@@ -1615,7 +1813,9 @@ export async function handleApiRequest(req, res, url) {
       return true;
     }
     // Остальные запросы API требуют активной сессии: без неё — 401.
-    if (!findSessionUser(readSessionToken(req))) {
+    // Текущий пользователь нужен модулю «Комитет»: голоса и чаты привязаны к нему.
+    const sessionUser = findSessionUser(readSessionToken(req));
+    if (!sessionUser) {
       throw new HttpError(401, 'Требуется авторизация');
     }
     if (pathname === '/api/users' && req.method === 'GET') {
@@ -1751,7 +1951,7 @@ export async function handleApiRequest(req, res, url) {
     }
 
     if (pathname === '/api/deals' && req.method === 'POST') {
-      await handleCreateDeal(req, res);
+      await handleCreateDeal(req, res, sessionUser.id);
       return true;
     }
 
@@ -1810,7 +2010,61 @@ export async function handleApiRequest(req, res, url) {
     }
 
     if (dealMatch && req.method === 'PATCH') {
-      await handleUpdateDeal(req, res, decodeURIComponent(dealMatch[1]));
+      await handleUpdateDeal(req, res, decodeURIComponent(dealMatch[1]), sessionUser.id);
+      return true;
+    }
+
+    // Модуль «Комитет»: участники в «Справочнике» и карточки комитетов.
+    if (COMMITTEE_MEMBERS_PATTERN.test(pathname)) {
+      if (req.method === 'GET') {
+        handleListCommitteeMembers(res);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateCommitteeMember(req, res);
+        return true;
+      }
+    }
+
+    const committeeMemberMatch = COMMITTEE_MEMBER_ITEM_PATTERN.exec(pathname);
+    if (committeeMemberMatch) {
+      const memberId = decodeURIComponent(committeeMemberMatch[1]);
+      if (req.method === 'PATCH') {
+        await handleUpdateCommitteeMember(req, res, memberId);
+        return true;
+      }
+      if (req.method === 'DELETE') {
+        handleDeleteCommitteeMember(res, memberId);
+        return true;
+      }
+    }
+
+    if (pathname === '/api/committees' && req.method === 'GET') {
+      handleListCommittees(url, res);
+      return true;
+    }
+
+    // Голос и чаты регистрируются до шаблона /api/committees/{id}.
+    const committeeVoteMatch = COMMITTEE_VOTE_PATTERN.exec(pathname);
+    if (committeeVoteMatch && req.method === 'POST') {
+      await handleCommitteeVote(req, res, decodeURIComponent(committeeVoteMatch[1]), sessionUser.id);
+      return true;
+    }
+
+    const committeeMessagesMatch = COMMITTEE_MESSAGES_PATTERN.exec(pathname);
+    if (committeeMessagesMatch && req.method === 'POST') {
+      await handleCommitteeMessage(
+        req,
+        res,
+        decodeURIComponent(committeeMessagesMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const committeeMatch = COMMITTEE_ITEM_PATTERN.exec(pathname);
+    if (committeeMatch && req.method === 'GET') {
+      handleGetCommittee(res, decodeURIComponent(committeeMatch[1]), sessionUser.id);
       return true;
     }
 
