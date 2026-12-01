@@ -175,10 +175,19 @@ export interface CommitteeSnapshotDeal {
   managerFullName: string;
 }
 
+/** Предмет лизинга в снимке комитета: наименования и числовые поля. */
+export interface CommitteeSnapshotLeaseItem {
+  markName: string | null;
+  modelName: string | null;
+  year: number | null;
+  mileage: number | null;
+}
+
 /** Снимок данных сделки на момент создания комитета. */
 export interface CommitteeSnapshot {
   client: CommitteeSnapshotClient | null;
   deal: CommitteeSnapshotDeal | null;
+  leaseItem: CommitteeSnapshotLeaseItem | null;
   schedule: CommitteeSnapshotSchedule | null;
   initiator: { userId: string; fullName: string } | null;
   voters: { userId: string; fullName: string }[];

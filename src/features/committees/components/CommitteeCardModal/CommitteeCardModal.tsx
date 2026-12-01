@@ -363,6 +363,33 @@ export function CommitteeCardModal({
             </section>
 
             <section className="committee-card__section client-field--span-6">
+              <h3 className="committee-card__heading">Предмет лизинга</h3>
+              <dl className="committee-card__snapshot">
+                {[
+                  ['Марка', committee.snapshot.leaseItem?.markName || '—'],
+                  ['Модель', committee.snapshot.leaseItem?.modelName || '—'],
+                  [
+                    'Год выпуска',
+                    committee.snapshot.leaseItem?.year != null
+                      ? String(committee.snapshot.leaseItem.year)
+                      : '—',
+                  ],
+                  [
+                    'Пробег, км',
+                    committee.snapshot.leaseItem?.mileage != null
+                      ? String(committee.snapshot.leaseItem.mileage)
+                      : '—',
+                  ],
+                ].map(([label, value]) => (
+                  <div className="committee-card__row" key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+
+            <section className="committee-card__section client-field--span-6">
               <h3 className="committee-card__heading">Действующий график</h3>
               {scheduleSnapshot ? (
                 <>

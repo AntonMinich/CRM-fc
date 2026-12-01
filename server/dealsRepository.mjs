@@ -32,6 +32,10 @@ const DEAL_SELECT = `
          d.advance_date,
          d.vat_mode,
          d.lease_value,
+         d.lease_item_mark_id,
+         d.lease_item_model_id,
+         d.lease_item_year,
+         d.lease_item_mileage,
          (SELECT s.value_with_vat
             FROM deal_schedules s
            WHERE s.deal_id = d.id AND s.is_active = 1) AS active_schedule_value,
@@ -46,13 +50,17 @@ const DEAL_SELECT = `
          u.middle_name AS manager_middle_name,
          s.name       AS supplier_name,
          ch.value     AS channel_value,
-         lr.value     AS loss_reason_value
+         lr.value     AS loss_reason_value,
+         vm.name      AS lease_item_mark_name,
+         vmd.name     AS lease_item_model_name
     FROM deals d
     JOIN clients c ON c.id = d.client_id
     JOIN users u ON u.id = d.manager_user_id
     LEFT JOIN suppliers s ON s.id = d.supplier_id
     LEFT JOIN dictionary_values ch ON ch.id = d.channel_value_id
-    LEFT JOIN dictionary_values lr ON lr.id = d.loss_reason_value_id`;
+    LEFT JOIN dictionary_values lr ON lr.id = d.loss_reason_value_id
+    LEFT JOIN vehicle_marks vm ON vm.id = d.lease_item_mark_id
+    LEFT JOIN vehicle_models vmd ON vmd.id = d.lease_item_model_id`;
 
 /** ФИО из частей: незаполненные части пропускаются. */
 function fullName(lastName, firstName, middleName) {
@@ -99,6 +107,17 @@ function toDealResponse(row) {
     // Стоимость предмета лизинга для графика и стоимость действующего графика:
     // сумма столбца канбана берёт вторую, а без графика — «Потенциал».
     lease_value: row.lease_value === null || row.lease_value === undefined ? null : Number(row.lease_value),
+    // Предмет лизинга: ссылки на справочник, год выпуска и пробег.
+    lease_item_mark_id: row.lease_item_mark_id ?? null,
+    lease_item_mark_name: row.lease_item_mark_name ?? null,
+    lease_item_model_id: row.lease_item_model_id ?? null,
+    lease_item_model_name: row.lease_item_model_name ?? null,
+    lease_item_year: row.lease_item_year === null || row.lease_item_year === undefined
+      ? null
+      : Number(row.lease_item_year),
+    lease_item_mileage: row.lease_item_mileage === null || row.lease_item_mileage === undefined
+      ? null
+      : Number(row.lease_item_mileage),
     active_schedule_value:
       row.active_schedule_value === null || row.active_schedule_value === undefined
         ? null
@@ -153,8 +172,9 @@ export function createDeal(data, { userId = null } = {}) {
          (id, title, client_id, manager_user_id, crm_type, status, comment, potential,
           supplier_id, channel_value_id, loss_reason_value_id,
           lease_term_months, lease_rate_percent, advance_amount, advance_date, vat_mode,
-          lease_value, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          lease_value, lease_item_mark_id, lease_item_model_id, lease_item_year,
+          lease_item_mileage, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       data.title,
@@ -173,6 +193,10 @@ export function createDeal(data, { userId = null } = {}) {
       data.advance_date ?? null,
       data.vat_mode ?? null,
       data.lease_value ?? null,
+      data.lease_item_mark_id ?? null,
+      data.lease_item_model_id ?? null,
+      data.lease_item_year ?? null,
+      data.lease_item_mileage ?? null,
       now,
       now,
     );
@@ -228,6 +252,10 @@ export function updateDeal(id, data, { userId = null } = {}) {
               advance_date = ?,
               vat_mode = ?,
               lease_value = ?,
+              lease_item_mark_id = ?,
+              lease_item_model_id = ?,
+              lease_item_year = ?,
+              lease_item_mileage = ?,
               updated_at = ?
         WHERE id = ?`,
     ).run(
@@ -246,6 +274,10 @@ export function updateDeal(id, data, { userId = null } = {}) {
       data.advance_date ?? null,
       data.vat_mode ?? null,
       data.lease_value ?? null,
+      data.lease_item_mark_id ?? null,
+      data.lease_item_model_id ?? null,
+      data.lease_item_year ?? null,
+      data.lease_item_mileage ?? null,
       now,
       id,
     );

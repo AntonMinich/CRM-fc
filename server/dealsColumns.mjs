@@ -83,6 +83,14 @@ export function dealScheduleCostEditable(crmType, status) {
 /** Этап «Комитет»: при переходе на него создаётся запись комитета. */
 export const DEAL_COMMITTEE_TITLE = 'Комитет';
 
+/**
+ * Обязателен ли предмет лизинга: с этапа «Коммерческое предложение» и далее по
+ * порядку этапов, кроме статуса «Проиграна».
+ */
+export function dealLeaseItemRequired(crmType, status) {
+  return dealScheduleAvailable(crmType, status) && status !== dealLossStatus(crmType);
+}
+
 /** Этап «Подготовка документов»: на него переводится одобренная комитетом сделка. */
 export const DEAL_DOCS_STAGE_TITLE = 'Подготовка документов';
 

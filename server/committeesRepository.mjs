@@ -349,6 +349,14 @@ export function createCommitteeForDeal(deal, { userId = null, atIso = null } = {
       manager_user_id: deal.manager_user_id ?? null,
       manager_full_name: deal.manager_full_name ?? '',
     },
+    // Предмет лизинга фиксируется наименованиями: правка справочника задним
+    // числом карточку комитета не меняет.
+    lease_item: {
+      mark_name: deal.lease_item_mark_name ?? null,
+      model_name: deal.lease_item_model_name ?? null,
+      year: deal.lease_item_year ?? null,
+      mileage: deal.lease_item_mileage ?? null,
+    },
     schedule: {
       id: schedule.id,
       number: schedule.number,
@@ -460,10 +468,14 @@ function committeeSubstituteIds(replacedUserId) {
     .map((row) => row.id);
 }
 
-/** Все непрочитанные сообщения комитета: для отметки в списке. */
-export function committeeUnreadTotal(committeeId, userId) {
+/**
+ * Все непрочитанные сообщения комитета: для отметки в списке.
+ * Чат участников учитывается только у того, кто его видит: иначе у инициатора
+ * счётчик никогда не сбрасывается — открыв карточку, он эти сообщения не видит.
+ */
+export function committeeUnreadTotal(committeeId, userId, includeMembersChat = true) {
   return (
-    committeeChatUnread(committeeId, COMMITTEE_CHAT_MEMBERS, userId) +
+    (includeMembersChat ? committeeChatUnread(committeeId, COMMITTEE_CHAT_MEMBERS, userId) : 0) +
     committeeChatUnread(committeeId, COMMITTEE_CHAT_GENERAL, userId)
   );
 }
@@ -686,11 +698,20 @@ export function listCommittees(
         }
         return true;
       })
-      .map(({ snapshot, ...committee }) => ({
-        ...committee,
-        // Непрочитанные сообщения: отметка в таблице комитетов.
-        unread_messages: committeeUnreadTotal(committee.id, userId),
-      }))
+      .map((committee) => {
+        const { snapshot, ...rest } = committee;
+        const access = committeeAccess(committee, userId);
+        return {
+          ...rest,
+          // Непрочитанные сообщения: отметка в таблице комитетов. Чат участников
+          // не учитывается у того, кто его не видит (например, у инициатора).
+          unread_messages: committeeUnreadTotal(
+            committee.id,
+            userId,
+            access.can_view_members_chat,
+          ),
+        };
+      })
   );
 }
 

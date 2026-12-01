@@ -8,6 +8,7 @@ import { fetchResponsibleUsers } from '../../features/clients/api/clientsApi';
 import type { ResponsibleUser } from '../../features/clients/types';
 import { EMPTY_COLUMN_TOTALS } from '../../features/crm/config/columns';
 import {
+  dealLeaseItemRequired,
   dealScheduleStageId,
   dealsCrmColumns,
   isDealInitialStage,
@@ -103,8 +104,8 @@ export function DealsTab() {
   const [users, setUsers] = useState<ResponsibleUser[]>([]);
   /** Сообщение о результате переноса карточки (например, о формировании договора). */
   const [notice, setNotice] = useState<string | null>(null);
-  /** Вкладка карточки, которая открывается после переноса (этап с графиком). */
-  const [openTab, setOpenTab] = useState<'main' | 'schedule'>('main');
+  /** Вкладка карточки, которая открывается после переноса (этап с обязательными полями). */
+  const [openTab, setOpenTab] = useState<'main' | 'schedule' | 'leaseItem'>('main');
 
   // Справочник ответственных нужен отбору: загружается один раз при открытии.
   useEffect(() => {
@@ -221,6 +222,21 @@ export function DealsTab() {
       const target = deals.find((item) => item.id === dealId);
       if (!target || target.status === status) return;
       setNotice(null);
+
+      // Этап, где обязателен «Предмет лизинга», а поля пусты: карточка
+      // открывается на этой вкладке, переход этапа — после заполнения.
+      if (
+        dealLeaseItemRequired(crmType, status) &&
+        (target.leaseItemMarkId === null ||
+          target.leaseItemModelId === null ||
+          target.leaseItemYear === null ||
+          target.leaseItemMileage === null)
+      ) {
+        setOpenTab('leaseItem');
+        setEditDeal({ ...target, status });
+        return;
+      }
+
       try {
         const { contract } = await updateDeal(dealId, {
           title: target.title,
@@ -238,6 +254,10 @@ export function DealsTab() {
           advance_date: target.advanceDate,
           vat_mode: target.vatMode,
           lease_value: target.leaseValue,
+          lease_item_mark_id: target.leaseItemMarkId,
+          lease_item_model_id: target.leaseItemModelId,
+          lease_item_year: target.leaseItemYear,
+          lease_item_mileage: target.leaseItemMileage,
         });
         applyContractNotice(contract);
         // Этап, где нужен график: карточка открывается на вкладке «График».

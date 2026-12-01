@@ -19,6 +19,7 @@ import {
   type DictionaryValue,
 } from '../../api/dictionariesApi';
 import { CommitteeMembersPanel } from '../../../committees/components/CommitteeMembersPanel/CommitteeMembersPanel';
+import { VehicleMarksPanel } from '../VehicleMarksPanel/VehicleMarksPanel';
 import './DictionariesPanel.css';
 
 type Status = 'loading' | 'ready' | 'error';
@@ -33,6 +34,18 @@ const COMMITTEE_DICTIONARY: Dictionary = {
   id: 'committee',
   code: COMMITTEE_CODE,
   title: 'Комитет',
+};
+
+/**
+ * «Марки и модели» — справочник предмета лизинга: у него своя структура
+ * (марка → модели) и свой редактор, поэтому он показывается отдельным блоком
+ * перед «Комитетом».
+ */
+const VEHICLE_MARKS_CODE = 'vehicle_marks';
+const VEHICLE_MARKS_DICTIONARY: Dictionary = {
+  id: 'vehicle-marks',
+  code: VEHICLE_MARKS_CODE,
+  title: 'Марки и модели',
 };
 
 export function DictionariesPanel() {
@@ -54,8 +67,8 @@ export function DictionariesPanel() {
     void fetchDictionaries(controller.signal)
       .then((list) => {
         if (controller.signal.aborted) return;
-        // «Комитет» идёт последним: у него свой редактор участников.
-        const items = [...list, COMMITTEE_DICTIONARY];
+        // «Марки и модели» и «Комитет» идут последними: у них свои редакторы.
+        const items = [...list, VEHICLE_MARKS_DICTIONARY, COMMITTEE_DICTIONARY];
         setDictionaries(items);
         setSelectedCode((previous) => previous ?? items[0]?.code ?? null);
         setListStatus('ready');
@@ -86,7 +99,7 @@ export function DictionariesPanel() {
     if (!selectedCode) return;
     setEditingId(null);
     setError(null);
-    if (selectedCode === COMMITTEE_CODE) {
+    if (selectedCode === COMMITTEE_CODE || selectedCode === VEHICLE_MARKS_CODE) {
       setValues([]);
       setValuesStatus('ready');
       return;
@@ -140,6 +153,8 @@ export function DictionariesPanel() {
   const selected = dictionaries.find((item) => item.code === selectedCode) ?? null;
   /** Выбран «Комитет»: справа показывается редактор участников, а не значения. */
   const isCommittee = selectedCode === COMMITTEE_CODE;
+  /** Выбраны «Марки и модели»: справа показывается редактор марок и моделей. */
+  const isVehicleMarks = selectedCode === VEHICLE_MARKS_CODE;
 
   return (
     <div className="dictionaries">
@@ -172,15 +187,19 @@ export function DictionariesPanel() {
         aria-label={
           isCommittee
             ? 'Участники комитета'
-            : selected
-              ? `Значения: ${selected.title}`
-              : 'Значения справочника'
+            : isVehicleMarks
+              ? 'Марки и модели'
+              : selected
+                ? `Значения: ${selected.title}`
+                : 'Значения справочника'
         }
       >
         {selected ? <h2 className="dictionaries__heading">{selected.title}</h2> : null}
 
         {isCommittee ? (
           <CommitteeMembersPanel />
+        ) : isVehicleMarks ? (
+          <VehicleMarksPanel />
         ) : (
           <>
             <div className="dictionaries__add">

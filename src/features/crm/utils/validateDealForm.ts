@@ -5,6 +5,7 @@
 
 import { DEALS_LOSS_STATUS } from '../config/crmType';
 import type { DealFormErrors, DealFormValues } from '../types';
+import { validateDealLeaseItemForm } from './validateDealLeaseItemForm';
 import { validateDealScheduleForm } from './validateDealScheduleForm';
 
 /** Лимиты длины: те же значения в форме, API и базе. */
@@ -49,6 +50,11 @@ export const DEAL_FIELD_ORDER = [
   'advance',
   'advanceDate',
   'vatMode',
+  // Поля вкладки «Предмет лизинга»: проверяются с этапа «Коммерческое предложение».
+  'leaseItemMarkId',
+  'leaseItemModelId',
+  'leaseItemYear',
+  'leaseItemMileage',
 ] as const;
 
 /** Соответствие полей формы и полей запроса. */
@@ -67,6 +73,10 @@ export const DEAL_API_FIELD_NAMES: Record<keyof DealFormValues, string> = {
   advance: 'advance_amount',
   advanceDate: 'advance_date',
   vatMode: 'vat_mode',
+  leaseItemMarkId: 'lease_item_mark_id',
+  leaseItemModelId: 'lease_item_model_id',
+  leaseItemYear: 'lease_item_year',
+  leaseItemMileage: 'lease_item_mileage',
 };
 
 /** Значение потенциала для запроса: число, округлённое до копеек. */
@@ -96,10 +106,16 @@ export function normalizeDealPotentialInput(value: string): string {
  *
  * @param values значения формы
  * @param options.scheduleRequired поля вкладки «График» обязательны
+ * @param options.leaseItemRequired поля вкладки «Предмет лизинга» обязательны
+ * @param options.modelBelongsToMark модель принадлежит выбранной марке
  */
 export function validateDealForm(
   values: DealFormValues,
-  options: { scheduleRequired?: boolean } = {},
+  options: {
+    scheduleRequired?: boolean;
+    leaseItemRequired?: boolean;
+    modelBelongsToMark?: (modelId: string, markId: string) => boolean;
+  } = {},
 ): DealFormErrors {
   const errors: DealFormErrors = {};
 
@@ -136,6 +152,16 @@ export function validateDealForm(
   if (options.scheduleRequired) {
     Object.assign(errors, validateDealScheduleForm(values));
   }
+
+  // Поля вкладки «Предмет лизинга» проверяются всегда: обязательность —
+  // с этапа «Коммерческое предложение» и позже, кроме «Проиграна».
+  Object.assign(
+    errors,
+    validateDealLeaseItemForm(values, {
+      required: options.leaseItemRequired === true,
+      modelBelongsToMark: options.modelBelongsToMark,
+    }),
+  );
 
   return errors;
 }

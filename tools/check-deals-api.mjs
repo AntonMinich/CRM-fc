@@ -88,6 +88,15 @@ try {
   });
   check(client.status === 201, 'Клиент для сделки создан', `статус ${client.status}`);
 
+  // Предмет лизинга: обязателен с этапа «Коммерческое предложение» и позже.
+  // Значения — из справочника марок и моделей, который наполняет миграция.
+  const leaseItemFields = {
+    lease_item_mark_id: 'veh-mark-byd',
+    lease_item_model_id: 'veh-model-byd-song-plus',
+    lease_item_year: 2021,
+    lease_item_mileage: 45000,
+  };
+
   // --- Наименование: ограничение 30 символов -------------------------------
   const tooLong = await api('POST', '/api/deals', {
     body: {
@@ -294,6 +303,7 @@ try {
       manager_user_id: manager.id,
       status: 'auto-2',
       comment: 'Новый комментарий',
+      ...leaseItemFields,
     },
   });
   check(
@@ -962,7 +972,13 @@ try {
 
   // Смена статуса — отдельная запись с названиями столбцов, а не их кодами.
   await api('PATCH', `/api/deals/${dealA.payload.id}`, {
-    body: { title: 'Предмет А2', client_id: client.payload.id, status: 'auto-3', potential: 12500.5 },
+    body: {
+      title: 'Предмет А2',
+      client_id: client.payload.id,
+      status: 'auto-3',
+      potential: 12500.5,
+      ...leaseItemFields,
+    },
   });
   const history3 = await api('GET', `/api/deals/${dealA.payload.id}/history`);
   const statusEntry = history3.payload?.items?.[0];
@@ -1001,6 +1017,7 @@ try {
       client_id: historyClient.payload.id,
       status: 'auto-3',
       potential: 12500.5,
+      ...leaseItemFields,
     },
   });
   const history4 = await api('GET', `/api/deals/${dealA.payload.id}/history`);
@@ -1025,6 +1042,7 @@ try {
       status: 'auto-3',
       potential: 12500.5,
       channel_value_id: channelValue.payload.id,
+      ...leaseItemFields,
     },
   });
   const history5 = await api('GET', `/api/deals/${dealA.payload.id}/history`);
@@ -1072,6 +1090,8 @@ try {
     manager_user_id: manager.id,
     crm_type: 'auto',
     potential: 14400,
+    // Предмет лизинга: с этапа КП поля обязательны.
+    ...leaseItemFields,
   };
   const scheduleFields = {
     lease_value: 14400,
@@ -1607,6 +1627,167 @@ try {
     JSON.stringify(orderAfter),
   );
 
+  // --- Предмет лизинга: справочник марок и моделей ---------------------------
+  const marksList = await api('GET', '/api/vehicle-marks');
+  const marks = marksList.payload?.items ?? [];
+  const allModels = [];
+  for (const mark of marks) {
+    const models = await api('GET', `/api/vehicle-marks/${mark.id}/models`);
+    allModels.push(...(models.payload?.items ?? []));
+  }
+  check(
+    marksList.status === 200 &&
+      marks.length === 9 &&
+      new Set(marks.map((item) => item.name.toLowerCase())).size === 9 &&
+      allModels.length === 14 &&
+      new Set(allModels.map((item) => item.id)).size === 14,
+    'Справочник марок и моделей наполнен без дублей',
+    `марок ${marks.length}, моделей ${allModels.length}`,
+  );
+
+  const bydMark = marks.find((item) => item.name === 'BYD');
+  const bydModels = await api('GET', `/api/vehicle-marks/${bydMark?.id}/models`);
+  check(
+    bydMark !== undefined &&
+      (bydModels.payload?.items ?? []).length === 3 &&
+      (bydModels.payload?.items ?? []).every((item) => item.mark_id === bydMark.id),
+    'Список моделей отдаёт только модели выбранной марки',
+    JSON.stringify((bydModels.payload?.items ?? []).map((item) => item.name)),
+  );
+
+  const searchMarks = await api('GET', `/api/vehicle-marks?search=${encodeURIComponent('TO')}`);
+  check(
+    (searchMarks.payload?.items ?? []).some((item) => item.name === 'Toyota') &&
+      !(searchMarks.payload?.items ?? []).some((item) => item.name === 'BYD'),
+    'Поиск марки — по части наименования без учёта регистра',
+    JSON.stringify((searchMarks.payload?.items ?? []).map((item) => item.name)),
+  );
+
+  // Этап «Новая»: предмет лизинга необязателен.
+  const newStageDeal = await api('POST', '/api/deals', {
+    body: {
+      title: 'Без предмета',
+      client_id: client.payload.id,
+      manager_user_id: manager.id,
+      crm_type: 'auto',
+    },
+  });
+  check(
+    newStageDeal.status === 201 && newStageDeal.payload?.lease_item_mark_id === null,
+    'На этапе «Новая» предмет лизинга необязателен',
+    `статус ${newStageDeal.status}`,
+  );
+
+  // Перевод на «Коммерческое предложение» без полей отклоняется.
+  const noLeaseItem = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
+    body: {
+      title: 'Без предмета',
+      client_id: client.payload.id,
+      manager_user_id: manager.id,
+      status: 'auto-2',
+    },
+  });
+  const noLeaseErrors = noLeaseItem.payload?.error?.fieldErrors ?? {};
+  check(
+    noLeaseItem.status === 422 &&
+      Boolean(noLeaseErrors.lease_item_mark_id) &&
+      Boolean(noLeaseErrors.lease_item_model_id) &&
+      Boolean(noLeaseErrors.lease_item_year) &&
+      Boolean(noLeaseErrors.lease_item_mileage),
+    'Перевод на «Коммерческое предложение» без предмета лизинга отклонён',
+    `${noLeaseItem.status} ${JSON.stringify(noLeaseErrors)}`,
+  );
+
+  const withLeaseItem = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
+    body: {
+      title: 'С предметом',
+      client_id: client.payload.id,
+      manager_user_id: manager.id,
+      status: 'auto-2',
+      ...leaseItemFields,
+    },
+  });
+  check(
+    withLeaseItem.status === 200 &&
+      withLeaseItem.payload?.status === 'auto-2' &&
+      withLeaseItem.payload?.lease_item_mark_name === 'BYD' &&
+      withLeaseItem.payload?.lease_item_model_name === 'Song Plus' &&
+      withLeaseItem.payload?.lease_item_year === 2021,
+    'С заполненным предметом лизинга перевод проходит',
+    `${withLeaseItem.status} ${withLeaseItem.payload?.lease_item_mark_name}/${withLeaseItem.payload?.lease_item_model_name}`,
+  );
+
+  // Модель не из выбранной марки отклоняется.
+  const wrongModel = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
+    body: {
+      title: 'С предметом',
+      client_id: client.payload.id,
+      manager_user_id: manager.id,
+      status: 'auto-2',
+      ...leaseItemFields,
+      lease_item_model_id: 'veh-model-toyota-camry',
+    },
+  });
+  check(
+    wrongModel.status === 422 &&
+      Boolean(wrongModel.payload?.error?.fieldErrors?.lease_item_model_id),
+    'Модель не из выбранной марки отклонена',
+    `${wrongModel.status} ${JSON.stringify(wrongModel.payload?.error?.fieldErrors)}`,
+  );
+
+  // Повторный прогон миграции не затирает заполненный предмет лизинга.
+  const { runMigrations } = await import('../server/db.mjs');
+  runMigrations();
+  const afterMigration = await api('GET', `/api/deals/${newStageDeal.payload.id}`);
+  check(
+    afterMigration.payload?.lease_item_mark_id === leaseItemFields.lease_item_mark_id &&
+      afterMigration.payload?.lease_item_year === leaseItemFields.lease_item_year &&
+      afterMigration.payload?.lease_item_mileage === leaseItemFields.lease_item_mileage,
+    'Миграция не затирает заполненный предмет лизинга',
+    `${afterMigration.payload?.lease_item_mark_id}/${afterMigration.payload?.lease_item_year}`,
+  );
+
+  // «Проиграна»: предмет лизинга необязателен.
+  const lossNoItem = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
+    body: {
+      title: 'Без предмета',
+      client_id: client.payload.id,
+      manager_user_id: manager.id,
+      status: 'auto-5-loss',
+      loss_reason_value_id: lossReasonId,
+    },
+  });
+  check(
+    lossNoItem.status === 200 && lossNoItem.payload?.status === 'auto-5-loss',
+    'На «Проиграна» предмет лизинга необязателен',
+    `${lossNoItem.status} ${JSON.stringify(lossNoItem.payload?.error?.fieldErrors ?? {})}`,
+  );
+
+  // Удаление используемой марки и модели запрещено; свободные удаляются.
+  const usedMarkDelete = await api('DELETE', '/api/vehicle-marks/veh-mark-byd');
+  const usedModelDelete = await api('DELETE', '/api/vehicle-models/veh-model-byd-song-plus');
+  check(
+    usedMarkDelete.status === 409 &&
+      usedMarkDelete.payload?.error?.message === 'Используется в сделках' &&
+      usedModelDelete.status === 409,
+    'Удаление используемой марки и модели отклонено',
+    `${usedMarkDelete.status}/${usedModelDelete.status}`,
+  );
+
+  const freeMark = await api('POST', '/api/vehicle-marks', { body: { name: 'Временная марка' } });
+  const freeModel = await api('POST', `/api/vehicle-marks/${freeMark.payload.id}/models`, {
+    body: { name: 'Временная модель' },
+  });
+  const freeModelDelete = await api('DELETE', `/api/vehicle-models/${freeModel.payload.id}`);
+  const freeMarkDelete = await api('DELETE', `/api/vehicle-marks/${freeMark.payload.id}`);
+  check(
+    freeMark.status === 201 &&
+      freeModel.status === 201 &&
+      freeModelDelete.status === 200 &&
+      freeMarkDelete.status === 200,
+    'Свободные марка и модель удаляются',
+    `${freeModelDelete.status}/${freeMarkDelete.status}`,
+  );
 
 } finally {
   await app.close().catch(() => {});

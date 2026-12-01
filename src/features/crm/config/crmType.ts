@@ -119,6 +119,14 @@ export function dealScheduleCostEditable(crmType: DealsCrmType, status: string):
   return dealScheduleStageId(crmType) === status;
 }
 
+/**
+ * Обязателен ли предмет лизинга: с этапа «Коммерческое предложение» и далее по
+ * порядку этапов, кроме статуса «Проиграна».
+ */
+export function dealLeaseItemRequired(crmType: DealsCrmType, status: string): boolean {
+  return dealScheduleAvailable(crmType, status) && status !== DEALS_LOSS_STATUS;
+}
+
 
 /** Значение по умолчанию и ключ сохранения выбора в браузере. */
 export const DEFAULT_DEALS_CRM: DealsCrmType = 'auto';

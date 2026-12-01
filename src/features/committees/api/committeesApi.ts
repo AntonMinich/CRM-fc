@@ -273,6 +273,12 @@ interface CommitteeSnapshotDto {
     manager_user_id: string | null;
     manager_full_name: string;
   } | null;
+  lease_item?: {
+    mark_name?: string | null;
+    model_name?: string | null;
+    year?: number | null;
+    mileage?: number | null;
+  } | null;
   schedule?: {
     id: string;
     number: number;
@@ -309,6 +315,14 @@ function toSnapshot(dto: CommitteeSnapshotDto | null | undefined): CommitteeSnap
           createdAt: source.deal.created_at ?? null,
           managerUserId: source.deal.manager_user_id ?? null,
           managerFullName: source.deal.manager_full_name ?? '',
+        }
+      : null,
+    leaseItem: source.lease_item
+      ? {
+          markName: source.lease_item.mark_name ?? null,
+          modelName: source.lease_item.model_name ?? null,
+          year: source.lease_item.year ?? null,
+          mileage: source.lease_item.mileage ?? null,
         }
       : null,
     schedule: source.schedule

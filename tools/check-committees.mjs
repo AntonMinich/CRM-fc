@@ -215,6 +215,11 @@ try {
     channel_value_id: null,
     loss_reason_value_id: null,
     ...scheduleFields,
+    // Предмет лизинга: с этапа КП поля обязательны.
+    lease_item_mark_id: 'veh-mark-byd',
+    lease_item_model_id: 'veh-model-byd-song-plus',
+    lease_item_year: 2020,
+    lease_item_mileage: 30000,
   };
 
   const deal = await api(ADMIN, 'POST', '/api/deals', { ...dealBase, status: 'auto-2' });
@@ -292,6 +297,14 @@ try {
       snapshot.deal?.manager_user_id === morozovId,
     'В снимке комитета — данные клиента и действующий график',
     `график № ${snapshot.schedule?.number}, клиент ${snapshot.client?.full_name}`,
+  );
+  check(
+    snapshot.lease_item?.mark_name === 'BYD' &&
+      snapshot.lease_item?.model_name === 'Song Plus' &&
+      snapshot.lease_item?.year === 2020 &&
+      snapshot.lease_item?.mileage === 30000,
+    'В снимке комитета — предмет лизинга сделки',
+    JSON.stringify(snapshot.lease_item),
   );
   check(
     (card.payload?.voters ?? []).length === 4 &&
@@ -977,6 +990,34 @@ try {
     rowBeforeRead?.unread_messages === 1 && rowAfterRead?.unread_messages === 0,
     'Отметка о непросмотренных сообщениях в таблице комитетов',
     `${rowBeforeRead?.unread_messages} → ${rowAfterRead?.unread_messages}`,
+  );
+
+  // Инициатор не видит чат участников, поэтому его счётчик в списке считается
+  // только по общему чату: иначе отметка никогда не сбрасывается — открыв
+  // карточку, он эти сообщения не видит.
+  const listInitiator = await api(ADMIN, 'GET', '/api/committees');
+  const rowInitiator = (listInitiator.payload?.items ?? []).find((item) => item.id === initiatorId);
+  const initiatorCardAfter = await api(ADMIN, 'GET', `/api/committees/${initiatorId}`);
+  const membersUnreadRaw = withDb(
+    (db) =>
+      db
+        .prepare(
+          `SELECT COUNT(*) AS n
+             FROM committee_messages m
+            WHERE m.committee_id = ? AND m.chat = 'members' AND m.user_id <> ?
+              AND NOT EXISTS (
+                    SELECT 1 FROM committee_message_reads r
+                     WHERE r.message_id = m.id AND r.user_id = ?
+                  )`,
+        )
+        .get(initiatorId, minichId, minichId)?.n ?? 0,
+  );
+  check(
+    (initiatorCardAfter.payload?.messages?.members ?? []).length === 0 &&
+      membersUnreadRaw > 0 &&
+      rowInitiator?.unread_messages === (initiatorCardAfter.payload?.unread?.general ?? 0),
+    'Счётчик инициатора в списке не учитывает невидимый чат участников',
+    `непрочитанных участников: ${membersUnreadRaw}, в списке: ${rowInitiator?.unread_messages}`,
   );
 
   // --- Уведомления: у каждого пользователя свои ------------------------------

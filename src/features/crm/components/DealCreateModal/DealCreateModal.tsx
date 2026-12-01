@@ -41,6 +41,7 @@ import {
 } from '../../api/dealsApi';
 import {
   DEALS_LOSS_STATUS,
+  dealLeaseItemRequired,
   dealScheduleAvailable,
   dealScheduleCostEditable,
   dealStatuses,
@@ -50,6 +51,12 @@ import {
   fetchDictionaryValues,
   type DictionaryValue,
 } from '../../../dictionaries/api/dictionariesApi';
+import {
+  fetchVehicleMarks,
+  fetchVehicleModels,
+  type VehicleMark,
+  type VehicleModel,
+} from '../../../dictionaries/api/vehicleMarksApi';
 import { fetchSuppliers } from '../../../suppliers/api/suppliersApi';
 import type { Supplier } from '../../../suppliers/types';
 import type {
@@ -78,11 +85,24 @@ import {
   toDealSchedulePayload,
   validateDealScheduleForm,
 } from '../../utils/validateDealScheduleForm';
+import {
+  toLeaseItemMileage,
+  toLeaseItemNumberValue,
+  toLeaseItemYear,
+} from '../../utils/validateDealLeaseItemForm';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './DealCreateModal.css';
 
 /** Для поля «Поставщик» достаточно идентификатора и наименования. */
 type SupplierOption = Pick<Supplier, 'id' | 'name'>;
+
+/** Поля вкладки «Предмет лизинга»: перевод фокуса открывает её. */
+const LEASE_ITEM_FIELDS: readonly (keyof DealFormErrors)[] = [
+  'leaseItemMarkId',
+  'leaseItemModelId',
+  'leaseItemYear',
+  'leaseItemMileage',
+];
 
 interface DealCreateModalProps {
   open: boolean;
@@ -91,7 +111,7 @@ interface DealCreateModalProps {
   /** Сделка для редактирования; null или не задано — создание новой. */
   deal?: Deal | null;
   /** Вкладка, которая открывается при показе карточки (этап с графиком). */
-  initialTab?: 'main' | 'schedule';
+  initialTab?: 'main' | 'schedule' | 'leaseItem';
   /** Закрытие окна без сохранения. */
   onClose: () => void;
   /** Успешное создание или сохранение: окно закрывается, канбан обновляется.
@@ -146,9 +166,9 @@ export function DealCreateModal({
   const [createClientOpen, setCreateClientOpen] = useState(false);
   /** Вложенная карточка клиента. */
   const [editClientId, setEditClientId] = useState<string | null>(null);
-  /** Активная вкладка карточки: «Сделка», «График», «Документы», «Взаимодействия», «История». */
+  /** Активная вкладка карточки: «Сделка», «Предмет лизинга», «График», «Документы», «Взаимодействия», «История». */
   const [activeTab, setActiveTab] = useState<
-    'main' | 'interactions' | 'history' | 'schedule' | 'documents'
+    'main' | 'leaseItem' | 'interactions' | 'history' | 'schedule' | 'documents'
   >('main');
   /** Число просроченных взаимодействий показывается в заголовке вкладки. */
   const [overdue, setOverdue] = useState(0);
@@ -159,6 +179,11 @@ export function DealCreateModal({
   const [advance, setAdvance] = useState('');
   const [advanceDate, setAdvanceDate] = useState('');
   const [vatMode, setVatMode] = useState<DealVatMode>('none');
+  /** Поля вкладки «Предмет лизинга»: ссылки на справочник и строки полей ввода. */
+  const [leaseMark, setLeaseMark] = useState<VehicleMark | null>(null);
+  const [leaseModel, setLeaseModel] = useState<VehicleModel | null>(null);
+  const [leaseYear, setLeaseYear] = useState('');
+  const [leaseMileage, setLeaseMileage] = useState('');
   /** Сохранённая сделка: после сохранения вкладки «График» окно не закрывается. */
   const [savedDealId, setSavedDealId] = useState<string | null>(null);
   /** Отпечаток сохранённых значений вкладки: формирование только по ним. */
@@ -212,6 +237,16 @@ export function DealCreateModal({
 
   /** Стоимость предмета лизинга редактируется только на этапе КП. */
   const scheduleCostEditable = dealScheduleCostEditable(crmType, status);
+
+  /** Предмет лизинга обязателен с этапа КП и позже, кроме «Проиграна». */
+  const leaseItemRequired = dealLeaseItemRequired(crmType, status);
+
+  /** Модель принадлежит выбранной марке: проверка перед сохранением. */
+  const modelBelongsToMark = useCallback(
+    (modelId: string, markId: string) =>
+      leaseModel !== null && leaseModel.id === modelId && leaseModel.markId === markId,
+    [leaseModel],
+  );
 
   /** Стоимость правилась вручную: подстановка «Потенциала» больше не нужна. */
   const costTouchedRef = useRef(false);
@@ -292,6 +327,20 @@ export function DealCreateModal({
     }
   }, []);
 
+  /** Варианты для поля «Марка»: справочник марок с поиском. */
+  const loadMarkOptions = useCallback(
+    async (search: string, signal?: AbortSignal): Promise<VehicleMark[]> =>
+      fetchVehicleMarks(search, signal),
+    [],
+  );
+
+  /** Варианты для поля «Модель»: только модели выбранной марки. */
+  const loadModelOptions = useCallback(
+    async (search: string, signal?: AbortSignal): Promise<VehicleModel[]> =>
+      leaseMark === null ? [] : fetchVehicleModels(leaseMark.id, search, signal),
+    [leaseMark],
+  );
+
   // Нативный <dialog>: открытие и закрытие окна.
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -352,6 +401,23 @@ export function DealCreateModal({
       );
       setChannelValueId(deal.channelValueId ?? '');
       setLossReasonValueId(deal.lossReasonValueId ?? '');
+      // Предмет лизинга: ссылки на справочник и числовые поля.
+      setLeaseMark(
+        deal.leaseItemMarkId
+          ? { id: deal.leaseItemMarkId, name: deal.leaseItemMarkName ?? '' }
+          : null,
+      );
+      setLeaseModel(
+        deal.leaseItemModelId
+          ? {
+              id: deal.leaseItemModelId,
+              name: deal.leaseItemModelName ?? '',
+              markId: deal.leaseItemMarkId ?? '',
+            }
+          : null,
+      );
+      setLeaseYear(toLeaseItemNumberValue(deal.leaseItemYear));
+      setLeaseMileage(toLeaseItemNumberValue(deal.leaseItemMileage));
       // Полная карточка клиента нужна для поля номера и ссылки на карточку.
       setClient(null);
       void fetchClient(deal.clientId, controller.signal)
@@ -370,6 +436,10 @@ export function DealCreateModal({
       setSupplier(null);
       setChannelValueId('');
       setLossReasonValueId('');
+      setLeaseMark(null);
+      setLeaseModel(null);
+      setLeaseYear('');
+      setLeaseMileage('');
     }
 
     return () => {
@@ -401,9 +471,15 @@ export function DealCreateModal({
       advance: 'deal-advance',
       advanceDate: 'deal-advance-date',
       vatMode: 'deal-vat-mode',
+      leaseItemMarkId: 'deal-lease-mark',
+      leaseItemModelId: 'deal-lease-model',
+      leaseItemYear: 'deal-lease-year',
+      leaseItemMileage: 'deal-lease-mileage',
     };
     // Ошибка поля вкладки «График»: сначала открываем саму вкладку.
     if (DEAL_SCHEDULE_FIELDS.includes(field)) setActiveTab('schedule');
+    // Ошибка поля вкладки «Предмет лизинга»: открываем её.
+    if (LEASE_ITEM_FIELDS.includes(field)) setActiveTab('leaseItem');
     window.setTimeout(() => {
       const element: HTMLElement | null =
         field === 'title'
@@ -493,6 +569,10 @@ export function DealCreateModal({
       channelValueId,
       lossReasonValueId,
       ...scheduleValues,
+      leaseItemMarkId: leaseMark?.id ?? '',
+      leaseItemModelId: leaseModel?.id ?? '',
+      leaseItemYear: leaseYear,
+      leaseItemMileage: leaseMileage,
     }),
     [
       title,
@@ -504,6 +584,10 @@ export function DealCreateModal({
       channelValueId,
       lossReasonValueId,
       scheduleValues,
+      leaseMark,
+      leaseModel,
+      leaseYear,
+      leaseMileage,
     ],
   );
 
@@ -521,6 +605,11 @@ export function DealCreateModal({
     loss_reason_value_id:
       status === DEALS_LOSS_STATUS && lossReasonValueId !== '' ? lossReasonValueId : null,
     ...toDealSchedulePayload(scheduleValues),
+    // Предмет лизинга: ссылки на справочник, год выпуска и пробег.
+    lease_item_mark_id: leaseMark?.id ?? null,
+    lease_item_model_id: leaseModel?.id ?? null,
+    lease_item_year: toLeaseItemYear(leaseYear),
+    lease_item_mileage: toLeaseItemMileage(leaseMileage),
   });
 
   /**
@@ -581,7 +670,11 @@ export function DealCreateModal({
     setScheduleError(null);
     setFormError(null);
 
-    const nextErrors = validateDealForm(formValues, { scheduleRequired: true });
+    const nextErrors = validateDealForm(formValues, {
+      scheduleRequired: true,
+      leaseItemRequired,
+      modelBelongsToMark,
+    });
     setErrors(nextErrors);
     const firstInvalid = DEAL_FIELD_ORDER.find((field) => nextErrors[field]);
     if (firstInvalid) {
@@ -728,7 +821,11 @@ export function DealCreateModal({
     event.preventDefault();
     if (submitting) return;
 
-    const nextErrors = validateDealForm(formValues, { scheduleRequired: scheduleAvailable });
+    const nextErrors = validateDealForm(formValues, {
+      scheduleRequired: scheduleAvailable,
+      leaseItemRequired,
+      modelBelongsToMark,
+    });
     setErrors(nextErrors);
     setFormError(null);
 
@@ -786,6 +883,18 @@ export function DealCreateModal({
             onClick={() => setActiveTab('main')}
           >
             Сделка
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="deal-tab-lease-item"
+            className={`client-tab${activeTab === 'leaseItem' ? ' client-tab--active' : ''}`}
+            aria-selected={activeTab === 'leaseItem'}
+            aria-controls="deal-panel-lease-item"
+            tabIndex={activeTab === 'leaseItem' ? 0 : -1}
+            onClick={() => setActiveTab('leaseItem')}
+          >
+            Предмет лизинга
           </button>
           {scheduleAvailable ? (
             <button
@@ -1241,6 +1350,109 @@ export function DealCreateModal({
               {submitting ? 'Сохранение…' : deal ? 'Сохранить' : 'Сохранить сделку'}
             </button>
           </div>
+        </div>
+
+        <div
+          className="client-form__fields client-form__fields--lease-item"
+          role="tabpanel"
+          id="deal-panel-lease-item"
+          aria-labelledby="deal-tab-lease-item"
+          hidden={activeTab !== 'leaseItem'}
+        >
+          <div className="client-field client-field--span-3">
+            <label className="client-field__label" htmlFor="deal-lease-mark">
+              Марка
+            </label>
+            <span className={controlClass('leaseItemMarkId', ' field-error-tip__control--search')}>
+              <SearchSelect<VehicleMark>
+                id="deal-lease-mark"
+                value={leaseMark}
+                placeholder="Наименование марки"
+                ariaLabel="Марка"
+                getKey={(item) => item.id}
+                getLabel={(item) => item.name}
+                loadOptions={loadMarkOptions}
+                disabled={submitting}
+                invalid={Boolean(errors.leaseItemMarkId)}
+                onSelect={(selected) => {
+                  setLeaseMark(selected);
+                  // Смена марки сбрасывает модель, если она не из новой марки.
+                  setLeaseModel((current) =>
+                    current && selected && current.markId === selected.id ? current : null,
+                  );
+                  clearError('leaseItemMarkId');
+                }}
+              />
+              <FieldErrorTip id="deal-lease-mark-error" message={errors.leaseItemMarkId ?? null} />
+            </span>
+          </div>
+
+          <div className="client-field client-field--span-3">
+            <label className="client-field__label" htmlFor="deal-lease-model">
+              Модель
+            </label>
+            <span className={controlClass('leaseItemModelId', ' field-error-tip__control--search')}>
+              <SearchSelect<VehicleModel>
+                id="deal-lease-model"
+                value={leaseModel}
+                placeholder={leaseMark === null ? 'Сначала выберите марку' : 'Наименование модели'}
+                ariaLabel="Модель"
+                getKey={(item) => item.id}
+                getLabel={(item) => item.name}
+                loadOptions={loadModelOptions}
+                disabled={submitting || leaseMark === null}
+                invalid={Boolean(errors.leaseItemModelId)}
+                onSelect={(selected) => {
+                  setLeaseModel(selected);
+                  clearError('leaseItemModelId');
+                }}
+              />
+              <FieldErrorTip id="deal-lease-model-error" message={errors.leaseItemModelId ?? null} />
+            </span>
+          </div>
+
+          <label className="client-field client-field--span-3" htmlFor="deal-lease-year">
+            <span className="client-field__label">Год выпуска</span>
+            <span className={controlClass('leaseItemYear')}>
+              <input
+                id="deal-lease-year"
+                className="client-field__input"
+                inputMode="numeric"
+                placeholder="2016"
+                value={leaseYear}
+                onChange={(event) => {
+                  setLeaseYear(event.target.value.replace(/\D/g, '').slice(0, 4));
+                  clearError('leaseItemYear');
+                }}
+                maxLength={4}
+                disabled={submitting}
+                aria-invalid={Boolean(errors.leaseItemYear)}
+                aria-describedby={errors.leaseItemYear ? 'deal-lease-year-error' : undefined}
+              />
+              <FieldErrorTip id="deal-lease-year-error" message={errors.leaseItemYear ?? null} />
+            </span>
+          </label>
+
+          <label className="client-field client-field--span-3" htmlFor="deal-lease-mileage">
+            <span className="client-field__label">Пробег, км</span>
+            <span className={controlClass('leaseItemMileage')}>
+              <input
+                id="deal-lease-mileage"
+                className="client-field__input"
+                inputMode="numeric"
+                placeholder="0"
+                value={leaseMileage}
+                onChange={(event) => {
+                  setLeaseMileage(event.target.value.replace(/\D/g, ''));
+                  clearError('leaseItemMileage');
+                }}
+                disabled={submitting}
+                aria-invalid={Boolean(errors.leaseItemMileage)}
+                aria-describedby={errors.leaseItemMileage ? 'deal-lease-mileage-error' : undefined}
+              />
+              <FieldErrorTip id="deal-lease-mileage-error" message={errors.leaseItemMileage ?? null} />
+            </span>
+          </label>
         </div>
 
         <div

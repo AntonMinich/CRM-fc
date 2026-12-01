@@ -69,6 +69,13 @@ export interface DealDto {
   vat_mode: string | null;
   /** Стоимость предмета лизинга для графика: «Потенциал» не меняется. */
   lease_value: number | null;
+  /** Предмет лизинга: ссылки на справочник марок и моделей, год выпуска и пробег. */
+  lease_item_mark_id: string | null;
+  lease_item_mark_name: string | null;
+  lease_item_model_id: string | null;
+  lease_item_model_name: string | null;
+  lease_item_year: number | null;
+  lease_item_mileage: number | null;
   /** Стоимость действующего графика: сумма столбца канбана без графика берёт «Потенциал». */
   active_schedule_value: number | null;
   created_at: string;
@@ -107,6 +114,13 @@ export interface Deal {
   vatMode: DealVatMode;
   /** Стоимость предмета лизинга для графика, BYN. */
   leaseValue: number | null;
+  /** Предмет лизинга: марка и модель из справочника, год выпуска и пробег. */
+  leaseItemMarkId: string | null;
+  leaseItemMarkName: string | null;
+  leaseItemModelId: string | null;
+  leaseItemModelName: string | null;
+  leaseItemYear: number | null;
+  leaseItemMileage: number | null;
   /** Стоимость действующего графика: сумма столбца канбана. */
   activeScheduleValue: number | null;
   createdAt: string;
@@ -136,6 +150,11 @@ export interface DealFormValues {
   advanceDate: string;
   /** Ставка НДС: «Без НДС» по умолчанию. */
   vatMode: DealVatMode;
+  /** Предмет лизинга: марка и модель из справочника, год выпуска и пробег. */
+  leaseItemMarkId: string;
+  leaseItemModelId: string;
+  leaseItemYear: string;
+  leaseItemMileage: string;
 }
 
 /** Поля вкладки «График» в форме сделки. */
@@ -160,7 +179,11 @@ export type DealFormErrors = Partial<
     | 'leaseRate'
     | 'advance'
     | 'advanceDate'
-    | 'vatMode',
+    | 'vatMode'
+    | 'leaseItemMarkId'
+    | 'leaseItemModelId'
+    | 'leaseItemYear'
+    | 'leaseItemMileage',
     string
   >
 >;

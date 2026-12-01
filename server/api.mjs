@@ -182,6 +182,7 @@ import {
 } from './dealsValidation.mjs';
 import { buildDealSchedule, dealScheduleFileName, dealScheduleParams } from './dealSchedule.mjs';
 import { validateDealScheduleFields } from './dealScheduleValidation.mjs';
+import { validateVehicleName } from './leaseItemValidation.mjs';
 import { renderDealSchedulePdf } from './dealSchedulePdf.mjs';
 import { renderDealContractPdf } from './dealContractPdf.mjs';
 import {
@@ -204,6 +205,22 @@ import {
   renameDictionaryValue,
 } from './dictionariesRepository.mjs';
 import { validateDictionaryValue } from './dictionariesValidation.mjs';
+import {
+  createVehicleMark,
+  createVehicleModel,
+  deleteVehicleMark,
+  deleteVehicleModel,
+  getVehicleMark,
+  getVehicleModel,
+  listVehicleMarks,
+  listVehicleModels,
+  renameVehicleMark,
+  renameVehicleModel,
+  vehicleMarkNameTaken,
+  vehicleMarkUsedByDeals,
+  vehicleModelNameTaken,
+  vehicleModelUsedByDeals,
+} from './leaseItemsRepository.mjs';
 import {
   activeDealSchedule,
   castCommitteeVote,
@@ -300,6 +317,12 @@ const DEAL_DOCUMENT_PDF_PATTERN = /^\/api\/deals\/([^/]+)\/documents\/([^/]+)\.p
 /** Справочники: значения справочника и отдельное значение. */
 const DICTIONARY_VALUES_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values$/;
 const DICTIONARY_VALUE_ITEM_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values\/([^/]+)$/;
+
+/** Справочник марок и моделей предмета лизинга. */
+const VEHICLE_MARKS_PATTERN = /^\/api\/vehicle-marks$/;
+const VEHICLE_MARK_ITEM_PATTERN = /^\/api\/vehicle-marks\/([^/]+)$/;
+const VEHICLE_MARK_MODELS_PATTERN = /^\/api\/vehicle-marks\/([^/]+)\/models$/;
+const VEHICLE_MODEL_ITEM_PATTERN = /^\/api\/vehicle-models\/([^/]+)$/;
 
 /** Участники комитета в «Справочнике»: список и отдельная запись. */
 const COMMITTEE_MEMBERS_PATTERN = /^\/api\/committee\/members$/;
@@ -1502,6 +1525,9 @@ function dealValidationDeps() {
     currentUserId: getCurrentUserId(),
     supplierExists: (id) => Boolean(getSupplierById(id)),
     dictionaryValueBelongsTo,
+    // Предмет лизинга: марка из справочника, модель — из выбранной марки.
+    markExists: (id) => Boolean(getVehicleMark(id)),
+    modelBelongsToMark: (modelId, markId) => getVehicleModel(modelId)?.mark_id === markId,
   };
 }
 
@@ -1738,6 +1764,95 @@ function handleDeleteDictionaryValue(res, code, id) {
     throw new HttpError(404, 'Значение не найдено');
   }
   sendJson(res, 200, { id, is_active: false });
+}
+
+/** Справочник марок предмета лизинга: список с поиском по части наименования. */
+function handleListVehicleMarks(url, res) {
+  sendJson(res, 200, {
+    items: listVehicleMarks({ search: url.searchParams.get('search') ?? '' }),
+  });
+}
+
+/** Модели выбранной марки: список с поиском; неизвестная марка — 404. */
+function handleListVehicleModels(url, res, markId) {
+  if (!getVehicleMark(markId)) throw new HttpError(404, 'Марка не найдена');
+  sendJson(res, 200, {
+    items: listVehicleModels(markId, { search: url.searchParams.get('search') ?? '' }),
+  });
+}
+
+/** Добавление марки: наименование уникально без учёта регистра. */
+async function handleCreateVehicleMark(req, res) {
+  const body = await readJsonBody(req);
+  const validation = validateVehicleName(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  if (vehicleMarkNameTaken(validation.data.name)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { name: 'Такая марка уже есть' });
+  }
+  sendJson(res, 201, createVehicleMark(validation.data.name));
+}
+
+/** Переименование марки. */
+async function handleRenameVehicleMark(req, res, id) {
+  if (!getVehicleMark(id)) throw new HttpError(404, 'Марка не найдена');
+  const body = await readJsonBody(req);
+  const validation = validateVehicleName(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  if (vehicleMarkNameTaken(validation.data.name, id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { name: 'Такая марка уже есть' });
+  }
+  renameVehicleMark(id, validation.data.name);
+  sendJson(res, 200, { id, name: validation.data.name });
+}
+
+/** Удаление марки: только пока она не использована ни в одной сделке. */
+function handleDeleteVehicleMark(res, id) {
+  if (!getVehicleMark(id)) throw new HttpError(404, 'Марка не найдена');
+  if (vehicleMarkUsedByDeals(id)) throw new HttpError(409, 'Используется в сделках');
+  deleteVehicleMark(id);
+  sendJson(res, 200, { id });
+}
+
+/** Добавление модели к марке: наименование уникально в пределах марки. */
+async function handleCreateVehicleModel(req, res, markId) {
+  if (!getVehicleMark(markId)) throw new HttpError(404, 'Марка не найдена');
+  const body = await readJsonBody(req);
+  const validation = validateVehicleName(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  if (vehicleModelNameTaken(markId, validation.data.name)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { name: 'Такая модель уже есть' });
+  }
+  sendJson(res, 201, createVehicleModel(markId, validation.data.name));
+}
+
+/** Переименование модели. */
+async function handleRenameVehicleModel(req, res, id) {
+  const model = getVehicleModel(id);
+  if (!model) throw new HttpError(404, 'Модель не найдена');
+  const body = await readJsonBody(req);
+  const validation = validateVehicleName(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  if (vehicleModelNameTaken(model.mark_id, validation.data.name, id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { name: 'Такая модель уже есть' });
+  }
+  renameVehicleModel(id, validation.data.name);
+  sendJson(res, 200, { id, mark_id: model.mark_id, name: validation.data.name });
+}
+
+/** Удаление модели: только пока она не использована ни в одной сделке. */
+function handleDeleteVehicleModel(res, id) {
+  if (!getVehicleModel(id)) throw new HttpError(404, 'Модель не найдена');
+  if (vehicleModelUsedByDeals(id)) throw new HttpError(409, 'Используется в сделках');
+  deleteVehicleModel(id);
+  sendJson(res, 200, { id });
 }
 
 /**
@@ -2200,6 +2315,57 @@ export async function handleApiRequest(req, res, url) {
       }
       if (req.method === 'DELETE') {
         handleDeleteDictionaryValue(res, code, valueId);
+        return true;
+      }
+    }
+
+    // Справочник марок и моделей предмета лизинга.
+    if (VEHICLE_MARKS_PATTERN.test(pathname)) {
+      if (req.method === 'GET') {
+        handleListVehicleMarks(url, res);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateVehicleMark(req, res);
+        return true;
+      }
+    }
+
+    const vehicleMarkModelsMatch = VEHICLE_MARK_MODELS_PATTERN.exec(pathname);
+    if (vehicleMarkModelsMatch) {
+      const markId = decodeURIComponent(vehicleMarkModelsMatch[1]);
+      if (req.method === 'GET') {
+        handleListVehicleModels(url, res, markId);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateVehicleModel(req, res, markId);
+        return true;
+      }
+    }
+
+    const vehicleMarkMatch = VEHICLE_MARK_ITEM_PATTERN.exec(pathname);
+    if (vehicleMarkMatch) {
+      const markId = decodeURIComponent(vehicleMarkMatch[1]);
+      if (req.method === 'PATCH') {
+        await handleRenameVehicleMark(req, res, markId);
+        return true;
+      }
+      if (req.method === 'DELETE') {
+        handleDeleteVehicleMark(res, markId);
+        return true;
+      }
+    }
+
+    const vehicleModelMatch = VEHICLE_MODEL_ITEM_PATTERN.exec(pathname);
+    if (vehicleModelMatch) {
+      const modelId = decodeURIComponent(vehicleModelMatch[1]);
+      if (req.method === 'PATCH') {
+        await handleRenameVehicleModel(req, res, modelId);
+        return true;
+      }
+      if (req.method === 'DELETE') {
+        handleDeleteVehicleModel(res, modelId);
         return true;
       }
     }

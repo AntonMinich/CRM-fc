@@ -1,0 +1,56 @@
+/* Блок «Марки и модели»: список марок, внутри каждой — её модели. */
+.vehicle-marks__list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vehicle-marks__mark {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+}
+
+.vehicle-marks__mark-head,
+.vehicle-marks__model,
+.vehicle-marks__add-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vehicle-marks__mark-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.vehicle-marks__models {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 0 12px;
+  list-style: none;
+}
+
+.vehicle-marks__model-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.vehicle-marks__model-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.vehicle-marks__add-model {
+  padding-left: 12px;
+}

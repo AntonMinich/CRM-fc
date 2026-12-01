@@ -97,6 +97,12 @@ function toDeal(dto: DealDto): Deal {
     // «Без НДС» — значение по умолчанию для незаполненного поля.
     vatMode: dto.vat_mode === '20' ? '20' : 'none',
     leaseValue: dto.lease_value ?? null,
+    leaseItemMarkId: dto.lease_item_mark_id ?? null,
+    leaseItemMarkName: dto.lease_item_mark_name ?? null,
+    leaseItemModelId: dto.lease_item_model_id ?? null,
+    leaseItemModelName: dto.lease_item_model_name ?? null,
+    leaseItemYear: dto.lease_item_year ?? null,
+    leaseItemMileage: dto.lease_item_mileage ?? null,
     activeScheduleValue: dto.active_schedule_value ?? null,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
@@ -123,6 +129,11 @@ export interface CreateDealInput {
   vat_mode: string;
   /** Стоимость предмета лизинга для графика, BYN. */
   lease_value: number | null;
+  /** Предмет лизинга: ссылки на справочник марок и моделей, год выпуска и пробег. */
+  lease_item_mark_id: string | null;
+  lease_item_model_id: string | null;
+  lease_item_year: number | null;
+  lease_item_mileage: number | null;
 }
 
 /** Отбор сделок: поиск, диапазон дат создания и ответственные. */
@@ -180,6 +191,11 @@ export interface UpdateDealInput {
   vat_mode: string;
   /** Стоимость предмета лизинга для графика, BYN. */
   lease_value: number | null;
+  /** Предмет лизинга: ссылки на справочник марок и моделей, год выпуска и пробег. */
+  lease_item_mark_id: string | null;
+  lease_item_model_id: string | null;
+  lease_item_year: number | null;
+  lease_item_mileage: number | null;
 }
 
 /** Результат сохранения сделки: сама сделка и итог формирования договора. */

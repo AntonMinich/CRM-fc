@@ -8,9 +8,11 @@ import {
   DEAL_CRM_TYPES,
   DEAL_LOSS_STATUS,
   DEAL_SCHEDULE_STAGE,
+  dealLeaseItemRequired,
   dealScheduleAvailable,
 } from './dealsColumns.mjs';
 import { validateDealScheduleFields, dealScheduleStarted } from './dealScheduleValidation.mjs';
+import { validateDealLeaseItemFields } from './leaseItemValidation.mjs';
 
 /** Лимиты длины: те же значения в форме, API и базе. */
 export const DEAL_LIMITS = {
@@ -23,7 +25,14 @@ export function defaultDealStatus(crmType) {
   return DEAL_CRM_COLUMNS[crmType]?.[0] ?? null;
 }
 
-export { DEAL_CRM_COLUMNS, DEAL_CRM_TYPES, DEAL_LOSS_STATUS, DEAL_SCHEDULE_STAGE, dealScheduleAvailable };
+export {
+  DEAL_CRM_COLUMNS,
+  DEAL_CRM_TYPES,
+  DEAL_LOSS_STATUS,
+  DEAL_SCHEDULE_STAGE,
+  dealLeaseItemRequired,
+  dealScheduleAvailable,
+};
 
 /** Коды справочников карточки сделки. */
 export const DEAL_CHANNEL_DICTIONARY = 'channels';
@@ -174,6 +183,13 @@ function collectDealFields(body, deps, crmType, fieldErrors) {
     ...validateDealScheduleFields(body, fieldErrors, {
       required: dealScheduleAvailable(crmType, status) && dealScheduleStarted(body),
       valueWithVat: typeof potential.value === 'number' ? potential.value : 0,
+    }),
+    // Поля вкладки «Предмет лизинга»: обязательны с этапа «Коммерческое
+    // предложение» и позже, кроме статуса «Проиграна».
+    ...validateDealLeaseItemFields(body, fieldErrors, {
+      required: dealLeaseItemRequired(crmType, status),
+      markExists: deps.markExists,
+      modelBelongsToMark: deps.modelBelongsToMark,
     }),
   };
 }
