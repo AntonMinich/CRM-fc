@@ -25,8 +25,8 @@
   padding: var(--table-cell-padding-y) var(--table-cell-padding-x);
   border: 1px solid var(--clients-surface-border);
   border-radius: 12px;
-  /* Блок значений чуть плотнее рамки списка: кнопки внутри видны лучше. */
-  background-color: var(--dictionaries-values-surface);
+  /* Поверхность как у таблицы клиентов: сквозь неё слегка виден отпечаток. */
+  background-color: var(--clients-surface);
 }
 
 .dictionaries__heading {
