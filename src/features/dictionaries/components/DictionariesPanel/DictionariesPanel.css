@@ -7,13 +7,25 @@
     var(--crm-toolbar-gap);
 }
 
+/* Рамка блоков — как у обёртки таблицы на странице «Клиенты»
+   (.client-table-wrap): та же поверхность, граница и скругление.
+   Внутренние отступы — как у ячеек той же таблицы, чтобы содержимое
+   не прилипало к рамке. */
 .dictionaries__list {
   flex: 0 0 260px;
+  padding: var(--table-cell-padding-y) var(--table-cell-padding-x);
+  border: 1px solid var(--clients-surface-border);
+  border-radius: 12px;
+  background-color: var(--clients-surface);
 }
 
 .dictionaries__values {
   flex: 1 1 auto;
   min-width: 0;
+  padding: var(--table-cell-padding-y) var(--table-cell-padding-x);
+  border: 1px solid var(--clients-surface-border);
+  border-radius: 12px;
+  background-color: var(--clients-surface);
 }
 
 .dictionaries__heading {
