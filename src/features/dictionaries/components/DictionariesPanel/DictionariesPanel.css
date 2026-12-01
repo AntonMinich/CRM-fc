@@ -114,6 +114,12 @@
   background-color: var(--nav-hover-bg);
 }
 
+/* У обычных кнопок фон наведения совпадает с базовым цветом второстепенных,
+   поэтому наведение задаётся отдельно — иначе кнопка на него не реагирует. */
+.dictionaries__button--ghost:hover {
+  background-color: var(--surface);
+}
+
 .dictionaries__value {
   display: flex;
   align-items: center;
