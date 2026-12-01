@@ -109,7 +109,9 @@
 }
 
 .dictionaries__button--ghost {
-  background: none;
+  /* Второстепенные кнопки без фона плохо видны на рамке блока: фон непрозрачный,
+     как у остальных элементов страницы (значение — из токенов темы). */
+  background-color: var(--nav-hover-bg);
 }
 
 .dictionaries__value {
