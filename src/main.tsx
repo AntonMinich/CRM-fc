@@ -6,7 +6,12 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 
 import App from './App';
+import { AuthProvider } from './features/auth/AuthContext';
+import { installUnauthorizedInterceptor } from './features/auth/api/authApi';
 import { installQuoteNormalization } from './utils/quotes';
+
+// 401 от любого запроса API переводит интерфейс на страницу входа.
+installUnauthorizedInterceptor();
 
 // Кавычки при вводе и вставке заменяются на «лапки» во всех полях.
 installQuoteNormalization();
@@ -20,7 +25,9 @@ if (!container) {
 createRoot(container).render(
   <StrictMode>
     <BrowserRouter>
-      <App />
+      <AuthProvider>
+        <App />
+      </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
 );

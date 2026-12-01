@@ -17,15 +17,18 @@
     "check:dev": "node tools/live-check.mjs",
     "check:money": "node tools/check-money.mjs",
     "check:api": "node tools/check-api.mjs",
+    "check:auth": "node tools/check-auth.mjs",
     "check:interactions-board": "node tools/check-interactions-board.mjs",
     "check:notifications": "node tools/check-notifications.mjs",
     "check:tasks": "node tools/check-tasks.mjs",
     "check:deals-crm": "node tools/check-deals-crm.mjs",
     "check:deals-api": "node tools/check-deals-api.mjs",
     "check:notes": "node tools/check-notes.mjs",
+    "check:responsible": "node tools/check-responsible.mjs",
     "check:sticker-font": "node tools/check-sticker-font.mjs"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"

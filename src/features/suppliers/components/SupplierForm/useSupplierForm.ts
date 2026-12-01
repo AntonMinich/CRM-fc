@@ -34,6 +34,8 @@ export interface SupplierFormRefs {
   unp: RefObject<HTMLInputElement | null>;
   phone: RefObject<HTMLInputElement | null>;
   email: RefObject<HTMLInputElement | null>;
+  /** Ответственный: выпадающий список пользователей. */
+  responsibleUserId: RefObject<HTMLSelectElement | null>;
   comment: RefObject<HTMLTextAreaElement | null>;
   regPostalCode: RefObject<HTMLInputElement | null>;
   regCountry: RefObject<HTMLInputElement | null>;

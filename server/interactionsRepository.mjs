@@ -396,10 +396,11 @@ export function listAllInteractions(filters = {}, { currentUserId = getCurrentUs
       return false;
     }
 
-    if (filters.mine) {
-      if (item.responsible_user_id !== currentUserId) return false;
-    } else if (filters.responsible && filters.responsible !== 'all') {
-      if (item.responsible_user_id !== filters.responsible) return false;
+    if (filters.mine && item.responsible_user_id !== currentUserId) return false;
+
+    if (Array.isArray(filters.responsible) && filters.responsible.length > 0) {
+      // Мультивыбор по ответственным: пустой список не ограничивает.
+      if (!filters.responsible.includes(item.responsible_user_id)) return false;
     }
 
     if (filters.ownerType === 'client' && !item.client_id) return false;

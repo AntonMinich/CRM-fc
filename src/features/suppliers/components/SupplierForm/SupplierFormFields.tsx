@@ -10,6 +10,7 @@ import type { KeyboardEvent } from 'react';
 
 import { DETAIL_BLOCKS, DETAIL_LIMITS } from '../../config/supplierFields';
 import { SUPPLIER_LIMITS } from '../../utils/validateSupplierForm';
+import type { ResponsibleUser } from '../../../clients/types';
 import type { LoadStatus, SupplierContact, SupplierFormValues, SupplierTab } from '../../types';
 import { SupplierContactsPanel } from '../SupplierContacts/SupplierContactsPanel';
 import {
@@ -32,6 +33,7 @@ const FIELD_SLUGS: Record<keyof SupplierFormValues, string> = {
   unp: 'unp',
   phone: 'phone',
   email: 'email',
+  responsibleUserId: 'responsible',
   comment: 'comment',
   regPostalCode: 'reg-postal-code',
   regCountry: 'reg-country',
@@ -82,6 +84,11 @@ interface SupplierFormFieldsProps {
   disabled?: boolean;
   /** Переход в карточку поставщика с таким же телефоном (дубль номера). */
   onOpenDuplicate?: (supplierId: string) => void;
+  /** Справочник пользователей: поле «Ответственный». */
+  users: ResponsibleUser[];
+  usersStatus: LoadStatus;
+  /** Повторная загрузка справочника пользователей. */
+  onRetryUsers: () => void;
   /** Вкладка «Контактные лица»: таблица, кнопка добавления и состояния загрузки. */
   contacts: SupplierContactsTabProps;
   /** Вкладка «Взаимодействия»: список, счётчик просроченных и окна. */
@@ -93,6 +100,9 @@ export function SupplierFormFields({
   form,
   disabled = false,
   onOpenDuplicate,
+  users,
+  usersStatus,
+  onRetryUsers,
   contacts,
   interactions,
 }: SupplierFormFieldsProps) {
@@ -296,6 +306,48 @@ export function SupplierFormFields({
             />
             <FieldErrorTip id={errorId('email')} message={fieldError('email') ?? null} />
           </span>
+        </label>
+
+        {/* Ответственный: выпадающий список пользователей, как в карточке клиента. */}
+        <label className="client-field client-field--span-3" htmlFor={fieldId('responsibleUserId')}>
+          <span className="client-field__label">
+            Ответственный <span className="client-field__required">*</span>
+          </span>
+          <span className={controlClass('responsibleUserId', ' field-error-tip__control--select')}>
+            <select
+              id={fieldId('responsibleUserId')}
+              className="client-field__input"
+              ref={form.refs.responsibleUserId}
+              value={form.values.responsibleUserId}
+              onChange={(event) => form.updateField('responsibleUserId', event.target.value)}
+              disabled={disabled || usersStatus !== 'ready'}
+              required
+              aria-required="true"
+              aria-invalid={Boolean(fieldError('responsibleUserId'))}
+              aria-describedby={
+                fieldError('responsibleUserId') ? errorId('responsibleUserId') : undefined
+              }
+            >
+              {usersStatus === 'loading' ? <option value="">Загрузка…</option> : null}
+              {users.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.fullName}
+                </option>
+              ))}
+            </select>
+            <FieldErrorTip
+              id={errorId('responsibleUserId')}
+              message={fieldError('responsibleUserId') ?? null}
+            />
+          </span>
+          {usersStatus === 'error' ? (
+            <span className="client-field__error" role="alert">
+              Не удалось загрузить список ответственных
+              <button type="button" className="client-field__retry" onClick={onRetryUsers}>
+                Повторить
+              </button>
+            </span>
+          ) : null}
         </label>
 
         {/* Комментарий: необязательное многострочное поле, как в карточке клиента. */}

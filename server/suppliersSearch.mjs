@@ -27,14 +27,19 @@ export function parseSupplierQuery(value) {
 /**
  * Запись подходит, если запрос найден в наименовании или УНП либо (при трёх и
  * более цифрах) в цифрах телефона. Пустой запрос подходит всем записям.
+ * `responsibleIds` — отбор по ответственным; пустой список не ограничивает.
  */
-export function filterSuppliers(suppliers, query) {
-  if (query.text === '') return suppliers;
+export function filterSuppliers(suppliers, query, responsibleIds = []) {
+  const byResponsible =
+    responsibleIds.length === 0
+      ? suppliers
+      : suppliers.filter((supplier) => responsibleIds.includes(supplier.responsible_user_id));
+  if (query.text === '') return byResponsible;
 
   const needle = query.text.toLocaleLowerCase('ru');
   const byPhone = query.digits.length >= PHONE_MIN_DIGITS ? query.digits : null;
 
-  return suppliers.filter((supplier) => {
+  return byResponsible.filter((supplier) => {
     const name = String(supplier.name ?? '').toLocaleLowerCase('ru');
     if (name.includes(needle)) return true;
 

@@ -27,8 +27,8 @@ export type InteractionOwnerFilter = 'all' | 'client' | 'supplier';
 /** Фильтры общего раздела CRM «Взаимодействия». */
 export interface AllInteractionsFilters {
   status: InteractionFilter;
-  /** Идентификатор ответственного или `all`. */
-  responsible: string;
+  /** Отбор по ответственным: идентификаторы выбранных пользователей. */
+  responsible: string[];
   /** Только мои: ответственный — текущий пользователь. */
   mine: boolean;
   ownerType: InteractionOwnerFilter;

@@ -24,6 +24,7 @@ const DB_FILE = join(PROJECT_ROOT, 'data', `_check-tasks-${process.pid}.db`);
 process.env.FINCODE_DB = DB_FILE;
 
 const { startAppServer } = await import('../server/index.mjs');
+import { loginCookie } from './_auth.mjs';
 
 for (const suffix of ['', '-wal', '-shm']) {
   rmSync(`${DB_FILE}${suffix}`, { force: true });
@@ -40,11 +41,16 @@ function check(condition, title, detail = '') {
 
 const app = await startAppServer({ port: 0, staticDir: null });
 const base = app.url;
+// Все запросы API требуют сессии: входим один раз для всего прогона.
+const cookie = await loginCookie(base);
 
 async function api(method, path, body) {
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: {
+      Cookie: cookie,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await response.text();
@@ -379,7 +385,11 @@ try {
 
   // --- Задачи и взаимодействия вместе -------------------------------------
   const users = await api('GET', '/api/users?selectableAsResponsible=true');
-  const responsibleId = users.payload?.items?.[0]?.id ?? '';
+  // Справочник содержит всех пользователей: берём того, под кем открыта сессия.
+  const responsibleId =
+    users.payload?.items?.find((item) => item.id === 'usr-minich-anton-andreevich')?.id ??
+    users.payload?.items?.[0]?.id ??
+    '';
   const client = await api('POST', '/api/clients', {
     last_name: 'Иванов',
     first_name: 'Пётр',

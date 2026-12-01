@@ -158,12 +158,14 @@ export async function fetchResponsibleUsers(signal?: AbortSignal): Promise<Respo
 
 /** Список клиентов: поиск по ФИО выполняется на сервере по всему набору записей. */
 export async function fetchClients(
-  options: { search?: string; page?: number; pageSize?: number },
+  options: { search?: string; page?: number; pageSize?: number; responsible?: string[] },
   signal?: AbortSignal,
 ): Promise<ClientsPage> {
   const params = new URLSearchParams();
   const search = (options.search ?? '').trim();
   if (search !== '') params.set('search', search);
+  // Отбор по ответственным: мультивыбор, пустой список не ограничивает выдачу.
+  for (const id of options.responsible ?? []) params.append('responsible', id);
   params.set('page', String(options.page ?? 1));
   params.set('pageSize', String(options.pageSize ?? DEFAULT_PAGE_SIZE));
 

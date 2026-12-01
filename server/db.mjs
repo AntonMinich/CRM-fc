@@ -25,9 +25,6 @@ const TOLERATE_MARKER = '-- fincode: tolerate-existing-data';
 /** Путь к файлу базы по умолчанию. */
 export const DEFAULT_DB_PATH = join(SERVER_DIR, '..', 'data', 'fincode.db');
 
-/** Идентификатор пользователя, который предлагается ответственным по умолчанию. */
-export const DEFAULT_RESPONSIBLE_USER_ID = 'usr-minich-anton-andreevich';
-
 let connection = null;
 
 /** Фактический путь к файлу базы (с учётом окружения). */

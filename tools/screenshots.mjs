@@ -31,6 +31,13 @@ const PORT = 4173;
 const BASE_URL = `http://localhost:${PORT}`;
 const DIST_DIR = join(PROJECT_ROOT, 'dist');
 
+/** Вход: разделы CRM доступны только с активной сессией. */
+async function signIn(context) {
+  await context.request.post(`${BASE_URL}/api/auth/login`, {
+    data: { login: 'minich', password: '111111' },
+  });
+}
+
 const THEME = 'dark';
 const CRM_TAB_LABELS = ['Сделки', 'Клиенты', 'Поставщики', 'Взаимодействия'];
 const ROUTES = [
@@ -517,6 +524,7 @@ async function checkLayout(page, engine, viewport, route) {
 
 async function checkBehaviour(browser, engine) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await signIn(context);
   const page = await context.newPage();
   page.on('console', (message) => {
     if (message.type() === 'error') {
@@ -811,6 +819,7 @@ function checkTableStyles(styles, engine) {
 async function checkClientsFlow(browser) {
   const engine = 'chromium';
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await signIn(context);
   const page = await context.newPage();
   const posts = [];
   const patches = [];
@@ -2201,6 +2210,7 @@ async function checkClientsFlow(browser) {
 /** Кнопка «Создать»: форма создания сделки, поля, маска телефона и закрытие. */
 async function checkCreateButton(browser, engine) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await signIn(context);
   const page = await context.newPage();
   page.on('console', (message) => {
     if (message.type() === 'error') {
@@ -2324,6 +2334,7 @@ async function checkCreateButton(browser, engine) {
 async function checkSuppliersFlow(browser) {
   const engine = 'chromium';
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await signIn(context);
   const page = await context.newPage();
   const posts = [];
   // Ответ 409 при проверке дубля УНП ожидаем: ошибка в консоли не считается дефектом.
@@ -2689,6 +2700,7 @@ async function main() {
             viewport: { width: viewport.width, height: viewport.height },
             deviceScaleFactor: 1,
           });
+          await signIn(context);
 
           const page = await context.newPage();
           page.on('console', (message) => {

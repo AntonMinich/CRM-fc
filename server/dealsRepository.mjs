@@ -109,10 +109,16 @@ function toDealResponse(row) {
 }
 
 /**
- * Сделки выбранной CRM: новые сверху. Диапазон дат создания и поиск
- * применяются к набору этой CRM.
+ * Сделки выбранной CRM: новые сверху. Диапазон дат создания, поиск и отбор по
+ * ответственным применяются к набору этой CRM.
  */
-export function listDeals({ crmType = '', search = '', dateFrom = '', dateTo = '' } = {}) {
+export function listDeals({
+  crmType = '',
+  search = '',
+  dateFrom = '',
+  dateTo = '',
+  responsible = [],
+} = {}) {
   // Пустой тип CRM — поиск по всем сделкам: нужен полю «Предмет взаимодействия».
   const where = crmType === '' ? '' : 'WHERE d.crm_type = ?';
   const params = crmType === '' ? [] : [crmType];
@@ -120,7 +126,7 @@ export function listDeals({ crmType = '', search = '', dateFrom = '', dateTo = '
     .prepare(`${DEAL_SELECT} ${where} ORDER BY d.created_at DESC, d.id DESC`)
     .all(...params)
     .map(toDealResponse);
-  return filterDeals(deals, { search, dateFrom, dateTo });
+  return filterDeals(deals, { search, dateFrom, dateTo, responsible });
 }
 
 export function getDealById(id) {

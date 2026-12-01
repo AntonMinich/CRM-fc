@@ -79,8 +79,11 @@ export function getClientById(id) {
   return row ? toClientResponse(row, true) : null;
 }
 
-/** Пользователи справочника. `onlySelectable` — только доступные как ответственный. */
-export function listUsers({ onlySelectable = true } = {}) {
+/**
+ * Пользователи справочника. `onlySelectable` — только отмеченные как ответственные;
+ * по умолчанию возвращаются все пользователи таблицы.
+ */
+export function listUsers({ onlySelectable = false } = {}) {
   const where = onlySelectable ? 'WHERE selectable_as_responsible = 1' : '';
   return getDb()
     .prepare(
@@ -104,11 +107,13 @@ export function listResponsibleUsers() {
   return listUsers({ onlySelectable: true });
 }
 
+/**
+ * Ответственный существует среди пользователей: ответственным может быть любой
+ * пользователь справочника, а не только отмеченный флагом.
+ */
 export function isResponsibleSelectable(id) {
   if (!id) return false;
-  const row = getDb()
-    .prepare('SELECT 1 AS ok FROM users WHERE id = ? AND selectable_as_responsible = 1')
-    .get(id);
+  const row = getDb().prepare('SELECT 1 AS ok FROM users WHERE id = ?').get(id);
   return Boolean(row);
 }
 

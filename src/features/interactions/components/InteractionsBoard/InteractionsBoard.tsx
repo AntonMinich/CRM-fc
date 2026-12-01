@@ -12,6 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import { fetchClients, fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import { useDebouncedValue } from '../../../clients/hooks/useDebouncedValue';
 import type { ResponsibleUser } from '../../../clients/types';
+import { useAuth } from '../../../auth/AuthContext';
 import { fetchSupplierContacts, fetchSuppliers } from '../../../suppliers/api/suppliersApi';
 import type { SupplierContact } from '../../../suppliers/types';
 import { fetchAllInteractions } from '../../api/interactionsApi';
@@ -35,10 +36,26 @@ import {
 import { InteractionModal } from '../InteractionModal/InteractionModal';
 import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import '../InteractionsPanel/InteractionsPanel.css';
+// Стили отбора по ответственным — те же, что в списках клиентов и поставщиков.
+import '../../../clients/components/ClientToolbar/ClientToolbar.css';
 import './InteractionsBoard.css';
 
 /** Задержка поиска по мере ввода, как в списке клиентов. */
 const SEARCH_DELAY_MS = 300;
+
+/** Флажок ответственного: повторный выбор снимает его. */
+function toggleResponsible(current: string[], id: string): string[] {
+  return current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+}
+
+/** Краткая сводка выбранных: ФИО или «Выбрано: 2». */
+function responsibleSummary(selected: string[], users: ResponsibleUser[]): string {
+  if (selected.length === 0) return 'Все ответственные';
+  if (selected.length === 1) {
+    return users.find((user) => user.id === selected[0])?.fullName ?? 'Выбрано: 1';
+  }
+  return `Выбрано: ${selected.length}`;
+}
 
 /** Объём страницы: как в списке клиентов. */
 const PAGE_SIZE = 50;
@@ -63,7 +80,8 @@ export function InteractionsBoard() {
   const navigate = useNavigate();
 
   const [status, setStatus] = useState<InteractionFilter>('all');
-  const [responsible, setResponsible] = useState('all');
+  /** Отбор по ответственным: идентификаторы выбранных пользователей. */
+  const [responsible, setResponsible] = useState<string[]>([]);
   const [ownerType, setOwnerType] = useState<InteractionOwnerFilter>('all');
   /** «Только мои» включён по умолчанию; выбор не сохраняется между сеансами. */
   const [mine, setMine] = useState(true);
@@ -79,6 +97,9 @@ export function InteractionsBoard() {
   const [users, setUsers] = useState<ResponsibleUser[]>([]);
   const [modal, setModal] = useState<ModalState | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  /** Список ответственных открыт: панель показывается поверх содержимого. */
+  const [responsibleOpen, setResponsibleOpen] = useState(false);
+  const responsibleRef = useRef<HTMLDivElement | null>(null);
 
   // Поле «Контрагент» в окне создания.
   const [counterpartyType, setCounterpartyType] = useState<InteractionOwner>('client');
@@ -94,8 +115,29 @@ export function InteractionsBoard() {
   const hasMoreRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
 
-  const currentUserId = users[0]?.id ?? '';
+  /** Текущий пользователь: фильтр «Только мои» и ответственный по умолчанию. */
+  const { user } = useAuth();
+  const currentUserId = user?.id ?? '';
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
+
+  // Клик вне списка ответственных закрывает его.
+  useEffect(() => {
+    if (!responsibleOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!responsibleRef.current?.contains(event.target as Node)) setResponsibleOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [responsibleOpen]);
+
+  /**
+   * Выбор ответственных: «Только мои» выключается, иначе отбор не сработал бы —
+   * эти условия проверяются вместе.
+   */
+  const handleResponsibleChange = useCallback((ids: string[]) => {
+    setResponsible(ids);
+    if (ids.length > 0) setMine(false);
+  }, []);
 
   /** Загрузка страницы: append — догрузка по кнопке «Показать ещё». */
   const load = useCallback(
@@ -221,7 +263,7 @@ export function InteractionsBoard() {
   const hasActiveFilters = useMemo(
     () =>
       status !== 'all' ||
-      responsible !== 'all' ||
+      responsible.length > 0 ||
       ownerType !== 'all' ||
       !mine ||
       dateFrom !== '' ||
@@ -233,7 +275,7 @@ export function InteractionsBoard() {
   /** Сброс фильтров к значениям по умолчанию. */
   const handleReset = () => {
     setStatus('all');
-    setResponsible('all');
+    setResponsible([]);
     setOwnerType('all');
     setMine(true);
     setDateFrom('');
@@ -439,23 +481,48 @@ export function InteractionsBoard() {
           </select>
         </label>
 
-        <label className="interactions-board__field" htmlFor="board-responsible">
+        <div className="interactions-board__field">
           <span className="interactions-board__label">Ответственный</span>
-          <select
-            id="board-responsible"
-            className="interactions-board__control"
-            value={responsible}
-            onChange={(event) => setResponsible(event.target.value)}
-            disabled={mine}
-          >
-            <option value="all">Все</option>
-            {users.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.fullName}
-              </option>
-            ))}
-          </select>
-        </label>
+          <div className="responsible-filter" ref={responsibleRef}>
+            <button
+              type="button"
+              className="responsible-filter__toggle"
+              aria-expanded={responsibleOpen}
+              aria-haspopup="listbox"
+              onClick={() => setResponsibleOpen((previous) => !previous)}
+            >
+              {responsibleSummary(responsible, users)}
+            </button>
+            {responsibleOpen ? (
+              <div
+                className="responsible-filter__panel"
+                role="listbox"
+                aria-multiselectable="true"
+                aria-label="Ответственный"
+              >
+                {users.map((item) => (
+                  <label key={item.id} className="responsible-filter__option">
+                    <input
+                      type="checkbox"
+                      checked={responsible.includes(item.id)}
+                      onChange={() =>
+                        handleResponsibleChange(toggleResponsible(responsible, item.id))
+                      }
+                    />
+                    <span>{item.fullName}</span>
+                  </label>
+                ))}
+                <button
+                  type="button"
+                  className="responsible-filter__reset"
+                  onClick={() => handleResponsibleChange([])}
+                >
+                  Сбросить
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
 
         <label className="interactions-board__field" htmlFor="board-owner-type">
           <span className="interactions-board__label">Контрагент</span>

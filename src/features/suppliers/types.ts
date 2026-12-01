@@ -27,6 +27,9 @@ export interface SupplierDto {
   bank_name?: string | null;
   bic_swift?: string | null;
   director_name?: string | null;
+  /** Ответственный: ссылка на пользователя и его ФИО для списка. */
+  responsible_user_id?: string | null;
+  responsible_full_name?: string | null;
   /** Предупреждение о дубле телефона: приходит только в успешном ответе. */
   duplicate_phone_with?: { items: { id: string; name: string }[]; total: number } | null;
   created_at: string;
@@ -80,6 +83,9 @@ export interface Supplier {
   bankName?: string | null;
   bicSwift?: string | null;
   directorName?: string | null;
+  /** Ответственный: идентификатор пользователя и его ФИО. */
+  responsibleUserId: string | null;
+  responsibleFullName: string | null;
   /** Предупреждение о дубле телефона: приходит только в ответе сохранения. */
   duplicatePhoneWith?: DuplicatePhoneWarning | null;
   createdAt: string;
@@ -101,6 +107,7 @@ export interface SupplierFormValues {
   unp: string;
   phone: string;
   email: string;
+  responsibleUserId: string;
   comment: string;
   regPostalCode: string;
   regCountry: string;

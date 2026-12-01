@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { Toast } from '../../components/Toast/Toast';
+import { fetchResponsibleUsers } from '../../features/clients/api/clientsApi';
 import { ClientTable } from '../../features/clients/components/ClientTable/ClientTable';
 import { ClientToolbar } from '../../features/clients/components/ClientToolbar/ClientToolbar';
 import { CreateClientModal } from '../../features/clients/components/CreateClientModal/CreateClientModal';
 import { EditClientModal } from '../../features/clients/components/EditClientModal/EditClientModal';
 import { useClients } from '../../features/clients/hooks/useClients';
 import { useDebouncedValue } from '../../features/clients/hooks/useDebouncedValue';
-import type { Client, ClientTab } from '../../features/clients/types';
+import type { Client, ClientTab, ResponsibleUser } from '../../features/clients/types';
 import type { InteractionEntry, InteractionModalMode } from '../../features/interactions/types';
 
 /** Задержка поиска по мере ввода (раздел 5 ТЗ). */
@@ -26,7 +27,27 @@ interface ToastState {
 export function ClientsTab() {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, SEARCH_DELAY_MS);
-  const { status, items, hasMore, loadingMore, reload, loadMore } = useClients(debouncedSearch);
+  /** Отбор по ответственным: идентификаторы выбранных пользователей. */
+  const [responsible, setResponsible] = useState<string[]>([]);
+  /** Справочник пользователей для отбора по ответственному. */
+  const [users, setUsers] = useState<ResponsibleUser[]>([]);
+  const { status, items, hasMore, loadingMore, reload, loadMore } = useClients(
+    debouncedSearch,
+    responsible,
+  );
+
+  // Справочник ответственных нужен отбору: загружается один раз при открытии.
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchResponsibleUsers(controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setUsers(list);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUsers([]);
+      });
+    return () => controller.abort();
+  }, []);
 
   const [modalOpen, setModalOpen] = useState(false);
   /** Идентификатор клиента, карточка которого открыта; null — окно закрыто. */
@@ -154,6 +175,9 @@ export function ClientsTab() {
       <ClientToolbar
         search={search}
         onSearchChange={setSearch}
+        responsible={responsible}
+        onResponsibleChange={setResponsible}
+        users={users}
         onCreateClick={() => {
           setOpenTab('main');
           setModalOpen(true);
@@ -164,7 +188,7 @@ export function ClientsTab() {
       <ClientTable
         status={status}
         items={items}
-        hasSearch={debouncedSearch.trim() !== ''}
+        hasSearch={debouncedSearch.trim() !== '' || responsible.length > 0}
         hasMore={hasMore}
         loadingMore={loadingMore}
         onRetry={() => reload(debouncedSearch)}

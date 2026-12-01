@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { handleApiRequest } from './api.mjs';
+import { seedInitialUsers } from './authRepository.mjs';
 import { closeDb, getDbPath, runMigrations } from './db.mjs';
 import { createStaticHandler } from './static.mjs';
 
@@ -27,6 +28,8 @@ const PROJECT_ROOT = resolve(SERVER_DIR, '..');
  */
 export async function createAppServer({ staticDir = join(PROJECT_ROOT, 'dist') } = {}) {
   const applied = runMigrations();
+  // Начальные пользователи для входа: идемпотентно, повторный запуск дублей не создаёт.
+  seedInitialUsers();
   const serveStatic =
     staticDir && existsSync(join(staticDir, 'index.html')) ? createStaticHandler(staticDir) : null;
 

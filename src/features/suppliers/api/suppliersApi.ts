@@ -188,6 +188,8 @@ function toSupplier(dto: SupplierDto): Supplier {
     bankName: dto.bank_name ?? null,
     bicSwift: dto.bic_swift ?? null,
     directorName: dto.director_name ?? null,
+    responsibleUserId: dto.responsible_user_id ?? null,
+    responsibleFullName: dto.responsible_full_name ?? null,
     duplicatePhoneWith: toDuplicatePhoneWarning(dto.duplicate_phone_with),
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
@@ -196,12 +198,14 @@ function toSupplier(dto: SupplierDto): Supplier {
 
 /** Список поставщиков: поиск по наименованию выполняется на сервере. */
 export async function fetchSuppliers(
-  options: { search?: string; page?: number; pageSize?: number },
+  options: { search?: string; page?: number; pageSize?: number; responsible?: string[] },
   signal?: AbortSignal,
 ): Promise<SuppliersPage> {
   const params = new URLSearchParams();
   const search = (options.search ?? '').trim();
   if (search !== '') params.set('search', search);
+  // Отбор по ответственным: мультивыбор, пустой список не ограничивает выдачу.
+  for (const id of options.responsible ?? []) params.append('responsible', id);
   params.set('page', String(options.page ?? 1));
   params.set('pageSize', String(options.pageSize ?? DEFAULT_PAGE_SIZE));
 
@@ -227,6 +231,8 @@ export interface SupplierInput {
   unp: string;
   phone: string;
   email: string | null;
+  /** Ответственный: обязательная ссылка на пользователя. */
+  responsible_user_id: string;
   comment: string | null;
   reg_postal_code: string | null;
   reg_country: string | null;

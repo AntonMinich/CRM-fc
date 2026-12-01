@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { Toast } from '../../components/Toast/Toast';
+import { fetchResponsibleUsers } from '../../features/clients/api/clientsApi';
 import { useDebouncedValue } from '../../features/clients/hooks/useDebouncedValue';
+import type { ResponsibleUser } from '../../features/clients/types';
 import { SupplierModal } from '../../features/suppliers/components/SupplierModal/SupplierModal';
 import { SupplierTable } from '../../features/suppliers/components/SupplierTable/SupplierTable';
 import { SupplierToolbar } from '../../features/suppliers/components/SupplierToolbar/SupplierToolbar';
@@ -25,7 +27,27 @@ interface ToastState {
 export function SuppliersTab() {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, SEARCH_DELAY_MS);
-  const { status, items, hasMore, loadingMore, reload, loadMore } = useSuppliers(debouncedSearch);
+  /** Отбор по ответственным: идентификаторы выбранных пользователей. */
+  const [responsible, setResponsible] = useState<string[]>([]);
+  /** Справочник пользователей для отбора по ответственному. */
+  const [users, setUsers] = useState<ResponsibleUser[]>([]);
+  const { status, items, hasMore, loadingMore, reload, loadMore } = useSuppliers(
+    debouncedSearch,
+    responsible,
+  );
+
+  // Справочник ответственных нужен отбору: загружается один раз при открытии.
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchResponsibleUsers(controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setUsers(list);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUsers([]);
+      });
+    return () => controller.abort();
+  }, []);
 
   /** Создание: окно открыто без выбранного поставщика. */
   const [createOpen, setCreateOpen] = useState(false);
@@ -183,6 +205,9 @@ export function SuppliersTab() {
       <SupplierToolbar
         search={search}
         onSearchChange={setSearch}
+        responsible={responsible}
+        onResponsibleChange={setResponsible}
+        users={users}
         onCreateClick={() => {
           setEditingId(null);
           setOpenTab('main');
@@ -194,7 +219,7 @@ export function SuppliersTab() {
       <SupplierTable
         status={status}
         items={items}
-        hasSearch={debouncedSearch.trim() !== ''}
+        hasSearch={debouncedSearch.trim() !== '' || responsible.length > 0}
         hasMore={hasMore}
         loadingMore={loadingMore}
         onRetry={() => reload(debouncedSearch)}

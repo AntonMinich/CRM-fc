@@ -66,10 +66,20 @@ export function matchesDealSearch(deal, query) {
   );
 }
 
-/** Отбор сделок: диапазон дат и поиск применяются вместе. */
-export function filterDeals(deals, { search = '', dateFrom = '', dateTo = '' } = {}) {
+/**
+ * Отбор сделок: диапазон дат, поиск и отбор по ответственным применяются вместе.
+ * Ответственный сделки — её менеджер (`manager_user_id`).
+ */
+export function filterDeals(
+  deals,
+  { search = '', dateFrom = '', dateTo = '', responsible = [] } = {},
+) {
   const query = parseDealQuery(search);
-  return deals.filter(
+  const byResponsible =
+    responsible.length === 0
+      ? deals
+      : deals.filter((deal) => responsible.includes(deal.manager_user_id));
+  return byResponsible.filter(
     (deal) => matchesDateRange(deal, dateFrom, dateTo) && matchesDealSearch(deal, query),
   );
 }

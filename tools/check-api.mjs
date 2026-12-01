@@ -17,6 +17,7 @@ const DB_FILE = join(PROJECT_ROOT, 'data', `_check-api-${process.pid}.db`);
 process.env.FINCODE_DB = DB_FILE;
 
 const { startAppServer } = await import('../server/index.mjs');
+import { loginCookie } from './_auth.mjs';
 
 for (const suffix of ['', '-wal', '-shm']) {
   rmSync(`${DB_FILE}${suffix}`, { force: true });
@@ -44,11 +45,14 @@ function describeClient(client) {
 
 const app = await startAppServer({ port: 0, staticDir: null });
 let base = app.url;
+// Все запросы API требуют сессии: входим один раз для всего прогона.
+const cookie = await loginCookie(base);
 
 async function api(method, path, { body, headers } = {}) {
   const response = await fetch(`${base}${path}`, {
     method,
     headers: {
+      Cookie: cookie,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
       ...headers,
     },
@@ -67,16 +71,18 @@ async function api(method, path, { body, headers } = {}) {
 try {
   // --- Справочник пользователей -------------------------------------------
   const users = await api('GET', '/api/users?selectableAsResponsible=true');
-  const responsible = users.payload?.items?.[0];
+  const userItems = users.payload?.items ?? [];
+  // Ответственным может быть любой пользователь справочника: жёсткого списка нет.
+  const responsible = userItems.find((item) => item.id === 'usr-minich-anton-andreevich');
   check(users.status === 200, 'GET /api/users отвечает 200', `статус ${users.status}`);
   check(
-    users.payload?.items?.length === 1,
-    'В справочнике один доступный ответственный',
-    `получено ${users.payload?.items?.length}`,
+    userItems.length > 1,
+    'Справочник ответственных содержит всех пользователей',
+    `получено ${userItems.length}`,
   );
   check(
     responsible?.full_name === 'Минич Антон Андреевич',
-    'Ответственный по умолчанию — Минич Антон Андреевич',
+    'Справочник содержит Минич Антон Андреевич',
     String(responsible?.full_name),
   );
   check(
@@ -400,9 +406,9 @@ try {
   await app.close();
 
   const restarted = await startAppServer({ port: 0, staticDir: null });
-  const afterRestart = await fetch(`${restarted.url}/api/clients`).then((response) =>
-    response.json(),
-  );
+  const afterRestart = await fetch(`${restarted.url}/api/clients`, {
+    headers: { Cookie: cookie },
+  }).then((response) => response.json());
   check(
     afterRestart.total === 2,
     'После перезапуска сервера клиенты остаются в списке',

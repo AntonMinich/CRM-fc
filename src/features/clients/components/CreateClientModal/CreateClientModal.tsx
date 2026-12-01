@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { ApiError, createClient, fetchResponsibleUsers } from '../../api/clientsApi';
 import type { Client, LoadStatus, ResponsibleUser } from '../../types';
+import { useAuth } from '../../../auth/AuthContext';
 import {
   EMPTY_CLIENT_FORM,
   FIELD_ORDER,
@@ -46,6 +47,10 @@ export function CreateClientModal({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
   const form = useClientForm(EMPTY_CLIENT_FORM);
+  /** Текущий пользователь: подставляется ответственным по умолчанию при создании. */
+  const { user } = useAuth();
+  const currentUserIdRef = useRef(user?.id ?? '');
+  currentUserIdRef.current = user?.id ?? '';
 
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -89,9 +94,15 @@ export function CreateClientModal({
         if (signal?.aborted) return;
         setUsers(list);
         setUsersStatus('ready');
+        // Ответственный по умолчанию — текущий пользователь; если его нет в
+        // справочнике, подставляется первый пользователь списка.
+        const preferred = currentUserIdRef.current;
+        const fallback = list.some((item) => item.id === preferred)
+          ? preferred
+          : (list[0]?.id ?? '');
         setValues((previous) =>
           previous.responsibleUserId === ''
-            ? { ...previous, responsibleUserId: list[0]?.id ?? '' }
+            ? { ...previous, responsibleUserId: fallback }
             : previous,
         );
       } catch {

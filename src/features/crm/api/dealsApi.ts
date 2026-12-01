@@ -121,11 +121,13 @@ export interface CreateDealInput {
   lease_value: number | null;
 }
 
-/** Отбор сделок: поиск и диапазон дат создания. */
+/** Отбор сделок: поиск, диапазон дат создания и ответственные. */
 export interface DealsFilter {
   search?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** Отбор по ответственным (менеджерам) сделки; пустой список не ограничивает. */
+  responsible?: string[];
 }
 
 /** Сделки выбранной CRM для канбана: отбор и поиск действуют внутри CRM. */
@@ -138,6 +140,8 @@ export async function fetchDeals(
   if (filters.search) params.set('search', filters.search);
   if (filters.dateFrom) params.set('dateFrom', filters.dateFrom);
   if (filters.dateTo) params.set('dateTo', filters.dateTo);
+  // Отбор по ответственным: мультивыбор, пустой список не ограничивает выдачу.
+  for (const id of filters.responsible ?? []) params.append('responsible', id);
   const dto = await request<DealsPageDto>(`/deals?${params.toString()}`, { signal });
   return (dto.items ?? []).map(toDeal);
 }

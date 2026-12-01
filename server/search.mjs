@@ -64,13 +64,20 @@ export function matchesClientPhone(client, digits) {
   return extractNationalDigits(client.phone).includes(digits);
 }
 
-/** Отбор подходящих клиентов с сохранением порядка по умолчанию. */
-export function filterClients(clients, query) {
+/**
+ * Отбор подходящих клиентов с сохранением порядка по умолчанию.
+ * `responsibleIds` — отбор по ответственным; пустой список не ограничивает.
+ */
+export function filterClients(clients, query, responsibleIds = []) {
+  const byResponsible =
+    responsibleIds.length === 0
+      ? clients
+      : clients.filter((client) => responsibleIds.includes(client.responsible_user_id));
   if (query.byPhone) {
-    return clients.filter((client) => matchesClientPhone(client, query.digits));
+    return byResponsible.filter((client) => matchesClientPhone(client, query.digits));
   }
-  if (query.tokens.length === 0) return clients;
-  return clients.filter((client) => matchesClient(client, query.tokens));
+  if (query.tokens.length === 0) return byResponsible;
+  return byResponsible.filter((client) => matchesClient(client, query.tokens));
 }
 
 /** Постраничная выдача. */

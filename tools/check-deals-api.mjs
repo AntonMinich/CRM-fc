@@ -20,6 +20,7 @@ for (const suffix of ['', '-wal', '-shm']) {
 }
 
 const { startAppServer } = await import('../server/index.mjs');
+import { loginCookie } from './_auth.mjs';
 
 const results = [];
 let failed = 0;
@@ -32,6 +33,8 @@ function check(condition, title, detail = '') {
 
 const app = await startAppServer({ port: 0, staticDir: null });
 const base = app.url;
+// Все запросы API требуют сессии: входим один раз для всего прогона.
+const cookie = await loginCookie(base);
 
 async function api(method, path, { body } = {}) {
   // Потенциал обязателен: там, где он не важен для проверки, подставляем 0.
@@ -41,7 +44,10 @@ async function api(method, path, { body } = {}) {
       : body;
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: requestBody ? { 'Content-Type': 'application/json' } : {},
+    headers: {
+      Cookie: cookie,
+      ...(requestBody ? { 'Content-Type': 'application/json' } : {}),
+    },
     body: requestBody ? JSON.stringify(requestBody) : undefined,
   });
   const text = await response.text();
@@ -58,7 +64,7 @@ async function api(method, path, { body } = {}) {
 async function apiRaw(method, path, body) {
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   return { status: response.status, payload: await response.json().catch(() => null) };
@@ -66,7 +72,10 @@ async function apiRaw(method, path, body) {
 
 try {
   const users = await api('GET', '/api/users?selectableAsResponsible=true');
-  const manager = users.payload?.items?.[0];
+  // Справочник содержит всех пользователей: берём того, под кем открыта сессия.
+  const manager =
+    users.payload?.items?.find((item) => item.id === 'usr-minich-anton-andreevich') ??
+    users.payload?.items?.[0];
 
   // Клиент для сделки создаётся существующим эндпоинтом (создание клиента из сделки).
   const client = await api('POST', '/api/clients', {
@@ -1270,6 +1279,7 @@ try {
 
   const pdfResponse = await fetch(
     `${base}/api/deals/${scheduleDeal.payload.id}/schedules/${createdSchedule.payload.id}.pdf`,
+    { headers: { Cookie: cookie } },
   );
   const pdfBuffer = Buffer.from(await pdfResponse.arrayBuffer());
   const disposition = pdfResponse.headers.get('content-disposition') ?? '';
@@ -1289,6 +1299,7 @@ try {
   );
   const downloadResponse = await fetch(
     `${base}/api/deals/${scheduleDeal.payload.id}/schedules/${createdSchedule.payload.id}.pdf?download=1`,
+    { headers: { Cookie: cookie } },
   );
   check(
     (downloadResponse.headers.get('content-disposition') ?? '').startsWith('attachment'),

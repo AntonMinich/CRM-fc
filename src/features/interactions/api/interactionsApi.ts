@@ -183,12 +183,13 @@ export async function fetchAllInteractions(
 ): Promise<AllInteractionsPage> {
   const params = new URLSearchParams({
     status: filters.status,
-    responsible: filters.responsible,
     mine: filters.mine ? 'true' : 'false',
     ownerType: filters.ownerType,
     page: String(filters.page),
     pageSize: String(filters.pageSize),
   });
+  // Отбор по ответственным: мультивыбор, пустой список не ограничивает выдачу.
+  for (const id of filters.responsible) params.append('responsible', id);
   if (filters.dateFrom) params.set('dateFrom', filters.dateFrom);
   if (filters.dateTo) params.set('dateTo', filters.dateTo);
   if (filters.search.trim() !== '') params.set('search', filters.search.trim());

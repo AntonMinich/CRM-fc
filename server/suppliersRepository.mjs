@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 
 import { getDb } from './db.mjs';
 import { extractNationalDigits } from './phone.mjs';
+import { buildFullName } from './repository.mjs';
 import { ADDRESS_COLUMNS, BANK_COLUMNS } from './suppliersValidation.mjs';
 
 /** Реквизиты возвращаются только в карточке, в списке их нет. */
@@ -19,10 +20,15 @@ const SUPPLIER_SELECT = `
          s.phone,
          s.email,
          s.comment,
+         s.responsible_user_id,
          ${DETAIL_COLUMNS.map((field) => `s.${field}`).join(',\n         ')},
          s.created_at,
-         s.updated_at
-    FROM suppliers s`;
+         s.updated_at,
+         u.last_name  AS responsible_last_name,
+         u.first_name AS responsible_first_name,
+         u.middle_name AS responsible_middle_name
+    FROM suppliers s
+    LEFT JOIN users u ON u.id = s.responsible_user_id`;
 
 /**
  * Строка базы -> объект для API.
@@ -37,6 +43,12 @@ function toSupplierResponse(row, withDetails = false) {
     phone: row.phone,
     email: row.email ?? null,
     comment: row.comment ?? null,
+    responsible_user_id: row.responsible_user_id ?? null,
+    responsible_full_name: buildFullName({
+      last_name: row.responsible_last_name,
+      first_name: row.responsible_first_name,
+      middle_name: row.responsible_middle_name,
+    }),
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -151,8 +163,8 @@ export function createSupplier(data, idempotencyKey) {
 
     db.prepare(
       `INSERT INTO suppliers
-         (id, name, unp, phone, email, comment, created_at, updated_at, ${DETAIL_COLUMNS.join(', ')})
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${DETAIL_COLUMNS.map(() => '?').join(', ')})`,
+         (id, name, unp, phone, email, comment, responsible_user_id, created_at, updated_at, ${DETAIL_COLUMNS.join(', ')})
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${DETAIL_COLUMNS.map(() => '?').join(', ')})`,
     ).run(
       id,
       data.name,
@@ -160,6 +172,7 @@ export function createSupplier(data, idempotencyKey) {
       data.phone,
       data.email,
       data.comment,
+      data.responsible_user_id,
       now,
       now,
       ...DETAIL_COLUMNS.map((field) => data[field]),
@@ -237,6 +250,7 @@ export function updateSupplier(id, data, { idempotencyKey = null, expectedUpdate
               phone = ?,
               email = ?,
               comment = ?,
+              responsible_user_id = ?,
               updated_at = ?,
               ${DETAIL_COLUMNS.map((field) => `${field} = ?`).join(',\n              ')}
         WHERE id = ?`,
@@ -246,6 +260,7 @@ export function updateSupplier(id, data, { idempotencyKey = null, expectedUpdate
       data.phone,
       data.email,
       data.comment,
+      data.responsible_user_id,
       updatedAt,
       ...DETAIL_COLUMNS.map((field) => data[field]),
       id,

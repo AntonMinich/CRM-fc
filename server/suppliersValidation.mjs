@@ -28,6 +28,7 @@ export const FIELD_ERROR_MESSAGES = {
   unp: 'Введите УНП',
   unpFormat: 'УНП должен содержать 9 цифр',
   phone: 'Укажите телефон',
+  responsible_user_id: 'Выберите ответственного',
   email: 'Укажите корректный E-mail',
   comment: 'Комментарий не должен превышать 500 символов',
 };
@@ -92,9 +93,10 @@ function requiredText(value, maxLength) {
 /**
  * Проверяет тело запроса создания и обновления поставщика.
  * @param {unknown} payload тело запроса
+ * @param {{ isResponsibleSelectable: (id: string) => boolean }} deps
  * @returns {{ ok: true, data: object } | { ok: false, fieldErrors: Record<string, string> }}
  */
-export function validateSupplierPayload(payload) {
+export function validateSupplierPayload(payload, deps) {
   const body = payload && typeof payload === 'object' ? payload : {};
   const fieldErrors = {};
 
@@ -112,6 +114,13 @@ export function validateSupplierPayload(payload) {
     fieldErrors.unp = FIELD_ERROR_MESSAGES.unp;
   } else if (!UNP_PATTERN.test(unp)) {
     fieldErrors.unp = FIELD_ERROR_MESSAGES.unpFormat;
+  }
+
+  // Ответственный обязателен: значение проверяется по справочнику пользователей.
+  const responsibleRaw = asText(body.responsible_user_id);
+  const responsibleId = responsibleRaw === null ? '' : responsibleRaw.trim();
+  if (responsibleId === '' || !deps.isResponsibleSelectable(responsibleId)) {
+    fieldErrors.responsible_user_id = FIELD_ERROR_MESSAGES.responsible_user_id;
   }
 
   const phone = normalizePhone(body.phone);
@@ -163,6 +172,7 @@ export function validateSupplierPayload(payload) {
       name: normalizeQuotes(name.value),
       unp,
       phone: phone.value,
+      responsible_user_id: responsibleId,
       email: email.value,
       comment: comment.value,
       ...details,

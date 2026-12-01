@@ -32,6 +32,7 @@ export const SUPPLIER_FIELD_MESSAGES = {
   name: 'Укажите наименование компании',
   unp: 'Введите УНП',
   unpFormat: 'УНП должен содержать 9 цифр',
+  responsible: 'Выберите ответственного',
   email: 'Укажите корректный E-mail',
   comment: 'Комментарий не должен превышать 500 символов',
 } as const;
@@ -45,6 +46,7 @@ export const FIELD_ORDER: readonly (keyof SupplierFormValues)[] = [
   'unp',
   'phone',
   'email',
+  'responsibleUserId',
   'comment',
   ...DETAIL_FIELDS,
 ];
@@ -55,6 +57,7 @@ export const API_FIELD_NAMES: Record<keyof SupplierFormValues, string> = {
   unp: 'unp',
   phone: 'phone',
   email: 'email',
+  responsibleUserId: 'responsible_user_id',
   comment: 'comment',
   regPostalCode: 'reg_postal_code',
   regCountry: 'reg_country',
@@ -82,6 +85,7 @@ export const EMPTY_SUPPLIER_FORM: SupplierFormValues = {
   unp: '',
   phone: '',
   email: '',
+  responsibleUserId: '',
   comment: '',
   regPostalCode: '',
   regCountry: '',
@@ -131,6 +135,11 @@ export function validateSupplierForm(values: SupplierFormValues): SupplierFormEr
     errors.phone = phoneError;
   }
 
+  // Ответственный обязателен: показывается общее сообщение об ошибке поля.
+  if (values.responsibleUserId.trim() === '') {
+    errors.responsibleUserId = SUPPLIER_FIELD_MESSAGES.responsible;
+  }
+
   const email = values.email.trim();
   if (email !== '' && !EMAIL_PATTERN.test(email)) {
     errors.email = SUPPLIER_FIELD_MESSAGES.email;
@@ -170,6 +179,7 @@ export function toSupplierFormValues(supplier: Supplier): SupplierFormValues {
     unp: supplier.unp,
     phone: toPhoneDigits(supplier.phone),
     email: supplier.email ?? '',
+    responsibleUserId: supplier.responsibleUserId ?? '',
     comment: supplier.comment ?? '',
   };
 
@@ -199,6 +209,7 @@ function toSupplierInput(values: SupplierFormValues) {
     unp: values.unp.trim(),
     phone: toPhoneValue(values.phone.trim()),
     email: optionalValue(values.email),
+    responsible_user_id: values.responsibleUserId.trim(),
     comment: optionalValue(values.comment),
     reg_postal_code: optionalValue(values.regPostalCode),
     reg_country: optionalValue(values.regCountry),

@@ -12,6 +12,7 @@ import type { FormEvent, MouseEvent as ReactMouseEvent, SyntheticEvent } from 'r
 
 import { fetchClient, fetchClients, fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import type { Client, LoadStatus, ResponsibleUser } from '../../../clients/types';
+import { useAuth } from '../../../auth/AuthContext';
 import { CreateClientModal } from '../../../clients/components/CreateClientModal/CreateClientModal';
 import { EditClientModal } from '../../../clients/components/EditClientModal/EditClientModal';
 import { formatClientName, formatClientPhone } from '../../../clients/utils/clientDisplay';
@@ -102,6 +103,10 @@ export function DealCreateModal({
   const titleRef = useRef<HTMLInputElement | null>(null);
   const potentialRef = useRef<HTMLInputElement | null>(null);
   const managerRef = useRef<HTMLSelectElement | null>(null);
+  /** Текущий пользователь: подставляется ответственным по умолчанию при создании. */
+  const { user } = useAuth();
+  const currentUserIdRef = useRef(user?.id ?? '');
+  currentUserIdRef.current = user?.id ?? '';
 
   const [title, setTitle] = useState('');
   /** Потенциал в BYN: строка поля ввода. Пустое поле — значение ещё не введено. */
@@ -209,8 +214,13 @@ export function DealCreateModal({
       if (signal?.aborted) return;
       setUsers(list);
       setUsersStatus('ready');
-      // Менеджер по умолчанию — пользователь, создающий сделку (первый в списке).
-      setManagerUserId((previous) => (previous === '' ? (list[0]?.id ?? '') : previous));
+      // Ответственный (менеджер) по умолчанию — текущий пользователь; если его
+      // нет в справочнике, подставляется первый пользователь списка.
+      const preferred = currentUserIdRef.current;
+      const fallback = list.some((item) => item.id === preferred)
+        ? preferred
+        : (list[0]?.id ?? '');
+      setManagerUserId((previous) => (previous === '' ? fallback : previous));
     } catch {
       if (signal?.aborted) return;
       setUsers([]);

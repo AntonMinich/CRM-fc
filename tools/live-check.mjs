@@ -7,6 +7,11 @@ const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 const page = await context.newPage();
 
+// Вход: разделы доступны только с активной сессией.
+await context.request.post(`${BASE}/api/auth/login`, {
+  data: { login: 'minich', password: '111111' },
+});
+
 const problems = [];
 page.on('console', (m) => {
   if (m.type() === 'error') problems.push(`console: ${m.text()}`);

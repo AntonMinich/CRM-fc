@@ -54,6 +54,10 @@ const browser = await chromium.launch();
 
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  // Вход: разделы CRM доступны только с активной сессией.
+  await page.context().request.post(`${server.url}/api/auth/login`, {
+    data: { login: 'minich', password: '111111' },
+  });
   const read = () =>
     page.evaluate(() => {
       const button = document.querySelector('#deals-crm');

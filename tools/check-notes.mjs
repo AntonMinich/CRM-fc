@@ -18,6 +18,7 @@ for (const suffix of ['', '-wal', '-shm']) {
 }
 
 const { startAppServer } = await import('../server/index.mjs');
+import { loginCookie } from './_auth.mjs';
 
 const results = [];
 let failed = 0;
@@ -33,11 +34,16 @@ const iso = (offset) => new Date(Date.now() + offset).toISOString();
 const OTHER_USER_ID = 'usr-check-notes-other';
 
 const app = await startAppServer({ port: 4177, host: '127.0.0.1' });
+// Все запросы API требуют сессии: входим один раз для всего прогона.
+const cookie = await loginCookie(app.url);
 
 async function api(method, path, body) {
   const response = await fetch(`${app.url}${path}`, {
     method,
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    headers: {
+      Cookie: cookie,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const payload = await response.json().catch(() => null);
@@ -55,7 +61,11 @@ function withDb(callback) {
 
 try {
   const users = await api('GET', '/api/users?selectableAsResponsible=true');
-  const userId = users.payload?.items?.[0]?.id ?? '';
+  // Справочник содержит всех пользователей: берём того, под кем открыта сессия.
+  const userId =
+    users.payload?.items?.find((item) => item.id === 'usr-minich-anton-andreevich')?.id ??
+    users.payload?.items?.[0]?.id ??
+    '';
 
   // --- Стикеры: значения по умолчанию и свободное место ---------------------
   const empty = await api('GET', '/api/notes/stickers');
@@ -192,7 +202,13 @@ try {
   withDb((db) => {
     const columns = db.prepare("PRAGMA table_info('users')").all().map((column) => column.name);
     const source = db.prepare('SELECT * FROM users LIMIT 1').get();
-    const row = { ...source, id: OTHER_USER_ID, last_name: 'Чужой', first_name: 'Пользователь' };
+    const row = {
+      ...source,
+      id: OTHER_USER_ID,
+      login: null,
+      last_name: 'Чужой',
+      first_name: 'Пользователь',
+    };
     db.prepare(
       `INSERT INTO users (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
     ).run(...columns.map((name) => row[name] ?? null));

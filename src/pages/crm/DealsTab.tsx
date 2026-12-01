@@ -4,6 +4,8 @@ import { CRMToolbar } from '../../features/crm/components/CRMToolbar/CRMToolbar'
 import { DealCreateModal } from '../../features/crm/components/DealCreateModal/DealCreateModal';
 import { KanbanBoard } from '../../features/crm/components/KanbanBoard/KanbanBoard';
 import { fetchDeals, type DealsFilter } from '../../features/crm/api/dealsApi';
+import { fetchResponsibleUsers } from '../../features/clients/api/clientsApi';
+import type { ResponsibleUser } from '../../features/clients/types';
 import { EMPTY_COLUMN_TOTALS } from '../../features/crm/config/columns';
 import {
   dealsCrmColumns,
@@ -93,10 +95,27 @@ export function DealsTab() {
   const debouncedSearch = useDebouncedValue(search, SEARCH_DELAY_MS);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  /** Отбор по ответственным: идентификаторы выбранных пользователей. */
+  const [responsible, setResponsible] = useState<string[]>([]);
+  /** Справочник пользователей для отбора по ответственному. */
+  const [users, setUsers] = useState<ResponsibleUser[]>([]);
+
+  // Справочник ответственных нужен отбору: загружается один раз при открытии.
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchResponsibleUsers(controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setUsers(list);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUsers([]);
+      });
+    return () => controller.abort();
+  }, []);
 
   const filters = useMemo<DealsFilter>(
-    () => ({ search: debouncedSearch.trim(), dateFrom, dateTo }),
-    [debouncedSearch, dateFrom, dateTo],
+    () => ({ search: debouncedSearch.trim(), dateFrom, dateTo, responsible }),
+    [debouncedSearch, dateFrom, dateTo, responsible],
   );
 
   const reload = useCallback(
@@ -125,9 +144,11 @@ export function DealsTab() {
     setSearch('');
     setDateFrom('');
     setDateTo('');
+    setResponsible([]);
   }, []);
 
-  const hasFilter = search.trim() !== '' || dateFrom !== '' || dateTo !== '';
+  const hasFilter =
+    search.trim() !== '' || dateFrom !== '' || dateTo !== '' || responsible.length > 0;
 
   const changeCrmType = useCallback((value: DealsCrmType) => {
     setCrmType(value);
@@ -183,6 +204,9 @@ export function DealsTab() {
         onDateFromChange={setDateFrom}
         dateTo={dateTo}
         onDateToChange={setDateTo}
+        responsible={responsible}
+        onResponsibleChange={setResponsible}
+        users={users}
         onReset={handleReset}
         hasFilter={hasFilter}
       />

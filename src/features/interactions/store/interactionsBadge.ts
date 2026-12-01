@@ -48,7 +48,7 @@ export async function refreshInteractionsOverdue(signal?: AbortSignal): Promise<
   const page = await fetchAllInteractions(
     {
       status: 'all',
-      responsible: 'all',
+      responsible: [],
       mine: true,
       ownerType: 'all',
       dateFrom: '',

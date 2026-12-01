@@ -3,6 +3,9 @@
  *
  * Контракт (раздел 11 ТЗ на клиентов и раздел 9 ТЗ на редактирование):
  *   GET   /api/health
+ *   POST  /api/auth/login — вход (логин и пароль), сессия в httpOnly-cookie
+ *   POST  /api/auth/logout — выход, сессия удаляется
+ *   GET   /api/auth/me — текущий пользователь (ФИО, логин)
  *   GET   /api/users?selectableAsResponsible=true
  *   GET   /api/clients?search=...&page=1&pageSize=50
  *   POST  /api/clients
@@ -58,6 +61,12 @@
  */
 
 import { getDb } from './db.mjs';
+import {
+  authenticate,
+  createSession,
+  deleteSession,
+  findSessionUser,
+} from './authRepository.mjs';
 import {
   createClient,
   findClientByPhone,
@@ -326,9 +335,73 @@ async function readJsonBody(req) {
   }
 }
 
+/** Имя сессионной cookie: токен сессии, доступен только серверу (HttpOnly). */
+const SESSION_COOKIE = 'fincode_session';
+
+/** Время жизни сессии: 30 суток. */
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+
+/** Токен сессии из заголовка Cookie или null. */
+function readSessionToken(req) {
+  const header = req.headers.cookie ?? '';
+  for (const part of header.split(';')) {
+    const trimmed = part.trim();
+    const eq = trimmed.indexOf('=');
+    if (eq === -1) continue;
+    if (trimmed.slice(0, eq) === SESSION_COOKIE) {
+      return decodeURIComponent(trimmed.slice(eq + 1));
+    }
+  }
+  return null;
+}
+
+/** Set-Cookie сессии; пустой токен и нулевой возраст удаляют cookie. */
+function sessionCookie(token, maxAgeSeconds) {
+  return `${SESSION_COOKIE}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+}
+
+/** Вход: логин и пароль. Ошибка одна — что именно неверно, не раскрывается. */
+async function handleLogin(req, res) {
+  const body = await readJsonBody(req);
+  const user = authenticate(
+    typeof body.login === 'string' ? body.login : '',
+    typeof body.password === 'string' ? body.password : '',
+  );
+  if (!user) {
+    throw new HttpError(401, 'Неверный логин или пароль');
+  }
+  const token = createSession(user.id);
+  sendJson(res, 200, user, { 'Set-Cookie': sessionCookie(token, SESSION_MAX_AGE_SECONDS) });
+}
+
+/** Выход: сессия удаляется, cookie очищается. */
+function handleLogout(req, res) {
+  deleteSession(readSessionToken(req));
+  sendJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
+}
+
+/** Текущий пользователь для интерфейса (ФИО и логин). */
+function handleCurrentUser(req, res) {
+  const user = findSessionUser(readSessionToken(req));
+  if (!user) throw new HttpError(401, 'Требуется авторизация');
+  sendJson(res, 200, user);
+}
+
 function handleListUsers(url, res) {
-  const onlySelectable = url.searchParams.get('selectableAsResponsible') !== 'false';
-  sendJson(res, 200, { items: listUsers({ onlySelectable }) });
+  // Ответственным может быть любой пользователь справочника: жёсткого списка нет.
+  sendJson(res, 200, { items: listUsers({ onlySelectable: false }) });
+}
+
+/**
+ * Идентификаторы ответственных из параметров отбора: `responsible=id1,id2`.
+ * Пустой список означает «все ответственные» — отбор не применяется.
+ */
+function readResponsibleIds(url) {
+  return url.searchParams
+    .getAll('responsible')
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
+    .filter((value) => value !== '' && value !== 'all');
 }
 
 function handleListClients(url, res) {
@@ -336,8 +409,9 @@ function handleListClients(url, res) {
   const page = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
   const pageSize = Number.parseInt(url.searchParams.get('pageSize') ?? '50', 10);
 
-  // Поиск (ФИО или телефон) применяется ко всему набору клиентов, затем пагинация.
-  const matched = filterClients(listAllClients(), query);
+  // Поиск (ФИО или телефон) и отбор по ответственным применяются ко всему
+  // набору клиентов, затем пагинация.
+  const matched = filterClients(listAllClients(), query, readResponsibleIds(url));
   sendJson(res, 200, paginate(matched, page, pageSize));
 }
 
@@ -466,8 +540,9 @@ function handleListSuppliers(url, res) {
   const page = Number.parseInt(url.searchParams.get('page') ?? '1', 10);
   const pageSize = Number.parseInt(url.searchParams.get('pageSize') ?? '50', 10);
 
-  // Поиск по наименованию применяется ко всему набору, затем пагинация.
-  const matched = filterSuppliers(listAllSuppliers(), query);
+  // Поиск по наименованию и отбор по ответственным применяются ко всему
+  // набору, затем пагинация.
+  const matched = filterSuppliers(listAllSuppliers(), query, readResponsibleIds(url));
   sendJson(res, 200, paginate(matched, page, pageSize));
 }
 
@@ -484,7 +559,7 @@ async function handleCreateSupplier(req, res) {
     }
   }
 
-  const validation = validateSupplierPayload(body);
+  const validation = validateSupplierPayload(body, { isResponsibleSelectable });
   if (!validation.ok) {
     throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
   }
@@ -519,7 +594,7 @@ async function handleUpdateSupplier(req, res, id) {
     }
   }
 
-  const validation = validateSupplierPayload(body);
+  const validation = validateSupplierPayload(body, { isResponsibleSelectable });
   if (!validation.ok) {
     throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
   }
@@ -858,7 +933,7 @@ function handleListAllInteractions(url, res) {
     200,
     listAllInteractions({
       status: params.get('status') ?? 'all',
-      responsible: params.get('responsible') ?? 'all',
+      responsible: readResponsibleIds(url),
       mine: params.get('mine') === 'true',
       ownerType: params.get('ownerType') ?? 'all',
       dateFrom: params.get('dateFrom'),
@@ -1305,7 +1380,9 @@ function handleListDeals(url, res) {
   const search = url.searchParams.get('search') ?? '';
   const dateFrom = (url.searchParams.get('dateFrom') ?? '').trim();
   const dateTo = (url.searchParams.get('dateTo') ?? '').trim();
-  sendJson(res, 200, { items: listDeals({ crmType, search, dateFrom, dateTo }) });
+  // Ответственный сделки — её менеджер.
+  const responsible = readResponsibleIds(url);
+  sendJson(res, 200, { items: listDeals({ crmType, search, dateFrom, dateTo, responsible }) });
 }
 
 /** Зависимости проверки полей сделки: клиент, менеджер, поставщик и справочники. */
@@ -1524,6 +1601,22 @@ export async function handleApiRequest(req, res, url) {
       getDb();
       sendJson(res, 200, { status: 'ok' });
       return true;
+    }
+    if (pathname === '/api/auth/login' && req.method === 'POST') {
+      await handleLogin(req, res);
+      return true;
+    }
+    if (pathname === '/api/auth/logout' && req.method === 'POST') {
+      handleLogout(req, res);
+      return true;
+    }
+    if (pathname === '/api/auth/me' && req.method === 'GET') {
+      handleCurrentUser(req, res);
+      return true;
+    }
+    // Остальные запросы API требуют активной сессии: без неё — 401.
+    if (!findSessionUser(readSessionToken(req))) {
+      throw new HttpError(401, 'Требуется авторизация');
     }
     if (pathname === '/api/users' && req.method === 'GET') {
       handleListUsers(url, res);

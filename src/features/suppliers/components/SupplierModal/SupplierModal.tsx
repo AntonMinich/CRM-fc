@@ -21,6 +21,9 @@ import type {
   SupplierContact,
   SupplierTab,
 } from '../../types';
+import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
+import type { ResponsibleUser } from '../../../clients/types';
+import { useAuth } from '../../../auth/AuthContext';
 import {
   DUPLICATE_UNP_MESSAGE,
   EMPTY_SUPPLIER_FORM,
@@ -111,6 +114,13 @@ export function SupplierModal({
   const originalRef = useRef(form.values);
   /** `updated_at` при открытии: сервер сравнивает его для защиты от чужих правок. */
   const expectedUpdatedAtRef = useRef('');
+  /** Текущий пользователь: подставляется ответственным по умолчанию при создании. */
+  const { user } = useAuth();
+  const currentUserIdRef = useRef(user?.id ?? '');
+  currentUserIdRef.current = user?.id ?? '';
+
+  const [users, setUsers] = useState<ResponsibleUser[]>([]);
+  const [usersStatus, setUsersStatus] = useState<LoadStatus>('loading');
 
   const [phase, setPhase] = useState<LoadStatus>(isCreate ? 'ready' : 'loading');
   const [reloadToken, setReloadToken] = useState(0);
@@ -132,6 +142,46 @@ export function SupplierModal({
   useEffect(() => {
     dialogRef.current?.showModal();
   }, []);
+
+  /** Справочник пользователей: нужен полю «Ответственный». */
+  const loadUsers = useCallback(async (signal?: AbortSignal) => {
+    setUsersStatus('loading');
+    try {
+      const list = await fetchResponsibleUsers(signal);
+      if (signal?.aborted) return;
+      setUsers(list);
+      setUsersStatus('ready');
+    } catch {
+      if (signal?.aborted) return;
+      setUsers([]);
+      setUsersStatus('error');
+    }
+  }, []);
+
+  // Справочник загружается один раз при открытии окна.
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadUsers(controller.signal);
+    return () => controller.abort();
+  }, [loadUsers]);
+
+  /**
+   * Создание: ответственный по умолчанию — текущий пользователь; если его нет в
+   * справочнике, подставляется первый пользователь списка. Подставленное значение
+   * изменением не считается — при закрытии окна подтверждение не запрашивается.
+   */
+  useEffect(() => {
+    if (!isCreate || usersStatus !== 'ready') return;
+    const preferred = currentUserIdRef.current;
+    const fallback = users.some((item) => item.id === preferred)
+      ? preferred
+      : (users[0]?.id ?? '');
+    if (fallback === '') return;
+    originalRef.current = { ...originalRef.current, responsibleUserId: fallback };
+    setValues((previous) =>
+      previous.responsibleUserId === '' ? { ...previous, responsibleUserId: fallback } : previous,
+    );
+  }, [isCreate, users, usersStatus, setValues]);
 
   // Создание: пустая форма, фокус на наименовании компании.
   useLayoutEffect(() => {
@@ -419,6 +469,9 @@ export function SupplierModal({
             form={form}
             disabled={submitting}
             onOpenDuplicate={handleOpenDuplicate}
+            users={users}
+            usersStatus={usersStatus}
+            onRetryUsers={() => void loadUsers()}
             contacts={{
               supplierId: isCreate ? null : supplierId,
               status: contactsStatus,
