@@ -995,8 +995,9 @@ function handleListAllInteractions(url, res) {
 }
 
 /** Наступившие напоминания текущего пользователя и сроки задач. */
-function handleListReminders(res) {
-  const userId = getCurrentUserId();
+function handleListReminders(res, actorUserId = null) {
+  // Напоминания и сроки задач считаются для вошедшего пользователя.
+  const userId = actorUserId ?? getCurrentUserId();
   if (!userId) {
     sendJson(res, 200, { items: [] });
     return;
@@ -1199,22 +1200,41 @@ function readTaskFilters(params) {
 }
 
 /** Список задач: поиск, фильтры и пагинация. */
-function handleListTasks(url, res) {
+function handleListTasks(url, res, actorUserId) {
   const filters = readTaskFilters(url.searchParams);
-  sendJson(res, 200, paginate(listTasks(filters), filters.page, filters.pageSize));
+  // «Мои задачи» — задачи вошедшего пользователя.
+  sendJson(
+    res,
+    200,
+    paginate(listTasks(filters, { currentUserId: actorUserId }), filters.page, filters.pageSize),
+  );
 }
 
 /** Список раздела: задачи и плановые взаимодействия вместе. */
-function handleListAgenda(url, res) {
+function handleListAgenda(url, res, actorUserId) {
   const params = url.searchParams;
   const filters = readTaskFilters(params);
   const column = params.get('column');
   if (column) {
     // Канбан: порция карточек одной колонки с общим числом элементов.
-    sendJson(res, 200, listAgendaColumn(filters, { column, offset: filters.offset, limit: filters.limit }));
+    sendJson(
+      res,
+      200,
+      listAgendaColumn(
+        filters,
+        { column, offset: filters.offset, limit: filters.limit },
+        { currentUserId: actorUserId },
+      ),
+    );
     return;
   }
-  sendJson(res, 200, params.get('view') === 'kanban' ? listAgendaKanban(filters) : listAgenda(filters));
+  sendJson(
+    res,
+    200,
+    params.get('view') === 'kanban'
+      ? listAgendaKanban(filters, { currentUserId: actorUserId })
+      : listAgenda(filters, { currentUserId: actorUserId }),
+  );
 }
 
 /** Карточка задачи. */
@@ -1225,7 +1245,7 @@ function handleGetTask(id, res) {
 }
 
 /** Проверка полей задачи: название и срок обязательны, срок не в прошлом. */
-function validateTaskPayload(body) {
+function validateTaskPayload(body, defaultResponsibleUserId = null) {
   const asText = (value) =>
     typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
   const fieldErrors = {};
@@ -1244,7 +1264,9 @@ function validateTaskPayload(body) {
 
   if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
 
-  const responsibleUserId = asText(body.responsible_user_id).trim() || getCurrentUserId();
+  // Ответственный по умолчанию — вошедший пользователь.
+  const responsibleUserId =
+    asText(body.responsible_user_id).trim() || defaultResponsibleUserId || getCurrentUserId();
   if (!isResponsibleSelectable(responsibleUserId)) {
     return { ok: false, fieldErrors: { responsible_user_id: 'Выберите ответственного' } };
   }
@@ -1265,9 +1287,9 @@ function validateTaskPayload(body) {
 }
 
 /** Создание задачи: контрагент и ответственный берутся из взаимодействия. */
-async function handleCreateTask(req, res) {
+async function handleCreateTask(req, res, actorUserId = null) {
   const body = await readJsonBody(req);
-  const validation = validateTaskPayload(body);
+  const validation = validateTaskPayload(body, actorUserId);
   if (!validation.ok) {
     throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
   }
@@ -1290,7 +1312,7 @@ async function handleCreateTask(req, res) {
     }
   }
 
-  const result = createTask(data, getCurrentUserId());
+  const result = createTask(data, actorUserId ?? getCurrentUserId());
   sendJson(res, 201, result.task);
 }
 
@@ -2117,12 +2139,12 @@ export async function handleApiRequest(req, res, url) {
 
     // Задачи: список, раздел «Задачи» и карточка.
     if (pathname === '/api/tasks' && req.method === 'GET') {
-      handleListTasks(url, res);
+      handleListTasks(url, res, sessionUser.id);
       return true;
     }
 
     if (pathname === '/api/tasks' && req.method === 'POST') {
-      await handleCreateTask(req, res);
+      await handleCreateTask(req, res, sessionUser.id);
       return true;
     }
 
@@ -2289,7 +2311,7 @@ export async function handleApiRequest(req, res, url) {
     }
 
     if (pathname === '/api/agenda' && req.method === 'GET') {
-      handleListAgenda(url, res);
+      handleListAgenda(url, res, sessionUser.id);
       return true;
     }
 
@@ -2389,7 +2411,7 @@ export async function handleApiRequest(req, res, url) {
 
     // Напоминания регистрируются до шаблона /api/interactions/{id}.
     if (pathname === '/api/interactions/reminders' && req.method === 'GET') {
-      handleListReminders(res);
+      handleListReminders(res, sessionUser.id);
       return true;
     }
 
