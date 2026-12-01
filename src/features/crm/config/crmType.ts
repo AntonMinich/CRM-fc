@@ -127,6 +127,11 @@ export function dealLeaseItemRequired(crmType: DealsCrmType, status: string): bo
   return dealScheduleAvailable(crmType, status) && status !== DEALS_LOSS_STATUS;
 }
 
+/** Этап «Комитет» выбранной CRM: у «Иных» такого этапа нет. */
+export function dealCommitteeStageId(crmType: DealsCrmType): string | null {
+  return allColumns(crmType).find((column) => column.title === 'Комитет')?.id ?? null;
+}
+
 
 /** Значение по умолчанию и ключ сохранения выбора в браузере. */
 export const DEFAULT_DEALS_CRM: DealsCrmType = 'auto';

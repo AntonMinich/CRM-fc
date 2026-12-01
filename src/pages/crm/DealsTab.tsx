@@ -3,11 +3,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CRMToolbar } from '../../features/crm/components/CRMToolbar/CRMToolbar';
 import { DealCreateModal } from '../../features/crm/components/DealCreateModal/DealCreateModal';
 import { KanbanBoard } from '../../features/crm/components/KanbanBoard/KanbanBoard';
-import { fetchDeals, updateDeal, type DealsFilter } from '../../features/crm/api/dealsApi';
+import {
+  DealApiError,
+  fetchDeals,
+  updateDeal,
+  type DealsFilter,
+} from '../../features/crm/api/dealsApi';
 import { fetchResponsibleUsers } from '../../features/clients/api/clientsApi';
 import type { ResponsibleUser } from '../../features/clients/types';
 import { EMPTY_COLUMN_TOTALS } from '../../features/crm/config/columns';
 import {
+  dealCommitteeStageId,
   dealLeaseItemRequired,
   dealScheduleStageId,
   dealsCrmColumns,
@@ -237,6 +243,14 @@ export function DealsTab() {
         return;
       }
 
+      // Этап «Комитет» требует действующий график: без него карточка открывается
+      // на вкладке «График», чтобы график можно было сформировать.
+      if (dealCommitteeStageId(crmType) === status && target.activeScheduleValue === null) {
+        setOpenTab('schedule');
+        setEditDeal(target);
+        return;
+      }
+
       try {
         const { contract } = await updateDeal(dealId, {
           title: target.title,
@@ -267,7 +281,13 @@ export function DealsTab() {
         }
         void reload(crmType, filters);
       } catch (error) {
-        setNotice(error instanceof Error ? error.message : 'Не удалось изменить статус сделки');
+        // Причина отклонения перехода показывается точнее общего сообщения.
+        const fieldMessage =
+          error instanceof DealApiError ? (error.fieldErrors?.status ?? null) : null;
+        setNotice(
+          fieldMessage ??
+            (error instanceof Error ? error.message : 'Не удалось изменить статус сделки'),
+        );
       }
     },
     [applyContractNotice, crmType, deals, filters, reload],

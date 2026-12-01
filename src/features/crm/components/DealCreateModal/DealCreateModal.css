@@ -92,7 +92,18 @@
   border-color: var(--border);
 }
 
+/* Вкладка «Предмет лизинга»: марка и модель — в одной строке, год выпуска и
+   пробег — в следующей. Шесть колонок: 3 + 3, как на главной вкладке. */
+.client-form__fields--lease-item {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px var(--field-padding-x);
+}
+
 @media (max-width: 559px) {
+  .client-form__fields--lease-item {
+    grid-template-columns: 1fr;
+  }
+
   .deal-form__client-row {
     flex-wrap: wrap;
   }
