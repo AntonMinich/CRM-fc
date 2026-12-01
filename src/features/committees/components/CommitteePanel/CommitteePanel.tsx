@@ -148,12 +148,12 @@ export function CommitteePanel() {
   }, []);
 
   /**
-   * Просмотр чатов в карточке: отметка о непросмотренных сообщениях в списке
-   * снимается сразу — без перезагрузки страницы.
+   * Непрочитанные сообщения изменились: отметка в списке комитетов обновляется
+   * сразу — без перезагрузки страницы.
    */
-  const handleUnreadCleared = useCallback((committeeId: string) => {
+  const handleUnreadChange = useCallback((committeeId: string, unread: number) => {
     setItems((current) =>
-      current.map((item) => (item.id === committeeId ? { ...item, unreadMessages: 0 } : item)),
+      current.map((item) => (item.id === committeeId ? { ...item, unreadMessages: unread } : item)),
     );
   }, []);
 
@@ -357,7 +357,7 @@ export function CommitteePanel() {
       <CommitteeCardModal
         committeeId={openId}
         onClose={() => setOpenId(null)}
-        onUnreadCleared={handleUnreadCleared}
+        onUnreadChange={handleUnreadChange}
       />
     </div>
   );

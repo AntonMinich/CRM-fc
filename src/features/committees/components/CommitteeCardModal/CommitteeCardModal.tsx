@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import { useAuth } from '../../../auth/AuthContext';
+import { CommitteeChat } from './CommitteeChat';
 import {
   dealSchedulePdfUrl,
   fetchDealScheduleDetails,
@@ -21,12 +22,11 @@ import '../../../clients/components/ClientForm/ClientForm.css';
 import {
   CommitteeApiError,
   fetchCommittee,
-  markCommitteeChatRead,
   saveCommitteeVote,
   sendCommitteeMessage,
 } from '../../api/committeesApi';
 import type {
-  CommitteeChat,
+  CommitteeChat as CommitteeChatName,
   CommitteeCondition,
   CommitteeDecision,
   CommitteeDetails,
@@ -46,8 +46,8 @@ interface CommitteeCardModalProps {
   /** Идентификатор открытого комитета; null — окно закрыто. */
   committeeId: string | null;
   onClose: () => void;
-  /** Просмотр чатов: в списке комитетов отметка о новых сообщениях снимается сразу. */
-  onUnreadCleared?: (committeeId: string) => void;
+  /** Непрочитанные сообщения изменились: отметка в списке комитетов обновляется. */
+  onUnreadChange?: (committeeId: string, unread: number) => void;
 }
 
 /** Сумма снимка без кода валюты: валюта указана в подписи. */
@@ -58,7 +58,7 @@ function amount(value: number): string {
 export function CommitteeCardModal({
   committeeId,
   onClose,
-  onUnreadCleared,
+  onUnreadChange,
 }: CommitteeCardModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   /** Текущий пользователь: его сообщения в чатах показываются справа. */
@@ -78,11 +78,11 @@ export function CommitteeCardModal({
     details: DealScheduleDetails | null;
   } | null>(null);
   /** Черновики сообщений чатов. */
-  const [drafts, setDrafts] = useState<Record<CommitteeChat, string>>({
+  const [drafts, setDrafts] = useState<Record<CommitteeChatName, string>>({
     members: '',
     general: '',
   });
-  const [chatBusy, setChatBusy] = useState<CommitteeChat | null>(null);
+  const [chatBusy, setChatBusy] = useState<CommitteeChatName | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
 
   // Нативный <dialog>: открытие и закрытие окна.
@@ -152,7 +152,7 @@ export function CommitteeCardModal({
     }
   };
 
-  const handleSend = async (chat: CommitteeChat) => {
+  const handleSend = async (chat: CommitteeChatName) => {
     if (!committee || chatBusy) return;
     const body = drafts[chat].trim();
     if (body === '') {
@@ -217,23 +217,17 @@ export function CommitteeCardModal({
   /** Новые сообщения в видимых чатах: показываются у вкладки «Чаты». */
   const unreadTotal = (committee?.unread.members ?? 0) + (committee?.unread.general ?? 0);
 
-  /** Открытие вкладки «Чаты»: видимые чаты отмечаются прочитанными. */
-  const markChatsRead = async () => {
-    if (!committee) return;
-    const chats: CommitteeChat[] = committee.access.canViewMembersChat
-      ? ['members', 'general']
-      : ['general'];
-    try {
-      await Promise.all(chats.map((chat) => markCommitteeChatRead(committee.id, chat)));
-      setCommittee((current) =>
-        current ? { ...current, unread: { members: 0, general: 0 } } : current,
-      );
-      // Отметка в списке комитетов снимается сразу, без перезагрузки страницы.
-      onUnreadCleared?.(committee.id);
-    } catch {
-      /* счётчик обновится при следующем открытии карточки */
-    }
-  };
+  /** Показанные сообщения отмечены прочитанными: счётчик чата обновляется. */
+  const handleChatRead = useCallback((chat: CommitteeChatName, unread: number) => {
+    setCommittee((current) =>
+      current ? { ...current, unread: { ...current.unread, [chat]: unread } } : current,
+    );
+  }, []);
+
+  // Изменение счётчиков сразу отражается в списке комитетов.
+  useEffect(() => {
+    if (committee) onUnreadChange?.(committee.id, unreadTotal);
+  }, [committee, unreadTotal, onUnreadChange]);
 
   return (
     <dialog
@@ -289,11 +283,7 @@ export function CommitteeCardModal({
                 aria-selected={activeTab === tab.id}
                 aria-controls={`committee-panel-${tab.id}`}
                 tabIndex={activeTab === tab.id ? 0 : -1}
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  // Открытие чатов отмечает сообщения прочитанными у пользователя.
-                  if (tab.id === 'chats') void markChatsRead();
-                }}
+                onClick={() => setActiveTab(tab.id)}
               >
                 {tab.label}
                 {tab.id === 'chats' && unreadTotal > 0 ? (
@@ -583,70 +573,29 @@ export function CommitteeCardModal({
               {(committee.access.canViewMembersChat
                 ? (['general', 'members'] as const)
                 : (['general'] as const)
-              ).map((chat) => {
-                const canWrite =
-                  chat === 'members'
-                    ? committee.access.canWriteMembersChat
-                    : committee.access.canWriteGeneralChat;
-                const messages = committee.messages[chat];
-                return (
-                  <section className="committee-card__chat" key={chat}>
-                    <h3 className="committee-card__heading">{COMMITTEE_CHAT_LABELS[chat]}</h3>
-                    <ul className="committee-card__messages">
-                      {messages.map((message) => (
-                        <li
-                          className={`committee-card__message${
-                            message.userId === user?.id ? ' committee-card__message--own' : ''
-                          }`}
-                          key={message.id}
-                        >
-                          <span className="committee-card__message-head">
-                            {message.authorFullName} · {formatCommitteeMoment(message.createdAt)}
-                          </span>
-                          <span className="committee-card__message-text">{message.body}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    {messages.length === 0 ? (
-                      <p className="committee-card__note">Сообщений пока нет</p>
-                    ) : null}
-                    <div className="committee-card__message-form">
-                      <textarea
-                        className="client-field__input client-field__textarea client-field__textarea--compact"
-                        value={drafts[chat]}
-                        onChange={(event) => {
-                          setDrafts((current) => ({ ...current, [chat]: event.target.value }));
-                          setChatError(null);
-                        }}
-                        onKeyDown={(event) => {
-                          // Enter отправляет сообщение, Shift+Enter переносит строку.
-                          if (event.key === 'Enter' && !event.shiftKey) {
-                            event.preventDefault();
-                            void handleSend(chat);
-                          }
-                        }}
-                        rows={2}
-                        maxLength={1000}
-                        placeholder={
-                          canWrite
-                            ? 'Сообщение: Enter — отправить, Shift+Enter — новая строка'
-                            : 'После итога переписка доступна только для чтения'
-                        }
-                        aria-label={`Сообщение: ${COMMITTEE_CHAT_LABELS[chat]}`}
-                        disabled={!canWrite || chatBusy !== null}
-                      />
-                      <button
-                        type="button"
-                        className="client-button client-button--secondary"
-                        onClick={() => void handleSend(chat)}
-                        disabled={!canWrite || chatBusy !== null}
-                      >
-                        {chatBusy === chat ? 'Отправка…' : 'Отправить'}
-                      </button>
-                    </div>
-                  </section>
-                );
-              })}
+              ).map((chat) => (
+                <CommitteeChat
+                  key={`${committee.id}-${chat}`}
+                  committeeId={committee.id}
+                  chat={chat}
+                  title={COMMITTEE_CHAT_LABELS[chat]}
+                  messages={committee.messages[chat]}
+                  currentUserId={user?.id ?? null}
+                  canWrite={
+                    chat === 'members'
+                      ? committee.access.canWriteMembersChat
+                      : committee.access.canWriteGeneralChat
+                  }
+                  busy={chatBusy === chat}
+                  draft={drafts[chat]}
+                  onDraftChange={(value) => {
+                    setDrafts((current) => ({ ...current, [chat]: value }));
+                    setChatError(null);
+                  }}
+                  onSend={() => void handleSend(chat)}
+                  onRead={(unread) => handleChatRead(chat, unread)}
+                />
+              ))}
             </div>
 
 

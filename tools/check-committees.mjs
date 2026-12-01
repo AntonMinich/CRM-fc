@@ -817,7 +817,7 @@ try {
   );
 
   // --- Непросмотренные сообщения ---------------------------------------------
-  await api(VOTER_2, 'POST', `/api/committees/${initiatorId}/messages`, {
+  const memberMessage = await api(VOTER_2, 'POST', `/api/committees/${initiatorId}/messages`, {
     chat: 'members',
     body: 'Голосую за',
   });
@@ -831,18 +831,35 @@ try {
     `${beforeRead.payload?.unread?.members}/${beforeRead.payload?.unread?.general}/${authorCard.payload?.unread?.members}`,
   );
 
-  await api(VOTER_3, 'POST', `/api/committees/${initiatorId}/messages/read`, { chat: 'general' });
+  // Прочитанным считается только то, что попало в зону отображения: клиент
+  // присылает показанные сообщения, остальные остаются непрочитанными.
+  const generalMessages = beforeRead.payload?.messages?.general ?? [];
+  const generalId = generalMessages[generalMessages.length - 1]?.id;
+  const partialRead = await api(VOTER_3, 'POST', `/api/committees/${initiatorId}/messages/read`, {
+    chat: 'general',
+    message_ids: [generalId],
+  });
   const afterRead = await api(VOTER_3, 'GET', `/api/committees/${initiatorId}`);
   const otherCard = await api(VOTER_2, 'GET', `/api/committees/${initiatorId}`);
   check(
-    afterRead.payload?.unread?.general === 0 && otherCard.payload?.unread?.general === 1,
-    'Прочтение одним участником не влияет на других',
+    partialRead.payload?.unread === 0 &&
+      afterRead.payload?.unread?.general === 0 &&
+      otherCard.payload?.unread?.general === 1,
+    'Отметка показанного сообщения не влияет на других',
     `${afterRead.payload?.unread?.general}/${otherCard.payload?.unread?.general}`,
+  );
+  check(
+    afterRead.payload?.unread?.members === 1,
+    'Непоказанные сообщения остаются непрочитанными',
+    `чат участников: ${afterRead.payload?.unread?.members}`,
   );
 
   const listBeforeRead = await api(VOTER_3, 'GET', '/api/committees');
   const rowBeforeRead = (listBeforeRead.payload?.items ?? []).find((item) => item.id === initiatorId);
-  await api(VOTER_3, 'POST', `/api/committees/${initiatorId}/messages/read`, { chat: 'members' });
+  await api(VOTER_3, 'POST', `/api/committees/${initiatorId}/messages/read`, {
+    chat: 'members',
+    message_ids: [memberMessage.payload.id],
+  });
   const listAfterRead = await api(VOTER_3, 'GET', '/api/committees');
   const rowAfterRead = (listAfterRead.payload?.items ?? []).find((item) => item.id === initiatorId);
   check(

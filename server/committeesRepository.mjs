@@ -469,40 +469,51 @@ export function committeeUnreadTotal(committeeId, userId) {
 }
 
 /**
- * Непрочитанные сообщения чата: чужие сообщения после отметки просмотра.
- * Отметка хранится по пользователю, поэтому у каждого свой счётчик.
+ * Непрочитанные сообщения чата: чужие сообщения без отметки просмотра.
+ * Отметка хранится по сообщению, поэтому у каждого свой счётчик, а непоказанные
+ * сообщения остаются непрочитанными.
  */
 export function committeeChatUnread(committeeId, chat, userId) {
   if (!userId) return 0;
-  const db = getDb();
-  const row = db
-    .prepare(
-      'SELECT read_at FROM committee_chat_reads WHERE committee_id = ? AND chat = ? AND user_id = ?',
-    )
-    .get(committeeId, chat, userId);
-  const readAt = row?.read_at ?? '';
   return (
-    db
+    getDb()
       .prepare(
         `SELECT COUNT(*) AS n
-           FROM committee_messages
-          WHERE committee_id = ? AND chat = ? AND user_id <> ? AND created_at > ?`,
+           FROM committee_messages m
+          WHERE m.committee_id = ? AND m.chat = ? AND m.user_id <> ?
+            AND NOT EXISTS (
+                  SELECT 1
+                    FROM committee_message_reads r
+                   WHERE r.message_id = m.id AND r.user_id = ?
+                )`,
       )
-      .get(committeeId, chat, userId, readAt)?.n ?? 0
+      .get(committeeId, chat, userId, userId)?.n ?? 0
   );
 }
 
-/** Отметка чата прочитанным: время просмотра сохраняется для пользователя. */
-export function markCommitteeChatRead(committeeId, chat, userId) {
-  if (!userId) return false;
-  getDb()
-    .prepare(
-      `INSERT INTO committee_chat_reads (committee_id, chat, user_id, read_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT (committee_id, chat, user_id) DO UPDATE SET read_at = excluded.read_at`,
-    )
-    .run(committeeId, chat, userId, new Date().toISOString());
-  return true;
+/**
+ * Отметка сообщений прочитанными: только те, что попали в зону отображения.
+ * Свои сообщения и сообщения другого чата не отмечаются.
+ *
+ * @returns {number} сколько сообщений чата осталось непрочитанными
+ */
+export function markCommitteeMessagesRead(committeeId, chat, messageIds, userId) {
+  if (!userId) return 0;
+  const ids = (Array.isArray(messageIds) ? messageIds : []).filter(
+    (id) => typeof id === 'string' && id.trim() !== '',
+  );
+  const db = getDb();
+  const now = new Date().toISOString();
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO committee_message_reads (message_id, user_id, read_at)
+     SELECT m.id, ?, ?
+       FROM committee_messages m
+      WHERE m.id = ? AND m.committee_id = ? AND m.chat = ? AND m.user_id <> ?`,
+  );
+  for (const id of ids) {
+    insert.run(userId, now, id, committeeId, chat, userId);
+  }
+  return committeeChatUnread(committeeId, chat, userId);
 }
 
 /** Журнал комитета: от новых к старым. */

@@ -472,12 +472,14 @@ export async function fetchCommitteeLog(signal?: AbortSignal): Promise<Committee
 }
 
 /**
- * Отметка чата прочитанным: счётчик новых сообщений обнуляется у пользователя,
- * у остальных участников он остаётся своим.
+ * Отметка прочитанными показанных сообщений: клиент присылает только те
+ * сообщения, которые попали в зону отображения. Возвращает, сколько сообщений
+ * чата осталось непрочитанными.
  */
-export async function markCommitteeChatRead(
+export async function markCommitteeMessagesRead(
   id: string,
   chat: CommitteeChat,
+  messageIds: string[],
   signal?: AbortSignal,
 ): Promise<number> {
   const dto = await request<{ unread?: number }>(
@@ -485,7 +487,7 @@ export async function markCommitteeChatRead(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat }),
+      body: JSON.stringify({ chat, message_ids: messageIds }),
       signal,
     },
   );

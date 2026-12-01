@@ -211,7 +211,7 @@ import {
   listCommittees,
   listCommitteeMembers,
   listCommitteeSubstitutions,
-  markCommitteeChatRead,
+  markCommitteeMessagesRead,
   updateCommitteeMember,
   updateCommitteeSubstitution,
   COMMITTEE_CHAT_GENERAL,
@@ -1931,7 +1931,10 @@ function handleGetCommittee(res, id, actorUserId) {
   sendJson(res, 200, committeePayload(committee, actorUserId));
 }
 
-/** Отметка чата прочитанным: у каждого пользователя свой счётчик новых. */
+/**
+ * Отметка прочитанными показанных сообщений: клиент присылает те, что попали
+ * в зону отображения, — непоказанные остаются непрочитанными.
+ */
 async function handleCommitteeChatRead(req, res, id, actorUserId) {
   const committee = getCommitteeById(id);
   if (!committee) throw new HttpError(404, 'Комитет не найден');
@@ -1948,8 +1951,9 @@ async function handleCommitteeChatRead(req, res, id, actorUserId) {
     throw new HttpError(403, 'Чат участников комитета недоступен');
   }
 
-  markCommitteeChatRead(id, chat, actorUserId);
-  sendJson(res, 200, { chat, unread: committeeChatUnread(id, chat, actorUserId) });
+  const messageIds = Array.isArray(body.message_ids) ? body.message_ids : [];
+  const unread = markCommitteeMessagesRead(id, chat, messageIds, actorUserId);
+  sendJson(res, 200, { chat, unread });
 }
 
 /** Голос участника: только участники комитета и только до принятого итога. */
