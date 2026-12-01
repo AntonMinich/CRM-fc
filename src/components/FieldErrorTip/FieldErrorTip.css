@@ -20,6 +20,57 @@
   outline-offset: 2px;
 }
 
+/* Обёртка поля со значком ошибки: значок внутри поля, у правого края. */
+.field-error-tip__control {
+  position: relative;
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Поле занимает всю ширину обёртки. */
+.field-error-tip__control .client-field__input {
+  width: 100%;
+}
+
+.field-error-tip__control > .field-error-tip__icon {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+}
+
+/* Поля со встроенными иконками: значок левее календаря и стрелки списка. */
+.field-error-tip__control--date > .field-error-tip__icon {
+  right: 34px;
+}
+
+.field-error-tip__control--select > .field-error-tip__icon {
+  right: 30px;
+}
+
+/* Поле с иконкой открытия карточки (поиск): значок левее неё. */
+.field-error-tip__control--search > .field-error-tip__icon {
+  right: 40px;
+}
+
+/* Место под значок: вводимый текст не перекрывается. */
+.field-error-tip__control--invalid .client-field__input {
+  padding-right: 36px;
+}
+
+.field-error-tip__control--date.field-error-tip__control--invalid .client-field__input {
+  padding-right: 62px;
+}
+
+.field-error-tip__control--select.field-error-tip__control--invalid .client-field__input {
+  padding-right: 56px;
+}
+
+.field-error-tip__control--search.field-error-tip__control--invalid .client-field__input {
+  padding-right: 64px;
+}
+
 /* Подсказка поверх интерфейса: не участвует в раскладке и не обрезается. */
 .field-error-tip__bubble {
   position: fixed;
@@ -39,4 +90,9 @@
   word-break: break-word;
   overflow-wrap: anywhere;
   pointer-events: none;
+}
+
+/* Подсказка со ссылкой на дубль: остаётся открытой при наведении на неё. */
+.field-error-tip__bubble--interactive {
+  pointer-events: auto;
 }

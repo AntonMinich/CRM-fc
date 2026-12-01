@@ -23,6 +23,7 @@ import {
   movePhoneCaretAfterPrefix,
 } from '../../../clients/utils/phone';
 import type { SupplierFormApi } from './useSupplierForm';
+import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import '../../../clients/components/ClientForm/ClientForm.css';
 
 /** Часть идентификатора поля (kebab-case, как в макете). */
@@ -98,6 +99,11 @@ export function SupplierFormFields({
   const fieldId = (field: keyof SupplierFormValues) => `${idPrefix}-${FIELD_SLUGS[field]}`;
   const errorId = (field: keyof SupplierFormValues) => `${idPrefix}-${field}-error`;
   const fieldError = (field: keyof SupplierFormValues) => form.errors[field];
+  /** Обёртка поля со значком ошибки: значок показывается только при ошибке. */
+  const controlClass = (field: keyof SupplierFormValues, modifier = '') =>
+    `field-error-tip__control${modifier}${
+      fieldError(field) ? ' field-error-tip__control--invalid' : ''
+    }`;
   /** Найденный поставщик с таким же УНП: наименование показывается ссылкой. */
   const unpDuplicate = form.unpDuplicate;
 
@@ -176,80 +182,73 @@ export function SupplierFormFields({
           <span className="client-field__label">
             Полное наименование компании <span className="client-field__required">*</span>
           </span>
-          <input
-            id={fieldId('name')}
-            className="client-field__input"
-            ref={form.refs.name}
-            value={form.values.name}
-            onChange={(event) => form.updateField('name', event.target.value)}
-            // Подсказка видна, пока поле пустое и без фокуса; значением не является.
-            placeholder={nameFocused ? undefined : NAME_PLACEHOLDER}
-            onFocus={() => setNameFocused(true)}
-            onBlur={() => setNameFocused(false)}
-            maxLength={SUPPLIER_LIMITS.name}
-            required
-            aria-required="true"
-            aria-invalid={Boolean(fieldError('name'))}
-            aria-describedby={fieldError('name') ? errorId('name') : undefined}
-            disabled={disabled}
-          />
-          {fieldError('name') ? (
-            <span className="client-field__error" id={errorId('name')}>
-              {fieldError('name')}
-            </span>
-          ) : null}
+          <span className={controlClass('name')}>
+            <input
+              id={fieldId('name')}
+              className="client-field__input"
+              ref={form.refs.name}
+              value={form.values.name}
+              onChange={(event) => form.updateField('name', event.target.value)}
+              // Подсказка видна, пока поле пустое и без фокуса; значением не является.
+              placeholder={nameFocused ? undefined : NAME_PLACEHOLDER}
+              onFocus={() => setNameFocused(true)}
+              onBlur={() => setNameFocused(false)}
+              maxLength={SUPPLIER_LIMITS.name}
+              required
+              aria-required="true"
+              aria-invalid={Boolean(fieldError('name'))}
+              aria-describedby={fieldError('name') ? errorId('name') : undefined}
+              disabled={disabled}
+            />
+            <FieldErrorTip id={errorId('name')} message={fieldError('name') ?? null} />
+          </span>
         </label>
 
         <label className="client-field client-field--span-2" htmlFor={fieldId('unp')}>
           <span className="client-field__label">
             УНП <span className="client-field__required">*</span>
           </span>
-          <input
-            id={fieldId('unp')}
-            className="client-field__input"
-            ref={form.refs.unp}
-            value={form.values.unp}
-            inputMode="numeric"
-            autoComplete="off"
-            // В поле допускаются только цифры, длина ограничена девятью знаками.
-            onChange={(event) =>
-              form.updateField(
-                'unp',
-                event.target.value.replace(/\D/g, '').slice(0, SUPPLIER_LIMITS.unp),
-              )
-            }
-            maxLength={SUPPLIER_LIMITS.unp}
-            required
-            aria-required="true"
-            aria-invalid={Boolean(fieldError('unp'))}
-            aria-describedby={fieldError('unp') ? errorId('unp') : undefined}
-            disabled={disabled}
-          />
-          {fieldError('unp') ? (
-            <span className="client-field__error" id={errorId('unp')}>
+          <span className={controlClass('unp')}>
+            <input
+              id={fieldId('unp')}
+              className="client-field__input"
+              ref={form.refs.unp}
+              value={form.values.unp}
+              inputMode="numeric"
+              autoComplete="off"
+              // В поле допускаются только цифры, длина ограничена девятью знаками.
+              onChange={(event) =>
+                form.updateField(
+                  'unp',
+                  event.target.value.replace(/\D/g, '').slice(0, SUPPLIER_LIMITS.unp),
+                )
+              }
+              maxLength={SUPPLIER_LIMITS.unp}
+              required
+              aria-required="true"
+              aria-invalid={Boolean(fieldError('unp'))}
+              aria-describedby={fieldError('unp') ? errorId('unp') : undefined}
+              disabled={disabled}
+            />
+            <FieldErrorTip id={errorId('unp')} message={fieldError('unp') ?? null}>
               {unpDuplicate ? (
-                <>
-                  {fieldError('unp')}
-                  <button
-                    type="button"
-                    className="client-field__link"
-                    onClick={() => onOpenDuplicate?.(unpDuplicate.id)}
-                  >
-                    {unpDuplicate.name}
-                  </button>
-                </>
-              ) : (
-                fieldError('unp')
-              )}
-            </span>
-          ) : null}
+                <button
+                  type="button"
+                  className="client-field__link"
+                  onClick={() => onOpenDuplicate?.(unpDuplicate.id)}
+                >
+                  {unpDuplicate.name}
+                </button>
+              ) : null}
+            </FieldErrorTip>
+          </span>
         </label>
 
         <label className="client-field client-field--span-3" htmlFor={fieldId('phone')}>
           <span className="client-field__label">
             Телефон <span className="client-field__required">*</span>
           </span>
-          <span className="client-field__phone">
+          <span className={`client-field__phone ${controlClass('phone')}`}>
             <input
               id={fieldId('phone')}
               className="client-field__input"
@@ -275,56 +274,48 @@ export function SupplierFormFields({
               <span className="client-field__phone-ghost-typed">{phoneValue}</span>
               {phoneGhostTail}
             </span>
+            <FieldErrorTip id={errorId('phone')} message={fieldError('phone') ?? null} />
           </span>
-          {fieldError('phone') ? (
-            <span className="client-field__error" id={errorId('phone')}>
-              {fieldError('phone')}
-            </span>
-          ) : null}
         </label>
 
         <label className="client-field client-field--span-3" htmlFor={fieldId('email')}>
           <span className="client-field__label">E-mail</span>
-          <input
-            id={fieldId('email')}
-            className="client-field__input"
-            ref={form.refs.email}
-            type="email"
-            value={form.values.email}
-            onChange={(event) => form.updateField('email', event.target.value)}
-            autoComplete="email"
-            maxLength={SUPPLIER_LIMITS.email}
-            aria-invalid={Boolean(fieldError('email'))}
-            aria-describedby={fieldError('email') ? errorId('email') : undefined}
-            disabled={disabled}
-          />
-          {fieldError('email') ? (
-            <span className="client-field__error" id={errorId('email')}>
-              {fieldError('email')}
-            </span>
-          ) : null}
+          <span className={controlClass('email')}>
+            <input
+              id={fieldId('email')}
+              className="client-field__input"
+              ref={form.refs.email}
+              type="email"
+              value={form.values.email}
+              onChange={(event) => form.updateField('email', event.target.value)}
+              autoComplete="email"
+              maxLength={SUPPLIER_LIMITS.email}
+              aria-invalid={Boolean(fieldError('email'))}
+              aria-describedby={fieldError('email') ? errorId('email') : undefined}
+              disabled={disabled}
+            />
+            <FieldErrorTip id={errorId('email')} message={fieldError('email') ?? null} />
+          </span>
         </label>
 
         {/* Комментарий: необязательное многострочное поле, как в карточке клиента. */}
         <label className="client-field client-field--span-6" htmlFor={fieldId('comment')}>
           <span className="client-field__label">Комментарий</span>
-          <textarea
-            id={fieldId('comment')}
-            className="client-field__input client-field__textarea client-field__textarea--compact"
-            ref={form.refs.comment}
-            value={form.values.comment}
-            onChange={(event) => form.updateField('comment', event.target.value)}
-            rows={3}
-            maxLength={SUPPLIER_LIMITS.comment}
-            aria-invalid={Boolean(fieldError('comment'))}
-            aria-describedby={fieldError('comment') ? errorId('comment') : undefined}
-            disabled={disabled}
-          />
-          {fieldError('comment') ? (
-            <span className="client-field__error" id={errorId('comment')}>
-              {fieldError('comment')}
-            </span>
-          ) : null}
+          <span className={controlClass('comment')}>
+            <textarea
+              id={fieldId('comment')}
+              className="client-field__input client-field__textarea client-field__textarea--compact"
+              ref={form.refs.comment}
+              value={form.values.comment}
+              onChange={(event) => form.updateField('comment', event.target.value)}
+              rows={3}
+              maxLength={SUPPLIER_LIMITS.comment}
+              aria-invalid={Boolean(fieldError('comment'))}
+              aria-describedby={fieldError('comment') ? errorId('comment') : undefined}
+              disabled={disabled}
+            />
+            <FieldErrorTip id={errorId('comment')} message={fieldError('comment') ?? null} />
+          </span>
           <span className="client-field__counter">
             {form.values.comment.length} / {SUPPLIER_LIMITS.comment}
           </span>
@@ -391,27 +382,25 @@ export function SupplierFormFields({
                       key={field}
                     >
                       <span className="client-field__label">{label}</span>
-                      <input
-                        id={fieldId(field)}
-                        className="client-field__input"
-                        ref={form.refs[field]}
-                        value={form.values[field]}
-                        onChange={(event) =>
-                          form.updateField(
-                            field,
-                            upper ? event.target.value.toUpperCase() : event.target.value,
-                          )
-                        }
-                        maxLength={DETAIL_LIMITS[field]}
-                        aria-invalid={Boolean(fieldError(field))}
-                        aria-describedby={fieldError(field) ? errorId(field) : undefined}
-                        disabled={disabled || locked}
-                      />
-                      {fieldError(field) ? (
-                        <span className="client-field__error" id={errorId(field)}>
-                          {fieldError(field)}
-                        </span>
-                      ) : null}
+                      <span className={controlClass(field)}>
+                        <input
+                          id={fieldId(field)}
+                          className="client-field__input"
+                          ref={form.refs[field]}
+                          value={form.values[field]}
+                          onChange={(event) =>
+                            form.updateField(
+                              field,
+                              upper ? event.target.value.toUpperCase() : event.target.value,
+                            )
+                          }
+                          maxLength={DETAIL_LIMITS[field]}
+                          aria-invalid={Boolean(fieldError(field))}
+                          aria-describedby={fieldError(field) ? errorId(field) : undefined}
+                          disabled={disabled || locked}
+                        />
+                        <FieldErrorTip id={errorId(field)} message={fieldError(field) ?? null} />
+                      </span>
                     </label>
                   );
                 })}

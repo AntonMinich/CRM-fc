@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
+import { dealCardValue } from '../src/features/crm/utils/dealValue.ts';
+
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DB_FILE = join(PROJECT_ROOT, 'data', `_check-deals-crm-${process.pid}.db`);
 process.env.FINCODE_DB = DB_FILE;
@@ -28,6 +30,24 @@ function check(condition, title, detail = '') {
   if (!ok) failed += 1;
   results.push({ ok, title, detail });
 }
+
+// Сумма карточки сделки: на «Новая» — «Потенциал», на остальных этапах —
+// стоимость действующего графика, а без графика снова «Потенциал».
+check(
+  dealCardValue(true, 1000, 2500) === 1000,
+  'На «Новая» сумма карточки равна потенциалу',
+  String(dealCardValue(true, 1000, 2500)),
+);
+check(
+  dealCardValue(false, 1000, 2500) === 2500,
+  'На другом этапе сумма карточки равна стоимости действующего графика',
+  String(dealCardValue(false, 1000, 2500)),
+);
+check(
+  dealCardValue(false, 1000, null) === 1000,
+  'Без действующего графика на другом этапе показывается потенциал',
+  String(dealCardValue(false, 1000, null)),
+);
 
 const server = await startAppServer({ port: 4176, host: '127.0.0.1' });
 const browser = await chromium.launch();
@@ -61,8 +81,8 @@ try {
   check(
     initial.value === 'Авто' &&
       initial.expanded === 'false' &&
-      initial.titles.join('|') === 'Новая|Коммерческое предложение|Подготовка документов|Отгрузка',
-    'По умолчанию «Авто»: пять столбцов',
+      initial.titles.join('|') === 'Новая|Коммерческое предложение|Комитет|Подготовка документов|Отгрузка',
+    'По умолчанию «Авто»: шесть столбцов',
     `${initial.value}: ${initial.titles.join('|')}`,
   );
   check(
@@ -134,7 +154,7 @@ try {
   const byKeyboard = await read();
   check(
     byKeyboard.value === 'Авто' &&
-      byKeyboard.titles.join('|') === 'Новая|Коммерческое предложение|Подготовка документов|Отгрузка' &&
+      byKeyboard.titles.join('|') === 'Новая|Коммерческое предложение|Комитет|Подготовка документов|Отгрузка' &&
       byKeyboard.saved === 'auto',
     'Клавиатура: стрелки и Enter меняют выбор',
     `${byKeyboard.value}: ${byKeyboard.titles.join('|')}`,

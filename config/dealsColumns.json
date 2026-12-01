@@ -7,6 +7,7 @@
       "headerColor": "#307CA0",
       "scheduleStage": true
     },
+    { "id": "auto-komitet", "title": "Комитет", "headerColor": "#B23A6E" },
     { "id": "auto-3", "title": "Подготовка документов", "headerColor": "#22827C" },
     { "id": "auto-4", "title": "Отгрузка", "headerColor": "#8E5FA6" },
     {

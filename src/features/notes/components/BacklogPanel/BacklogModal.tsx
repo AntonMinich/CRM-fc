@@ -9,6 +9,7 @@ import {
   updateBacklogCard,
 } from '../../api/notesApi';
 import type { BacklogCard, BacklogType } from '../../types';
+import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './BacklogModal.css';
 
@@ -56,10 +57,12 @@ export function BacklogModal({ open, card, onClose, onSaved }: BacklogModalProps
     const trimmedTitle = title.trim();
     if (trimmedTitle === '') {
       setTitleError('Введите название');
+      document.getElementById('backlog-title')?.focus();
       return;
     }
     if (trimmedTitle.length > 200) {
       setTitleError('Не более 200 символов');
+      document.getElementById('backlog-title')?.focus();
       return;
     }
     setSubmitting(true);
@@ -113,20 +116,27 @@ export function BacklogModal({ open, card, onClose, onSaved }: BacklogModalProps
           <span className="client-field__label">
             Название <span className="client-field__required">*</span>
           </span>
-          <input
-            id="backlog-title"
-            className="client-field__input"
-            value={title}
-            onChange={(event) => {
-              setTitle(event.target.value);
-              setTitleError(null);
-            }}
-            maxLength={200}
-            aria-invalid={Boolean(titleError)}
-            disabled={submitting}
-            autoFocus
-          />
-          {titleError ? <span className="client-field__error">{titleError}</span> : null}
+          <span
+            className={`field-error-tip__control${
+              titleError ? ' field-error-tip__control--invalid' : ''
+            }`}
+          >
+            <input
+              id="backlog-title"
+              className="client-field__input"
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                setTitleError(null);
+              }}
+              maxLength={200}
+              aria-invalid={Boolean(titleError)}
+              aria-describedby={titleError ? 'backlog-title-error' : undefined}
+              disabled={submitting}
+              autoFocus
+            />
+            <FieldErrorTip id="backlog-title-error" message={titleError} />
+          </span>
         </label>
 
         <label className="client-field" htmlFor="backlog-type">

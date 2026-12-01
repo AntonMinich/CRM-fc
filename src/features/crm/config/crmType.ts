@@ -81,6 +81,14 @@ export function dealsCrmStatusIds(crmType: DealsCrmType): readonly string[] {
   return dealStatuses(crmType).map((column) => column.id);
 }
 
+/**
+ * Первый этап воронки («Новая»): на нём сумма карточки и столбца берётся из
+ * «Потенциала» сделки, а не из стоимости действующего графика.
+ */
+export function isDealInitialStage(crmType: DealsCrmType, status: string): boolean {
+  return dealsCrmStatusIds(crmType)[0] === status;
+}
+
 /** Статус «Проиграна»: для него обязательна причина проигрыша. */
 export const DEALS_LOSS_STATUS =
   allColumns('auto').find((column) => column.lossStatus)?.id ?? 'auto-5-loss';

@@ -7,12 +7,14 @@ import { fetchDeals, type DealsFilter } from '../../features/crm/api/dealsApi';
 import { EMPTY_COLUMN_TOTALS } from '../../features/crm/config/columns';
 import {
   dealsCrmColumns,
+  isDealInitialStage,
   readCollapsedPart,
   readDealsCrm,
   storeCollapsedPart,
   storeDealsCrm,
   type DealsCrmType,
 } from '../../features/crm/config/crmType';
+import { dealCardValue } from '../../features/crm/utils/dealValue';
 import { useDebouncedValue } from '../../features/clients/hooks/useDebouncedValue';
 import type {
   ColumnTotals,
@@ -43,13 +45,19 @@ function withDeals(column: KanbanColumnConfig, deals: readonly Deal[]): KanbanCo
 }
 
 /**
- * Итог столбца — сумма стоимостей сделок, которые сейчас видны в столбце
- * (с учётом отбора и поиска). Берётся стоимость предмета лизинга действующего
- * графика сделки, а если графиков нет — «Потенциал».
+ * Итог столбца — сумма значений, которые показаны в карточках этого столбца
+ * (с учётом отбора и поиска). На первом этапе («Новая») это «Потенциал» сделки,
+ * на остальных — стоимость действующего графика, а без графика — «Потенциал».
  */
 function totalsFor(columnDeals: readonly Deal[]): ColumnTotals {
   const sum = columnDeals.reduce(
-    (total, deal) => total + (deal.activeScheduleValue ?? deal.potential ?? 0),
+    (total, deal) =>
+      total +
+      dealCardValue(
+        isDealInitialStage(deal.crmType, deal.status),
+        deal.potential,
+        deal.activeScheduleValue,
+      ),
     0,
   );
   return { totalContractValueBYN: Math.round(sum * 100) / 100, state: 'ready' };

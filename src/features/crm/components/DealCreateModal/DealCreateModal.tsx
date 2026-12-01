@@ -23,6 +23,7 @@ import {
   type DealSchedulesStatus,
 } from '../DealSchedulePanel/DealSchedulePanel';
 import { SearchSelect } from '../SearchSelect/SearchSelect';
+import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import { SupplierModal } from '../../../suppliers/components/SupplierModal/SupplierModal';
 import {
   DealApiError,
@@ -383,6 +384,12 @@ export function DealCreateModal({
       element?.focus();
     }, 0);
   }, []);
+
+  /** Обёртка поля со значком ошибки: значок показывается только при ошибке. */
+  const controlClass = (field: keyof DealFormErrors, modifier = '') =>
+    `field-error-tip__control${modifier}${
+      errors[field] ? ' field-error-tip__control--invalid' : ''
+    }`;
 
   /** Смена статуса: причина проигрыша нужна только для статуса «Проиграна». */
   const handleStatusChange = (next: string) => {
@@ -762,58 +769,54 @@ export function DealCreateModal({
             <span className="client-field__label">
               Наименование <span className="client-field__required">*</span>
             </span>
-            <input
-              id="deal-title"
-              className="client-field__input"
-              ref={titleRef}
-              value={title}
-              onChange={(event) => {
-                setTitle(event.target.value);
-                clearError('title');
-              }}
-              maxLength={DEAL_LIMITS.title}
-              required
-              aria-required="true"
-              aria-invalid={Boolean(errors.title)}
-              aria-describedby={errors.title ? 'deal-title-error' : undefined}
-              disabled={submitting}
-            />
-            {errors.title ? (
-              <span className="client-field__error" id="deal-title-error">
-                {errors.title}
-              </span>
-            ) : null}
+            <span className={controlClass('title')}>
+              <input
+                id="deal-title"
+                className="client-field__input"
+                ref={titleRef}
+                value={title}
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  clearError('title');
+                }}
+                maxLength={DEAL_LIMITS.title}
+                required
+                aria-required="true"
+                aria-invalid={Boolean(errors.title)}
+                aria-describedby={errors.title ? 'deal-title-error' : undefined}
+                disabled={submitting}
+              />
+              <FieldErrorTip id="deal-title-error" message={errors.title ?? null} />
+            </span>
           </label>
 
           <label className="client-field client-field--span-2" htmlFor="deal-potential">
             <span className="client-field__label">
               Потенциал <span className="client-field__required">*</span>
             </span>
-            <span className="deal-form__potential">
-              <input
-                id="deal-potential"
-                className="client-field__input"
-                ref={potentialRef}
-                inputMode="decimal"
-                placeholder="0"
-                value={potential}
-                onChange={(event) => {
-                  setPotential(normalizeDealPotentialInput(event.target.value));
-                  clearError('potential');
-                }}
-                aria-invalid={Boolean(errors.potential)}
-                aria-describedby={errors.potential ? 'deal-potential-error' : undefined}
-                disabled={submitting}
-              />
-              <span className="deal-form__potential-suffix" aria-hidden="true">
-                BYN
+            <span className={controlClass('potential', ' field-error-tip__control--money')}>
+              <span className="deal-form__potential">
+                <input
+                  id="deal-potential"
+                  className="client-field__input"
+                  ref={potentialRef}
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={potential}
+                  onChange={(event) => {
+                    setPotential(normalizeDealPotentialInput(event.target.value));
+                    clearError('potential');
+                  }}
+                  aria-invalid={Boolean(errors.potential)}
+                  aria-describedby={errors.potential ? 'deal-potential-error' : undefined}
+                  disabled={submitting}
+                />
+                <span className="deal-form__potential-suffix" aria-hidden="true">
+                  BYN
+                </span>
               </span>
+              <FieldErrorTip id="deal-potential-error" message={errors.potential ?? null} />
             </span>
-            {errors.potential ? (
-              <span className="client-field__error" id="deal-potential-error">
-                {errors.potential}
-              </span>
-            ) : null}
           </label>
 
           <div className="client-field--span-6 deal-form__client-row">
@@ -821,28 +824,27 @@ export function DealCreateModal({
               <label className="client-field__label" htmlFor="deal-client">
                 Клиент <span className="client-field__required">*</span>
               </label>
-              <SearchSelect<Client>
-                id="deal-client"
-                value={client}
-                placeholder="Фамилия или телефон"
-                ariaLabel="Клиент"
-                getKey={(item) => item.id}
-                getLabel={formatClientName}
-                getSecondary={formatClientPhone}
-                loadOptions={loadClientOptions}
-                disabled={submitting}
-                onSelect={(selected) => {
-                  setClient(selected);
-                  clearError('clientId');
-                }}
-                onOpenCard={(item) => setEditClientId(item.id)}
-                openCardTitle="Открыть карточку клиента"
-              />
-              {errors.clientId ? (
-                <span className="client-field__error" id="deal-client-error">
-                  {errors.clientId}
-                </span>
-              ) : null}
+              <span className={controlClass('clientId', ' field-error-tip__control--search')}>
+                <SearchSelect<Client>
+                  id="deal-client"
+                  value={client}
+                  placeholder="Фамилия или телефон"
+                  ariaLabel="Клиент"
+                  getKey={(item) => item.id}
+                  getLabel={formatClientName}
+                  getSecondary={formatClientPhone}
+                  loadOptions={loadClientOptions}
+                  disabled={submitting}
+                  invalid={Boolean(errors.clientId)}
+                  onSelect={(selected) => {
+                    setClient(selected);
+                    clearError('clientId');
+                  }}
+                  onOpenCard={(item) => setEditClientId(item.id)}
+                  openCardTitle="Открыть карточку клиента"
+                />
+                <FieldErrorTip id="deal-client-error" message={errors.clientId ?? null} />
+              </span>
             </div>
 
             <div className="client-field deal-form__new-client-cell">
@@ -894,22 +896,26 @@ export function DealCreateModal({
               Поставщик
             </label>
             <div className="deal-form__supplier-row">
-              <SearchSelect<SupplierOption>
-                id="deal-supplier"
-                value={supplier}
-                placeholder="Наименование поставщика"
-                ariaLabel="Поставщик"
-                getKey={(item) => item.id}
-                getLabel={(item) => item.name}
-                loadOptions={loadSupplierOptions}
-                disabled={submitting}
-                onSelect={(selected) => {
-                  setSupplier(selected);
-                  clearError('supplierId');
-                }}
-                onOpenCard={(item) => setSupplierModal({ id: item.id })}
-                openCardTitle="Открыть карточку поставщика"
-              />
+              <span className={controlClass('supplierId', ' field-error-tip__control--search')}>
+                <SearchSelect<SupplierOption>
+                  id="deal-supplier"
+                  value={supplier}
+                  placeholder="Наименование поставщика"
+                  ariaLabel="Поставщик"
+                  getKey={(item) => item.id}
+                  getLabel={(item) => item.name}
+                  loadOptions={loadSupplierOptions}
+                  disabled={submitting}
+                  invalid={Boolean(errors.supplierId)}
+                  onSelect={(selected) => {
+                    setSupplier(selected);
+                    clearError('supplierId');
+                  }}
+                  onOpenCard={(item) => setSupplierModal({ id: item.id })}
+                  openCardTitle="Открыть карточку поставщика"
+                />
+                <FieldErrorTip id="deal-supplier-error" message={errors.supplierId ?? null} />
+              </span>
               <button
                 type="button"
                 className="client-button client-button--secondary deal-form__new-supplier"
@@ -934,32 +940,30 @@ export function DealCreateModal({
                 </svg>
               </button>
             </div>
-            {errors.supplierId ? (
-              <span className="client-field__error" id="deal-supplier-error">
-                {errors.supplierId}
-              </span>
-            ) : null}
           </div>
 
           <label className="client-field client-field--span-3" htmlFor="deal-channel">
             <span className="client-field__label">Канал</span>
-            <select
-              id="deal-channel"
-              className="client-field__input"
-              value={channelValueId}
-              onChange={(event) => {
-                setChannelValueId(event.target.value);
-                clearError('channelValueId');
-              }}
-              disabled={submitting || channelsStatus !== 'ready'}
-            >
-              <option value="">Не выбран</option>
-              {channels.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.isActive ? item.value : `${item.value} (не активен)`}
-                </option>
-              ))}
-            </select>
+            <span className={controlClass('channelValueId', ' field-error-tip__control--select')}>
+              <select
+                id="deal-channel"
+                className="client-field__input"
+                value={channelValueId}
+                onChange={(event) => {
+                  setChannelValueId(event.target.value);
+                  clearError('channelValueId');
+                }}
+                disabled={submitting || channelsStatus !== 'ready'}
+              >
+                <option value="">Не выбран</option>
+                {channels.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.isActive ? item.value : `${item.value} (не активен)`}
+                  </option>
+                ))}
+              </select>
+              <FieldErrorTip id="deal-channel-error" message={errors.channelValueId ?? null} />
+            </span>
             {channelsStatus === 'error' ? (
               <span className="client-field__error" role="alert">
                 Не удалось загрузить список каналов
@@ -972,39 +976,37 @@ export function DealCreateModal({
                 </button>
               </span>
             ) : null}
-            {errors.channelValueId ? (
-              <span className="client-field__error" id="deal-channel-error">
-                {errors.channelValueId}
-              </span>
-            ) : null}
           </label>
 
           <label className="client-field client-field--span-3" htmlFor="deal-manager">
             <span className="client-field__label">
               Менеджер <span className="client-field__required">*</span>
             </span>
-            <select
-              id="deal-manager"
-              className="client-field__input"
-              ref={managerRef}
-              value={managerUserId}
-              onChange={(event) => {
-                setManagerUserId(event.target.value);
-                clearError('managerUserId');
-              }}
-              disabled={submitting || usersStatus !== 'ready'}
-              required
-              aria-required="true"
-              aria-invalid={Boolean(errors.managerUserId)}
-              aria-describedby={errors.managerUserId ? 'deal-manager-error' : undefined}
-            >
-              {usersStatus === 'loading' ? <option value="">Загрузка…</option> : null}
-              {users.map((user) => (
-                <option key={user.id} value={user.id}>
-                  {user.fullName}
-                </option>
-              ))}
-            </select>
+            <span className={controlClass('managerUserId', ' field-error-tip__control--select')}>
+              <select
+                id="deal-manager"
+                className="client-field__input"
+                ref={managerRef}
+                value={managerUserId}
+                onChange={(event) => {
+                  setManagerUserId(event.target.value);
+                  clearError('managerUserId');
+                }}
+                disabled={submitting || usersStatus !== 'ready'}
+                required
+                aria-required="true"
+                aria-invalid={Boolean(errors.managerUserId)}
+                aria-describedby={errors.managerUserId ? 'deal-manager-error' : undefined}
+              >
+                {usersStatus === 'loading' ? <option value="">Загрузка…</option> : null}
+                {users.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.fullName}
+                  </option>
+                ))}
+              </select>
+              <FieldErrorTip id="deal-manager-error" message={errors.managerUserId ?? null} />
+            </span>
             {usersStatus === 'error' ? (
               <span className="client-field__error" role="alert">
                 Не удалось загрузить список менеджеров
@@ -1015,11 +1017,6 @@ export function DealCreateModal({
                 >
                   Повторить
                 </button>
-              </span>
-            ) : null}
-            {errors.managerUserId ? (
-              <span className="client-field__error" id="deal-manager-error">
-                {errors.managerUserId}
               </span>
             ) : null}
           </label>
@@ -1046,27 +1043,37 @@ export function DealCreateModal({
               <span className="client-field__label">
                 Причина проигрыша <span className="client-field__required">*</span>
               </span>
-              <select
-                id="deal-loss-reason"
-                className="client-field__input"
-                value={lossReasonValueId}
-                onChange={(event) => {
-                  setLossReasonValueId(event.target.value);
-                  clearError('lossReasonValueId');
-                }}
-                disabled={submitting || lossReasonsStatus !== 'ready'}
-                required
-                aria-required="true"
-                aria-invalid={Boolean(errors.lossReasonValueId)}
-                aria-describedby={errors.lossReasonValueId ? 'deal-loss-reason-error' : undefined}
+              <span
+                className={controlClass('lossReasonValueId', ' field-error-tip__control--select')}
               >
-                <option value="">Выберите причину</option>
-                {lossReasons.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.isActive ? item.value : `${item.value} (не активен)`}
-                  </option>
-                ))}
-              </select>
+                <select
+                  id="deal-loss-reason"
+                  className="client-field__input"
+                  value={lossReasonValueId}
+                  onChange={(event) => {
+                    setLossReasonValueId(event.target.value);
+                    clearError('lossReasonValueId');
+                  }}
+                  disabled={submitting || lossReasonsStatus !== 'ready'}
+                  required
+                  aria-required="true"
+                  aria-invalid={Boolean(errors.lossReasonValueId)}
+                  aria-describedby={
+                    errors.lossReasonValueId ? 'deal-loss-reason-error' : undefined
+                  }
+                >
+                  <option value="">Выберите причину</option>
+                  {lossReasons.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.isActive ? item.value : `${item.value} (не активен)`}
+                    </option>
+                  ))}
+                </select>
+                <FieldErrorTip
+                  id="deal-loss-reason-error"
+                  message={errors.lossReasonValueId ?? null}
+                />
+              </span>
               {lossReasonsStatus === 'error' ? (
                 <span className="client-field__error" role="alert">
                   Не удалось загрузить причины проигрыша
@@ -1077,11 +1084,6 @@ export function DealCreateModal({
                   >
                     Повторить
                   </button>
-                </span>
-              ) : null}
-              {errors.lossReasonValueId ? (
-                <span className="client-field__error" id="deal-loss-reason-error">
-                  {errors.lossReasonValueId}
                 </span>
               ) : null}
             </label>

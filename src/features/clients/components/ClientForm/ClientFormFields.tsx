@@ -24,6 +24,7 @@ import {
   InteractionsPanel,
   type InteractionsTabProps,
 } from '../../../interactions/components/InteractionsPanel/InteractionsPanel';
+import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import './ClientForm.css';
 
 /** Часть идентификатора поля (kebab-case, как в макете). */
@@ -86,6 +87,11 @@ export function ClientFormFields({
   const fieldId = (field: keyof ClientFormValues) => `${idPrefix}-${FIELD_SLUGS[field]}`;
   const errorId = (field: keyof ClientFormValues) => `${idPrefix}-${field}-error`;
   const fieldError = (field: keyof ClientFormValues) => form.errors[field];
+  /** Обёртка поля со значком ошибки: значок показывается только при ошибке. */
+  const controlClass = (field: keyof ClientFormValues, modifier = '') =>
+    `field-error-tip__control${modifier}${
+      fieldError(field) ? ' field-error-tip__control--invalid' : ''
+    }`;
   /** Найденный дубль телефона: ФИО показывается ссылкой на его карточку. */
   const duplicate = form.phoneDuplicate;
 
@@ -176,25 +182,23 @@ export function ClientFormFields({
         <span className="client-field__label">
           Имя <span className="client-field__required">*</span>
         </span>
-        <input
-          id={fieldId('firstName')}
-          className="client-field__input"
-          ref={form.refs.firstName}
-          value={form.values.firstName}
-          onChange={(event) => form.updateField('firstName', event.target.value)}
-          autoComplete="given-name"
-          maxLength={100}
-          required
-          aria-required="true"
-          aria-invalid={Boolean(fieldError('firstName'))}
-          aria-describedby={fieldError('firstName') ? errorId('firstName') : undefined}
-          disabled={disabled}
-        />
-        {fieldError('firstName') ? (
-          <span className="client-field__error" id={errorId('firstName')}>
-            {fieldError('firstName')}
-          </span>
-        ) : null}
+        <span className={controlClass('firstName')}>
+          <input
+            id={fieldId('firstName')}
+            className="client-field__input"
+            ref={form.refs.firstName}
+            value={form.values.firstName}
+            onChange={(event) => form.updateField('firstName', event.target.value)}
+            autoComplete="given-name"
+            maxLength={100}
+            required
+            aria-required="true"
+            aria-invalid={Boolean(fieldError('firstName'))}
+            aria-describedby={fieldError('firstName') ? errorId('firstName') : undefined}
+            disabled={disabled}
+          />
+          <FieldErrorTip id={errorId('firstName')} message={fieldError('firstName') ?? null} />
+        </span>
       </label>
 
       <label className="client-field client-field--span-2" htmlFor={fieldId('middleName')}>
@@ -215,7 +219,7 @@ export function ClientFormFields({
         <span className="client-field__label">
           Телефон <span className="client-field__required">*</span>
         </span>
-        <span className="client-field__phone">
+        <span className={`client-field__phone ${controlClass('phone')}`}>
           <input
             id={fieldId('phone')}
             className="client-field__input"
@@ -241,74 +245,71 @@ export function ClientFormFields({
             <span className="client-field__phone-ghost-typed">{phoneValue}</span>
             {phoneGhostTail}
           </span>
-        </span>
-        {fieldError('phone') ? (
-          <span className="client-field__error" id={errorId('phone')}>
+          <FieldErrorTip id={errorId('phone')} message={fieldError('phone') ?? null}>
             {duplicate ? (
-              <>
-                {fieldError('phone')}
-                <button
-                  type="button"
-                  className="client-field__link"
-                  onClick={() => onOpenDuplicate?.(duplicate.id)}
-                >
-                  {formatClientName(duplicate)}
-                </button>
-              </>
-            ) : (
-              fieldError('phone')
-            )}
-          </span>
-        ) : null}
+              <button
+                type="button"
+                className="client-field__link"
+                onClick={() => onOpenDuplicate?.(duplicate.id)}
+              >
+                {formatClientName(duplicate)}
+              </button>
+            ) : null}
+          </FieldErrorTip>
+        </span>
       </label>
 
       <label className="client-field client-field--span-3" htmlFor={fieldId('email')}>
         <span className="client-field__label">E-mail</span>
-        <input
-          id={fieldId('email')}
-          className="client-field__input"
-          ref={form.refs.email}
-          type="email"
-          value={form.values.email}
-          onChange={(event) => form.updateField('email', event.target.value)}
-          autoComplete="email"
-          maxLength={254}
-          aria-invalid={Boolean(fieldError('email'))}
-          aria-describedby={fieldError('email') ? errorId('email') : undefined}
-          disabled={disabled}
-        />
-        {fieldError('email') ? (
-          <span className="client-field__error" id={errorId('email')}>
-            {fieldError('email')}
-          </span>
-        ) : null}
+        <span className={controlClass('email')}>
+          <input
+            id={fieldId('email')}
+            className="client-field__input"
+            ref={form.refs.email}
+            type="email"
+            value={form.values.email}
+            onChange={(event) => form.updateField('email', event.target.value)}
+            autoComplete="email"
+            maxLength={254}
+            aria-invalid={Boolean(fieldError('email'))}
+            aria-describedby={fieldError('email') ? errorId('email') : undefined}
+            disabled={disabled}
+          />
+          <FieldErrorTip id={errorId('email')} message={fieldError('email') ?? null} />
+        </span>
       </label>
 
       <label className="client-field client-field--span-6" htmlFor={fieldId('responsibleUserId')}>
         <span className="client-field__label">
           Ответственный <span className="client-field__required">*</span>
         </span>
-        <select
-          id={fieldId('responsibleUserId')}
-          className="client-field__input"
-          ref={form.refs.responsibleUserId}
-          value={form.values.responsibleUserId}
-          onChange={(event) => form.updateField('responsibleUserId', event.target.value)}
-          disabled={disabled || usersStatus !== 'ready'}
-          required
-          aria-required="true"
-          aria-invalid={Boolean(fieldError('responsibleUserId'))}
-          aria-describedby={
-            fieldError('responsibleUserId') ? errorId('responsibleUserId') : undefined
-          }
-        >
-          {usersStatus === 'loading' ? <option value="">Загрузка…</option> : null}
-          {users.map((user) => (
-            <option key={user.id} value={user.id}>
-              {user.fullName}
-            </option>
-          ))}
-        </select>
+        <span className={controlClass('responsibleUserId', ' field-error-tip__control--select')}>
+          <select
+            id={fieldId('responsibleUserId')}
+            className="client-field__input"
+            ref={form.refs.responsibleUserId}
+            value={form.values.responsibleUserId}
+            onChange={(event) => form.updateField('responsibleUserId', event.target.value)}
+            disabled={disabled || usersStatus !== 'ready'}
+            required
+            aria-required="true"
+            aria-invalid={Boolean(fieldError('responsibleUserId'))}
+            aria-describedby={
+              fieldError('responsibleUserId') ? errorId('responsibleUserId') : undefined
+            }
+          >
+            {usersStatus === 'loading' ? <option value="">Загрузка…</option> : null}
+            {users.map((user) => (
+              <option key={user.id} value={user.id}>
+                {user.fullName}
+              </option>
+            ))}
+          </select>
+          <FieldErrorTip
+            id={errorId('responsibleUserId')}
+            message={fieldError('responsibleUserId') ?? null}
+          />
+        </span>
         {usersStatus === 'error' ? (
           <span className="client-field__error" role="alert">
             Не удалось загрузить список ответственных
@@ -317,33 +318,26 @@ export function ClientFormFields({
             </button>
           </span>
         ) : null}
-        {fieldError('responsibleUserId') ? (
-          <span className="client-field__error" id={errorId('responsibleUserId')}>
-            {fieldError('responsibleUserId')}
-          </span>
-        ) : null}
       </label>
 
       {/* Комментарий: необязательное многострочное поле после ответственного. */}
       <label className="client-field client-field--span-6" htmlFor={fieldId('comment')}>
         <span className="client-field__label">Комментарий</span>
-        <textarea
-          id={fieldId('comment')}
-          className="client-field__input client-field__textarea client-field__textarea--compact"
-          ref={form.refs.comment}
-          value={form.values.comment}
-          onChange={(event) => form.updateField('comment', event.target.value)}
-          rows={3}
-          maxLength={CLIENT_LIMITS.comment}
-          aria-invalid={Boolean(fieldError('comment'))}
-          aria-describedby={fieldError('comment') ? errorId('comment') : undefined}
-          disabled={disabled}
-        />
-        {fieldError('comment') ? (
-          <span className="client-field__error" id={errorId('comment')}>
-            {fieldError('comment')}
-          </span>
-        ) : null}
+        <span className={controlClass('comment')}>
+          <textarea
+            id={fieldId('comment')}
+            className="client-field__input client-field__textarea client-field__textarea--compact"
+            ref={form.refs.comment}
+            value={form.values.comment}
+            onChange={(event) => form.updateField('comment', event.target.value)}
+            rows={3}
+            maxLength={CLIENT_LIMITS.comment}
+            aria-invalid={Boolean(fieldError('comment'))}
+            aria-describedby={fieldError('comment') ? errorId('comment') : undefined}
+            disabled={disabled}
+          />
+          <FieldErrorTip id={errorId('comment')} message={fieldError('comment') ?? null} />
+        </span>
         <span className="client-field__counter">
           {form.values.comment.length} / {CLIENT_LIMITS.comment}
         </span>
@@ -411,22 +405,20 @@ export function ClientFormFields({
                     key={field}
                   >
                     <span className="client-field__label">{label}</span>
-                    <input
-                      id={fieldId(field)}
-                      className="client-field__input"
-                      ref={form.refs[field]}
-                      value={form.values[field]}
-                      onChange={(event) => form.updateField(field, event.target.value)}
-                      maxLength={ADDRESS_LIMITS[field]}
-                      aria-invalid={Boolean(fieldError(field))}
-                      aria-describedby={fieldError(field) ? errorId(field) : undefined}
-                      disabled={disabled || locked}
-                    />
-                    {fieldError(field) ? (
-                      <span className="client-field__error" id={errorId(field)}>
-                        {fieldError(field)}
-                      </span>
-                    ) : null}
+                    <span className={controlClass(field)}>
+                      <input
+                        id={fieldId(field)}
+                        className="client-field__input"
+                        ref={form.refs[field]}
+                        value={form.values[field]}
+                        onChange={(event) => form.updateField(field, event.target.value)}
+                        maxLength={ADDRESS_LIMITS[field]}
+                        aria-invalid={Boolean(fieldError(field))}
+                        aria-describedby={fieldError(field) ? errorId(field) : undefined}
+                        disabled={disabled || locked}
+                      />
+                      <FieldErrorTip id={errorId(field)} message={fieldError(field) ?? null} />
+                    </span>
                   </label>
                 );
               })}

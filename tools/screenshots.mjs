@@ -39,9 +39,9 @@ const ROUTES = [
   { name: 'crm-suppliers', path: '/crm/suppliers', title: 'CRM', tab: 'Поставщики' },
   { name: 'service-desk', path: '/service-desk', title: 'Service Desk' },
 ];
-// CRM «Авто» по умолчанию: заголовки четырёх столбцов; у «Завершено» своей плашки нет.
-const KANBAN_TITLES = ['Новая', 'Коммерческое предложение', 'Подготовка документов', 'Отгрузка'];
-const KANBAN_IDS = Array.from({ length: 5 }, (_, index) => `auto-${index + 1}`);
+// CRM «Авто» по умолчанию: заголовки пяти столбцов; у «Завершено» своей плашки нет.
+const KANBAN_TITLES = ['Новая', 'Коммерческое предложение', 'Комитет', 'Подготовка документов', 'Отгрузка'];
+const KANBAN_IDS = ['auto-1', 'auto-2', 'auto-komitet', 'auto-3', 'auto-4', 'auto-5'];
 const CLIENTS_EMPTY_TEXT = 'Клиенты пока не созданы';
 const CLIENTS_NOT_FOUND_TEXT = 'Клиенты не найдены';
 const CLIENTS_ERROR_TEXT = 'Не удалось загрузить клиентов';
@@ -371,7 +371,7 @@ async function checkLayout(page, engine, viewport, route) {
     check(data.hasCreateButton, `${label} кнопка «Создать» отсутствует`);
     check(data.createButtonText === 'Создать', `${label} подпись кнопки: ${data.createButtonText}`);
     check(data.boardPresent, `${label} доска канбана отсутствует`);
-    check(data.columnCount === 5, `${label} столбцов: ${data.columnCount}`);
+    check(data.columnCount === 6, `${label} столбцов: ${data.columnCount}`);
     check(
       data.columnIds.join('|') === KANBAN_IDS.join('|'),
       `${label} идентификаторы столбцов: ${data.columnIds.join('|')}`,
@@ -389,7 +389,7 @@ async function checkLayout(page, engine, viewport, route) {
       `${label} у шапки нет цвета: ${data.columnHeaderColors.join('|')}`,
     );
     check(
-      new Set(data.columnHeaderColors).size === 5,
+      new Set(data.columnHeaderColors).size === 6,
       `${label} цвета шапок повторяются: ${data.columnHeaderColors.join('|')}`,
     );
     check(data.columnRows === 1, `${label} столбцы не в один ряд: ${data.columnRows}`);
@@ -490,7 +490,7 @@ async function checkLayout(page, engine, viewport, route) {
     );
 
     if (route.name === 'crm-deals') {
-      check(data.columnCount === 5, `${label} столбцов: ${data.columnCount}`);
+      check(data.columnCount === 6, `${label} столбцов: ${data.columnCount}`);
       check(data.columnRows === 1, `${label} столбцы не в один ряд: ${data.columnRows}`);
       check(data.boardScrolls, `${label} доска не прокручивается на узком экране`);
       check(
@@ -855,9 +855,10 @@ async function checkClientsFlow(browser) {
   const submit = async () => {
     await page.click('.client-form button[type="submit"]');
   };
+  // Текст ошибки поля — в подсказке значка: он же в aria-label значка.
   const fieldErrorText = async (id) => {
     const locator = page.locator(`#${id}`);
-    return (await locator.count()) > 0 ? (await locator.first().textContent()).trim() : null;
+    return (await locator.count()) > 0 ? await locator.first().getAttribute('aria-label') : null;
   };
 
   await page.goto(`${BASE_URL}/crm/clients`, { waitUntil: 'load' });
@@ -1214,17 +1215,20 @@ async function checkClientsFlow(browser) {
     `[${engine} клиенты] после обновления страницы: ${data.clientRows[0]?.[0]}`,
   );
 
-  // --- Живая проверка дубля телефона (сообщение при вводе) ------------------
+  // --- Живая проверка дубля телефона (сообщение в подсказке значка) ----------
   posts.length = 0;
   await openModal();
   await page.fill('#create-client-first-name', 'Дубль');
   await page.fill('#create-client-phone', '+375291112233');
   await page.waitForSelector('#create-client-phone-error');
+  await page.hover('#create-client-phone-error');
+  await page.waitForSelector('.field-error-tip__bubble');
   const liveDuplicate = await page.evaluate(() => {
-    const error = document.querySelector('#create-client-phone-error');
-    const link = error?.querySelector('.client-field__link');
+    const icon = document.querySelector('#create-client-phone-error');
+    const bubble = document.querySelector('.field-error-tip__bubble');
+    const link = bubble?.querySelector('.client-field__link');
     return {
-      text: error?.textContent?.trim() ?? null,
+      text: icon?.getAttribute('aria-label') ?? null,
       invalid: document.querySelector('#create-client-phone')?.getAttribute('aria-invalid'),
       linkLabel: link?.textContent?.trim() ?? null,
     };
@@ -2264,7 +2268,7 @@ async function checkCreateButton(browser, engine) {
     ).map((title) => title.textContent),
   );
   check(
-    columnTitles.join('|') === 'Новая|Коммерческое предложение|Подготовка документов|Отгрузка',
+    columnTitles.join('|') === 'Новая|Коммерческое предложение|Комитет|Подготовка документов|Отгрузка',
     `[${engine} сделка] названия столбцов: ${columnTitles.join('|')}`,
   );
 
@@ -2529,11 +2533,14 @@ async function checkSuppliersFlow(browser) {
   await page.fill('#create-supplier-unp', '191234567');
   await page.fill('#create-supplier-phone', '+375447574099');
   await page.waitForSelector('#create-supplier-unp-error');
+  await page.hover('#create-supplier-unp-error');
+  await page.waitForSelector('.field-error-tip__bubble');
   const liveUnp = await page.evaluate(() => {
-    const error = document.querySelector('#create-supplier-unp-error');
+    const icon = document.querySelector('#create-supplier-unp-error');
+    const bubble = document.querySelector('.field-error-tip__bubble');
     return {
-      text: error?.textContent?.trim() ?? null,
-      link: error?.querySelector('.client-field__link')?.textContent?.trim() ?? null,
+      text: icon?.getAttribute('aria-label') ?? null,
+      link: bubble?.querySelector('.client-field__link')?.textContent?.trim() ?? null,
     };
   });
   check(
@@ -2548,11 +2555,14 @@ async function checkSuppliersFlow(browser) {
   await submit();
   await page.waitForTimeout(300);
   expectingHttpError = false;
+  await page.hover('#create-supplier-unp-error');
+  await page.waitForSelector('.field-error-tip__bubble');
   const unpDuplicate = await page.evaluate(() => {
-    const error = document.querySelector('#create-supplier-unp-error');
+    const icon = document.querySelector('#create-supplier-unp-error');
+    const bubble = document.querySelector('.field-error-tip__bubble');
     return {
-      text: error?.textContent?.trim() ?? null,
-      link: error?.querySelector('.client-field__link')?.textContent?.trim() ?? null,
+      text: icon?.getAttribute('aria-label') ?? null,
+      link: bubble?.querySelector('.client-field__link')?.textContent?.trim() ?? null,
       invalid: document.querySelector('#create-supplier-unp')?.getAttribute('aria-invalid'),
     };
   });
@@ -2566,8 +2576,9 @@ async function checkSuppliersFlow(browser) {
   );
   check(posts.length === 1, `[${engine} поставщики] при дубле УНП отправлено запросов: ${posts.length}`);
 
-  // Ссылка открывает карточку найденного поставщика.
-  await page.click('#create-supplier-unp-error .client-field__link');
+  // Ссылка в подсказке открывает карточку найденного поставщика.
+  await page.hover('#create-supplier-unp-error');
+  await page.click('.field-error-tip__bubble .client-field__link');
   await waitOpen('#edit-supplier-name');
   check(
     (await page.inputValue('#edit-supplier-name')) === 'ООО Ромашка плюс',

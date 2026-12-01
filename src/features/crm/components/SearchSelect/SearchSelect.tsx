@@ -30,6 +30,8 @@ interface SearchSelectProps<T> {
   /** Загрузка подходящих вариантов по строке поиска. */
   loadOptions: (search: string, signal?: AbortSignal) => Promise<T[]>;
   disabled?: boolean;
+  /** Неверное поле: красная рамка и значок ошибки (aria-invalid). */
+  invalid?: boolean;
   onSelect: (item: T | null) => void;
   /** Иконка открытия карточки внутри поля; показывается при выбранном значении. */
   onOpenCard?: (item: T) => void;
@@ -46,6 +48,7 @@ export function SearchSelect<T>({
   getSecondary,
   loadOptions,
   disabled = false,
+  invalid = false,
   onSelect,
   onOpenCard,
   openCardTitle = 'Открыть карточку',
@@ -142,6 +145,7 @@ export function SearchSelect<T>({
           aria-controls={open ? listId : undefined}
           aria-autocomplete="list"
           aria-label={ariaLabel}
+          aria-invalid={invalid || undefined}
           autoComplete="off"
           placeholder={placeholder}
           value={inputValue}

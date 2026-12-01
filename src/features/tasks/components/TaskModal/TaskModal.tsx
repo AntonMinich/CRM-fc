@@ -17,6 +17,7 @@ import {
 import { TaskApiError, createTask } from '../../api/tasksApi';
 import { TASK_DEFAULT_LEAD_MS, TASK_LIMITS } from '../../config/taskFields';
 import type { Task } from '../../types';
+import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import '../../../clients/components/ClientForm/ClientForm.css';
 
 interface TaskModalProps {
@@ -57,6 +58,22 @@ export function TaskModal({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  /** Начало правки поля снимает его ошибку. */
+  const clearError = (field: string) =>
+    setErrors((previous) => {
+      if (!(field in previous)) return previous;
+      const next = { ...previous };
+      delete next[field];
+      return next;
+    });
+
+  /** Обёртка поля со значком ошибки: значок показывается только при ошибке. */
+  const controlClass = (field: string, modifier = '') =>
+    `field-error-tip__control${modifier}${errors[field] ? ' field-error-tip__control--invalid' : ''}`;
+
+  /** Порядок полей формы: фокус переходит к первому некорректному. */
+  const FIELD_ORDER = ['title', 'due', 'description'] as const;
 
   // При открытии поля заполняются заново: из карточки — по взаимодействию,
   // из бэклога — предзаполненными названием и описанием.
@@ -110,7 +127,11 @@ export function TaskModal({
     }
 
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0 || !dueIso) return;
+    if (Object.keys(nextErrors).length > 0 || !dueIso) {
+      const firstInvalid = FIELD_ORDER.find((field) => nextErrors[field]);
+      if (firstInvalid) document.getElementById(`task-${firstInvalid}`)?.focus();
+      return;
+    }
 
     setSubmitting(true);
     setFormError(null);
@@ -166,36 +187,48 @@ export function TaskModal({
             <span className="client-field__label">
               Название <span className="client-field__required">*</span>
             </span>
-            <input
-              id="task-title"
-              className="client-field__input"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              maxLength={TASK_LIMITS.title}
-              required
-              aria-required="true"
-              aria-invalid={Boolean(errors.title)}
-              disabled={submitting}
-            />
-            {errors.title ? <span className="client-field__error">{errors.title}</span> : null}
+            <span className={controlClass('title')}>
+              <input
+                id="task-title"
+                className="client-field__input"
+                value={title}
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  clearError('title');
+                }}
+                maxLength={TASK_LIMITS.title}
+                required
+                aria-required="true"
+                aria-invalid={Boolean(errors.title)}
+                aria-describedby={errors.title ? 'task-title-error' : undefined}
+                disabled={submitting}
+              />
+              <FieldErrorTip id="task-title-error" message={errors.title || null} />
+            </span>
           </label>
 
           <label className="client-field client-field--span-2" htmlFor="task-due">
             <span className="client-field__label">
               Срок выполнения <span className="client-field__required">*</span>
             </span>
-            <input
-              id="task-due"
-              className="client-field__input"
-              type="datetime-local"
-              value={due}
-              onChange={(event) => setDue(event.target.value)}
-              required
-              aria-required="true"
-              aria-invalid={Boolean(errors.due)}
-              disabled={submitting}
-            />
-            {errors.due ? <span className="client-field__error">{errors.due}</span> : null}
+            <span className={controlClass('due', ' field-error-tip__control--date')}>
+              <input
+                id="task-due"
+                className="client-field__input"
+                type="datetime-local"
+                value={due}
+                onChange={(event) => {
+                  setDue(event.target.value);
+                  clearError('due');
+                }}
+                required
+                aria-required="true"
+                aria-invalid={Boolean(errors.due)}
+                aria-describedby={errors.due ? 'task-due-error' : undefined}
+                disabled={submitting}
+              />
+              <FieldErrorTip id="task-due-error" message={errors.due || null} />
+            </span>
           </label>
 
           {interaction ? null : (
@@ -220,18 +253,23 @@ export function TaskModal({
 
           <label className="client-field client-field--span-6" htmlFor="task-description">
             <span className="client-field__label">Описание</span>
-            <textarea
-              id="task-description"
-              className="client-field__input client-field__textarea client-field__textarea--compact"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              rows={3}
-              maxLength={TASK_LIMITS.description}
-              disabled={submitting}
-            />
-            {errors.description ? (
-              <span className="client-field__error">{errors.description}</span>
-            ) : null}
+            <span className={controlClass('description')}>
+              <textarea
+                id="task-description"
+                className="client-field__input client-field__textarea client-field__textarea--compact"
+                value={description}
+                onChange={(event) => {
+                  setDescription(event.target.value);
+                  clearError('description');
+                }}
+                rows={3}
+                maxLength={TASK_LIMITS.description}
+                aria-invalid={Boolean(errors.description)}
+                aria-describedby={errors.description ? 'task-description-error' : undefined}
+                disabled={submitting}
+              />
+              <FieldErrorTip id="task-description-error" message={errors.description || null} />
+            </span>
           </label>
         </div>
 

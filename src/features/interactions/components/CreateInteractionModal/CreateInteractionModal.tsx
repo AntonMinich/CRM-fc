@@ -10,6 +10,7 @@ import type { ResponsibleUser } from '../../../clients/types';
 import { fetchSupplierContacts, fetchSuppliers } from '../../../suppliers/api/suppliersApi';
 import type { SupplierContact } from '../../../suppliers/types';
 import type { InteractionOwner } from '../../types';
+import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import { InteractionModal } from '../InteractionModal/InteractionModal';
 
 interface CreateInteractionModalProps {
@@ -133,24 +134,32 @@ export function CreateInteractionModal({ onClose, onCreated }: CreateInteraction
         <span className="client-field__label">
           Кто <span className="client-field__required">*</span>
         </span>
-        <select
-          id="tasks-owner"
-          className="client-field__input"
-          value={ownerId}
-          onChange={(event) => {
-            setOwnerId(event.target.value);
-            setError(null);
-          }}
-          disabled={loading}
+        <span
+          className={`field-error-tip__control field-error-tip__control--select${
+            error ? ' field-error-tip__control--invalid' : ''
+          }`}
         >
-          <option value="">{loading ? 'Загрузка…' : 'Не выбрано'}</option>
-          {options.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.name}
-            </option>
-          ))}
-        </select>
-        {error ? <span className="client-field__error">{error}</span> : null}
+          <select
+            id="tasks-owner"
+            className="client-field__input"
+            value={ownerId}
+            onChange={(event) => {
+              setOwnerId(event.target.value);
+              setError(null);
+            }}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? 'tasks-owner-error' : undefined}
+            disabled={loading}
+          >
+            <option value="">{loading ? 'Загрузка…' : 'Не выбрано'}</option>
+            {options.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}
+              </option>
+            ))}
+          </select>
+          <FieldErrorTip id="tasks-owner-error" message={error} />
+        </span>
       </label>
     </div>
   );
@@ -169,6 +178,7 @@ export function CreateInteractionModal({ onClose, onCreated }: CreateInteraction
       beforeSubmit={() => {
         if (ownerId === '') {
           setError('Выберите контрагента');
+          window.setTimeout(() => document.getElementById('tasks-owner')?.focus(), 0);
           return false;
         }
         return true;

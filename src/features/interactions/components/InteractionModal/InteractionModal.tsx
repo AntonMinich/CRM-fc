@@ -57,6 +57,7 @@ import {
 } from '../../utils/validateInteractionForm';
 import { fetchDealOptions } from '../../../crm/api/dealsApi';
 import { SearchSelect } from '../../../crm/components/SearchSelect/SearchSelect';
+import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './InteractionModal.css';
 
@@ -227,6 +228,12 @@ export function InteractionModal({
       return next;
     });
   };
+
+  /** Обёртка поля со значком ошибки: значок показывается только при ошибке. */
+  const controlClass = (field: keyof InteractionFormValues, modifier = '') =>
+    `field-error-tip__control${modifier}${
+      errors[field] ? ' field-error-tip__control--invalid' : ''
+    }`;
 
   const updateField = (field: keyof InteractionFormValues, value: string) => {
     if (field === 'resultDueAt') resultDueTouched.current = true;
@@ -437,22 +444,25 @@ export function InteractionModal({
                 <span className="client-field__label">
                   Дата и время <span className="client-field__required">*</span>
                 </span>
-                <input
-                  id="interaction-planned-at"
-                  className="client-field__input"
-                  type="datetime-local"
-                  ref={refs.plannedAt}
-                  value={values.plannedAt}
-                  onChange={(event) => updateField('plannedAt', event.target.value)}
-                  aria-invalid={Boolean(errors.plannedAt)}
-                  aria-describedby={errors.plannedAt ? 'interaction-planned-at-error' : undefined}
-                  disabled={submitting}
-                />
-                {errors.plannedAt ? (
-                  <span className="client-field__error" id="interaction-planned-at-error">
-                    {errors.plannedAt}
-                  </span>
-                ) : null}
+                <span className={controlClass('plannedAt', ' field-error-tip__control--date')}>
+                  <input
+                    id="interaction-planned-at"
+                    className="client-field__input"
+                    type="datetime-local"
+                    ref={refs.plannedAt}
+                    value={values.plannedAt}
+                    onChange={(event) => updateField('plannedAt', event.target.value)}
+                    aria-invalid={Boolean(errors.plannedAt)}
+                    aria-describedby={
+                      errors.plannedAt ? 'interaction-planned-at-error' : undefined
+                    }
+                    disabled={submitting}
+                  />
+                  <FieldErrorTip
+                    id="interaction-planned-at-error"
+                    message={errors.plannedAt ?? null}
+                  />
+                </span>
               </label>
             ) : null}
 
@@ -462,24 +472,25 @@ export function InteractionModal({
                 <span className="client-field__label">
                   Срок внесения результата <span className="client-field__required">*</span>
                 </span>
-                <input
-                  id="interaction-result-due"
-                  className="client-field__input"
-                  type="datetime-local"
-                  ref={refs.resultDueAt}
-                  value={values.resultDueAt}
-                  onChange={(event) => updateField('resultDueAt', event.target.value)}
-                  aria-invalid={Boolean(errors.resultDueAt)}
-                  aria-describedby={
-                    errors.resultDueAt ? 'interaction-result-due-error' : undefined
-                  }
-                  disabled={submitting}
-                />
-                {errors.resultDueAt ? (
-                  <span className="client-field__error" id="interaction-result-due-error">
-                    {errors.resultDueAt}
-                  </span>
-                ) : null}
+                <span className={controlClass('resultDueAt', ' field-error-tip__control--date')}>
+                  <input
+                    id="interaction-result-due"
+                    className="client-field__input"
+                    type="datetime-local"
+                    ref={refs.resultDueAt}
+                    value={values.resultDueAt}
+                    onChange={(event) => updateField('resultDueAt', event.target.value)}
+                    aria-invalid={Boolean(errors.resultDueAt)}
+                    aria-describedby={
+                      errors.resultDueAt ? 'interaction-result-due-error' : undefined
+                    }
+                    disabled={submitting}
+                  />
+                  <FieldErrorTip
+                    id="interaction-result-due-error"
+                    message={errors.resultDueAt ?? null}
+                  />
+                </span>
               </label>
             ) : null}
 
@@ -490,53 +501,50 @@ export function InteractionModal({
               <span className="client-field__label">
                 Тип <span className="client-field__required">*</span>
               </span>
-              <select
-                id="interaction-type"
-                className="client-field__input"
-                ref={refs.type}
-                value={values.type}
-                onChange={(event) => updateField('type', event.target.value as InteractionType)}
-                aria-invalid={Boolean(errors.type)}
-                aria-describedby={errors.type ? 'interaction-type-error' : undefined}
-                disabled={submitting}
-              >
-                {INTERACTION_TYPES.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-              {errors.type ? (
-                <span className="client-field__error" id="interaction-type-error">
-                  {errors.type}
-                </span>
-              ) : null}
+              <span className={controlClass('type', ' field-error-tip__control--select')}>
+                <select
+                  id="interaction-type"
+                  className="client-field__input"
+                  ref={refs.type}
+                  value={values.type}
+                  onChange={(event) => updateField('type', event.target.value as InteractionType)}
+                  aria-invalid={Boolean(errors.type)}
+                  aria-describedby={errors.type ? 'interaction-type-error' : undefined}
+                  disabled={submitting}
+                >
+                  {INTERACTION_TYPES.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                <FieldErrorTip id="interaction-type-error" message={errors.type ?? null} />
+              </span>
             </label>
 
             <div className="client-field interaction-field--span-8">
               <label className="client-field__label" htmlFor="interaction-deal">
                 Предмет взаимодействия
               </label>
-              <SearchSelect<InteractionDealOption>
-                id="interaction-deal"
-                value={dealOption}
-                placeholder="Наименование сделки или клиент"
-                ariaLabel="Предмет взаимодействия"
-                getKey={(item) => item.id}
-                getLabel={(item) => item.title}
-                getSecondary={(item) => item.clientFullName}
-                loadOptions={loadDealOptions}
-                disabled={submitting}
-                onSelect={(selected) => {
-                  setDealOption(selected);
-                  updateField('dealId', selected?.id ?? '');
-                }}
-              />
-              {errors.dealId ? (
-                <span className="client-field__error" id="interaction-deal-error">
-                  {errors.dealId}
-                </span>
-              ) : null}
+              <span className={controlClass('dealId', ' field-error-tip__control--search')}>
+                <SearchSelect<InteractionDealOption>
+                  id="interaction-deal"
+                  value={dealOption}
+                  placeholder="Наименование сделки или клиент"
+                  ariaLabel="Предмет взаимодействия"
+                  getKey={(item) => item.id}
+                  getLabel={(item) => item.title}
+                  getSecondary={(item) => item.clientFullName}
+                  loadOptions={loadDealOptions}
+                  disabled={submitting}
+                  invalid={Boolean(errors.dealId)}
+                  onSelect={(selected) => {
+                    setDealOption(selected);
+                    updateField('dealId', selected?.id ?? '');
+                  }}
+                />
+                <FieldErrorTip id="interaction-deal-error" message={errors.dealId ?? null} />
+              </span>
             </div>
 
             <label
@@ -548,22 +556,20 @@ export function InteractionModal({
               <span className="client-field__label">
                 Тема <span className="client-field__required">*</span>
               </span>
-              <input
-                id="interaction-title"
-                className="client-field__input"
-                ref={refs.title}
-                value={values.title}
-                onChange={(event) => updateField('title', event.target.value)}
-                maxLength={INTERACTION_LIMITS.title}
-                aria-invalid={Boolean(errors.title)}
-                aria-describedby={errors.title ? 'interaction-title-error' : undefined}
-                disabled={submitting}
-              />
-              {errors.title ? (
-                <span className="client-field__error" id="interaction-title-error">
-                  {errors.title}
-                </span>
-              ) : null}
+              <span className={controlClass('title')}>
+                <input
+                  id="interaction-title"
+                  className="client-field__input"
+                  ref={refs.title}
+                  value={values.title}
+                  onChange={(event) => updateField('title', event.target.value)}
+                  maxLength={INTERACTION_LIMITS.title}
+                  aria-invalid={Boolean(errors.title)}
+                  aria-describedby={errors.title ? 'interaction-title-error' : undefined}
+                  disabled={submitting}
+                />
+                <FieldErrorTip id="interaction-title-error" message={errors.title ?? null} />
+              </span>
             </label>
 
             {/* В «результате» дата факта идёт второй строкой — рядом с контактным лицом. */}
@@ -575,22 +581,25 @@ export function InteractionModal({
                 <span className="client-field__label">
                   Дата и время факта <span className="client-field__required">*</span>
                 </span>
-                <input
-                  id="interaction-occurred-at"
-                  className="client-field__input"
-                  type="datetime-local"
-                  ref={refs.occurredAt}
-                  value={values.occurredAt}
-                  onChange={(event) => updateField('occurredAt', event.target.value)}
-                  aria-invalid={Boolean(errors.occurredAt)}
-                  aria-describedby={errors.occurredAt ? 'interaction-occurred-at-error' : undefined}
-                  disabled={submitting}
-                />
-                {errors.occurredAt ? (
-                  <span className="client-field__error" id="interaction-occurred-at-error">
-                    {errors.occurredAt}
-                  </span>
-                ) : null}
+                <span className={controlClass('occurredAt', ' field-error-tip__control--date')}>
+                  <input
+                    id="interaction-occurred-at"
+                    className="client-field__input"
+                    type="datetime-local"
+                    ref={refs.occurredAt}
+                    value={values.occurredAt}
+                    onChange={(event) => updateField('occurredAt', event.target.value)}
+                    aria-invalid={Boolean(errors.occurredAt)}
+                    aria-describedby={
+                      errors.occurredAt ? 'interaction-occurred-at-error' : undefined
+                    }
+                    disabled={submitting}
+                  />
+                  <FieldErrorTip
+                    id="interaction-occurred-at-error"
+                    message={errors.occurredAt ?? null}
+                  />
+                </span>
               </label>
             ) : null}
 
@@ -599,30 +608,33 @@ export function InteractionModal({
                 <span className="client-field__label">
                   Ответственный <span className="client-field__required">*</span>
                 </span>
-                <select
-                  id="interaction-responsible"
-                  className="client-field__input"
-                  ref={refs.responsibleUserId}
-                  value={values.responsibleUserId}
-                  onChange={(event) => updateField('responsibleUserId', event.target.value)}
-                  aria-invalid={Boolean(errors.responsibleUserId)}
-                  aria-describedby={
-                    errors.responsibleUserId ? 'interaction-responsible-error' : undefined
-                  }
-                  disabled={submitting}
+                <span
+                  className={controlClass('responsibleUserId', ' field-error-tip__control--select')}
                 >
-                  <option value="">Не выбрано</option>
-                  {users.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.fullName}
-                    </option>
-                  ))}
-                </select>
-                {errors.responsibleUserId ? (
-                  <span className="client-field__error" id="interaction-responsible-error">
-                    {errors.responsibleUserId}
-                  </span>
-                ) : null}
+                  <select
+                    id="interaction-responsible"
+                    className="client-field__input"
+                    ref={refs.responsibleUserId}
+                    value={values.responsibleUserId}
+                    onChange={(event) => updateField('responsibleUserId', event.target.value)}
+                    aria-invalid={Boolean(errors.responsibleUserId)}
+                    aria-describedby={
+                      errors.responsibleUserId ? 'interaction-responsible-error' : undefined
+                    }
+                    disabled={submitting}
+                  >
+                    <option value="">Не выбрано</option>
+                    {users.map((user) => (
+                      <option key={user.id} value={user.id}>
+                        {user.fullName}
+                      </option>
+                    ))}
+                  </select>
+                  <FieldErrorTip
+                    id="interaction-responsible-error"
+                    message={errors.responsibleUserId ?? null}
+                  />
+                </span>
               </label>
             ) : null}
 
@@ -632,33 +644,34 @@ export function InteractionModal({
                   Контактное лицо
                   {mode === 'result' ? <span className="client-field__required"> *</span> : null}
                 </span>
-                <select
-                  id="interaction-contact"
-                  className="client-field__input"
-                  ref={refs.contactId}
-                  value={values.contactId}
-                  onChange={(event) => handleContactChange(event.target.value)}
-                  aria-invalid={Boolean(errors.contactId)}
-                  aria-describedby={errors.contactId ? 'interaction-contact-error' : undefined}
-                  disabled={submitting}
-                >
-                  <option value="">Не выбрано</option>
-                  {activeContacts.map((contact) => (
-                    <option key={contact.id} value={contact.id}>
-                      {[contact.lastName, contact.firstName, contact.middleName]
-                        .filter(Boolean)
-                        .join(' ')}
-                    </option>
-                  ))}
-                  {mode === 'result' ? (
-                    <option value={CREATE_CONTACT_VALUE}>+ Создать контактное лицо</option>
-                  ) : null}
-                </select>
-                {errors.contactId ? (
-                  <span className="client-field__error" id="interaction-contact-error">
-                    {errors.contactId}
-                  </span>
-                ) : null}
+                <span className={controlClass('contactId', ' field-error-tip__control--select')}>
+                  <select
+                    id="interaction-contact"
+                    className="client-field__input"
+                    ref={refs.contactId}
+                    value={values.contactId}
+                    onChange={(event) => handleContactChange(event.target.value)}
+                    aria-invalid={Boolean(errors.contactId)}
+                    aria-describedby={errors.contactId ? 'interaction-contact-error' : undefined}
+                    disabled={submitting}
+                  >
+                    <option value="">Не выбрано</option>
+                    {activeContacts.map((contact) => (
+                      <option key={contact.id} value={contact.id}>
+                        {[contact.lastName, contact.firstName, contact.middleName]
+                          .filter(Boolean)
+                          .join(' ')}
+                      </option>
+                    ))}
+                    {mode === 'result' ? (
+                      <option value={CREATE_CONTACT_VALUE}>+ Создать контактное лицо</option>
+                    ) : null}
+                  </select>
+                  <FieldErrorTip
+                    id="interaction-contact-error"
+                    message={errors.contactId ?? null}
+                  />
+                </span>
               </label>
             ) : null}
 
@@ -685,23 +698,26 @@ export function InteractionModal({
                 {values.reminderOption === 'custom' ? (
                   <label className="client-field" htmlFor="interaction-remind-at">
                     <span className="client-field__label">Своё время напоминания</span>
-                    <input
-                      id="interaction-remind-at"
-                      className="client-field__input"
-                      type="datetime-local"
-                      ref={refs.remindAt}
-                      value={values.remindAt}
-                      onChange={(event) => updateField('remindAt', event.target.value)}
-                      aria-invalid={Boolean(errors.remindAt)}
-                      aria-describedby={errors.remindAt ? 'interaction-remind-at-error' : undefined}
-                      disabled={submitting}
-                    />
+                    <span className={controlClass('remindAt', ' field-error-tip__control--date')}>
+                      <input
+                        id="interaction-remind-at"
+                        className="client-field__input"
+                        type="datetime-local"
+                        ref={refs.remindAt}
+                        value={values.remindAt}
+                        onChange={(event) => updateField('remindAt', event.target.value)}
+                        aria-invalid={Boolean(errors.remindAt)}
+                        aria-describedby={
+                          errors.remindAt ? 'interaction-remind-at-error' : undefined
+                        }
+                        disabled={submitting}
+                      />
+                      <FieldErrorTip
+                        id="interaction-remind-at-error"
+                        message={errors.remindAt ?? null}
+                      />
+                    </span>
                   </label>
-                ) : null}
-                {errors.remindAt ? (
-                  <span className="client-field__error" id="interaction-remind-at-error">
-                    {errors.remindAt}
-                  </span>
                 ) : null}
               </fieldset>
             ) : null}
@@ -731,23 +747,21 @@ export function InteractionModal({
                   <span className="client-field__label">
                     Результат <span className="client-field__required">*</span>
                   </span>
-                  <textarea
-                    id="interaction-result-text"
-                    className="client-field__input client-field__textarea"
-                    ref={refs.resultText}
-                    value={values.resultText}
-                    onChange={(event) => updateField('resultText', event.target.value)}
-                    rows={4}
-                    maxLength={INTERACTION_LIMITS.resultText}
-                    aria-invalid={Boolean(errors.resultText)}
-                    aria-describedby={errors.resultText ? 'interaction-result-error' : undefined}
-                    disabled={submitting}
-                  />
-                  {errors.resultText ? (
-                    <span className="client-field__error" id="interaction-result-error">
-                      {errors.resultText}
-                    </span>
-                  ) : null}
+                  <span className={controlClass('resultText')}>
+                    <textarea
+                      id="interaction-result-text"
+                      className="client-field__input client-field__textarea"
+                      ref={refs.resultText}
+                      value={values.resultText}
+                      onChange={(event) => updateField('resultText', event.target.value)}
+                      rows={4}
+                      maxLength={INTERACTION_LIMITS.resultText}
+                      aria-invalid={Boolean(errors.resultText)}
+                      aria-describedby={errors.resultText ? 'interaction-result-error' : undefined}
+                      disabled={submitting}
+                    />
+                    <FieldErrorTip id="interaction-result-error" message={errors.resultText ?? null} />
+                  </span>
                   <span className="client-field__counter">
                     {values.resultText.length} / {INTERACTION_LIMITS.resultText}
                   </span>

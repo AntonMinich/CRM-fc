@@ -275,8 +275,10 @@
   color: var(--text-muted);
 }
 
+/* Неверное поле: красная рамка и лёгкий красный фон — как на вкладке «График». */
 .client-field__input[aria-invalid='true'] {
   border-color: var(--error-text);
+  background-color: rgb(242 160 160 / 8%);
 }
 
 /* Телефон: постоянный префикс +375 — обычный текст поля, а незаполненные

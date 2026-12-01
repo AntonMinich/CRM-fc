@@ -7,8 +7,8 @@
  * места нет, открывается в другую сторону.
  */
 
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 import './FieldErrorTip.css';
 
@@ -17,6 +17,8 @@ interface FieldErrorTipProps {
   message: string | null;
   /** Идентификатор значка для aria-describedby поля. */
   id?: string;
+  /** Дополнительное содержимое подсказки (например, ссылка на дубль). */
+  children?: ReactNode;
 }
 
 /** Отступ подсказки от края окна. */
@@ -25,15 +27,22 @@ const VIEWPORT_MARGIN = 8;
 /** Зазор между значком и подсказкой. */
 const TIP_GAP = 6;
 
-export function FieldErrorTip({ message, id }: FieldErrorTipProps) {
+/** Задержка закрытия: успевает ли курсор перейти на подсказку со ссылкой. */
+const CLOSE_DELAY_MS = 200;
+
+export function FieldErrorTip({ message, id, children }: FieldErrorTipProps) {
   const [open, setOpen] = useState(false);
   const iconRef = useRef<HTMLSpanElement | null>(null);
   const tipRef = useRef<HTMLSpanElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
   const [tipStyle, setTipStyle] = useState<CSSProperties>({
     top: 0,
     left: 0,
     visibility: 'hidden',
   });
+
+  /** Подсказка со ссылкой: остаётся открытой, пока курсор на ней. */
+  const interactive = Boolean(children);
 
   /** Положение подсказки: справа от значка, иначе слева; снизу, иначе сверху. */
   const place = useCallback(() => {
@@ -56,6 +65,28 @@ export function FieldErrorTip({ message, id }: FieldErrorTipProps) {
 
     setTipStyle({ top, left, visibility: 'visible' });
   }, []);
+
+  const cancelClose = useCallback(() => {
+    if (closeTimerRef.current === null) return;
+    window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = null;
+  }, []);
+
+  const openTip = useCallback(() => {
+    cancelClose();
+    setOpen(true);
+  }, [cancelClose]);
+
+  // Небольшая задержка: курсор успевает перейти со значка на подсказку со ссылкой.
+  const closeTip = useCallback(() => {
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setOpen(false);
+    }, CLOSE_DELAY_MS);
+  }, [cancelClose]);
+
+  useEffect(() => () => cancelClose(), [cancelClose]);
 
   // Положение пересчитывается при открытии и при прокрутке окна или карточки.
   useLayoutEffect(() => {
@@ -80,15 +111,16 @@ export function FieldErrorTip({ message, id }: FieldErrorTipProps) {
         role="img"
         tabIndex={0}
         aria-label={message}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onMouseEnter={openTip}
+        onMouseLeave={closeTip}
+        onFocus={openTip}
+        onBlur={closeTip}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             // Esc закрывает только подсказку, карточку не закрывает.
             event.preventDefault();
             event.stopPropagation();
+            cancelClose();
             setOpen(false);
           }
         }}
@@ -96,8 +128,18 @@ export function FieldErrorTip({ message, id }: FieldErrorTipProps) {
         !
       </span>
       {open ? (
-        <span ref={tipRef} className="field-error-tip__bubble" role="tooltip" style={tipStyle}>
+        <span
+          ref={tipRef}
+          className={`field-error-tip__bubble${
+            interactive ? ' field-error-tip__bubble--interactive' : ''
+          }`}
+          role="tooltip"
+          style={tipStyle}
+          onMouseEnter={cancelClose}
+          onMouseLeave={closeTip}
+        >
           {message}
+          {children}
         </span>
       ) : null}
     </>

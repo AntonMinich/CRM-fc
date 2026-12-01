@@ -40,6 +40,7 @@ import {
   toSupplierContactInput,
   validateContactForm,
 } from '../../utils/validateContactForm';
+import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './SupplierContactModal.css';
 
@@ -164,6 +165,12 @@ export function SupplierContactModal({
     setValues((previous) => ({ ...previous, [field]: value }));
     clearFieldError(field);
   };
+
+  /** Обёртка поля со значком ошибки: значок показывается только при ошибке. */
+  const controlClass = (field: keyof SupplierContactFormValues, modifier = '') =>
+    `field-error-tip__control${modifier}${
+      errors[field] ? ' field-error-tip__control--invalid' : ''
+    }`;
 
   /** Телефон: сообщение о занятом номере исчезает при изменении значения. */
   const updatePhone = (raw: string) => {
@@ -406,25 +413,23 @@ export function SupplierContactModal({
             <span className="client-field__label">
               Имя <span className="client-field__required">*</span>
             </span>
-            <input
-              id={fieldId('first-name')}
-              className="client-field__input"
-              ref={refs.firstName}
-              value={values.firstName}
-              onChange={(event) => updateField('firstName', event.target.value)}
-              autoComplete="given-name"
-              maxLength={CONTACT_LIMITS.namePart}
-              required
-              aria-required="true"
-              aria-invalid={Boolean(errors.firstName)}
-              aria-describedby={errors.firstName ? errorId('first-name') : undefined}
-              disabled={submitting}
-            />
-            {errors.firstName ? (
-              <span className="client-field__error" id={errorId('first-name')}>
-                {errors.firstName}
-              </span>
-            ) : null}
+            <span className={controlClass('firstName')}>
+              <input
+                id={fieldId('first-name')}
+                className="client-field__input"
+                ref={refs.firstName}
+                value={values.firstName}
+                onChange={(event) => updateField('firstName', event.target.value)}
+                autoComplete="given-name"
+                maxLength={CONTACT_LIMITS.namePart}
+                required
+                aria-required="true"
+                aria-invalid={Boolean(errors.firstName)}
+                aria-describedby={errors.firstName ? errorId('first-name') : undefined}
+                disabled={submitting}
+              />
+              <FieldErrorTip id={errorId('first-name')} message={errors.firstName ?? null} />
+            </span>
           </label>
 
           <label className="client-field" htmlFor={fieldId('middle-name')}>
@@ -445,24 +450,22 @@ export function SupplierContactModal({
             <span className="client-field__label">
               Должность <span className="client-field__required">*</span>
             </span>
-            <input
-              id={fieldId('position')}
-              className="client-field__input"
-              ref={refs.position}
-              value={values.position}
-              onChange={(event) => updateField('position', event.target.value)}
-              maxLength={CONTACT_LIMITS.position}
-              required
-              aria-required="true"
-              aria-invalid={Boolean(errors.position)}
-              aria-describedby={errors.position ? errorId('position') : undefined}
-              disabled={submitting}
-            />
-            {errors.position ? (
-              <span className="client-field__error" id={errorId('position')}>
-                {errors.position}
-              </span>
-            ) : null}
+            <span className={controlClass('position')}>
+              <input
+                id={fieldId('position')}
+                className="client-field__input"
+                ref={refs.position}
+                value={values.position}
+                onChange={(event) => updateField('position', event.target.value)}
+                maxLength={CONTACT_LIMITS.position}
+                required
+                aria-required="true"
+                aria-invalid={Boolean(errors.position)}
+                aria-describedby={errors.position ? errorId('position') : undefined}
+                disabled={submitting}
+              />
+              <FieldErrorTip id={errorId('position')} message={errors.position ?? null} />
+            </span>
           </label>
 
 
@@ -470,7 +473,7 @@ export function SupplierContactModal({
             <span className="client-field__label">
               Телефон <span className="client-field__required">*</span>
             </span>
-            <span className="client-field__phone">
+            <span className={`client-field__phone ${controlClass('phone')}`}>
               <input
                 id={fieldId('phone')}
                 className="client-field__input"
@@ -496,40 +499,35 @@ export function SupplierContactModal({
                 <span className="client-field__phone-ghost-typed">{phoneValue}</span>
                 {phoneGhostTail}
               </span>
-            </span>
-            {errors.phone ? (
-              <span className="client-field__error" id={errorId('phone')}>
-                {errors.phone}
+              <FieldErrorTip id={errorId('phone')} message={errors.phone ?? null}>
                 {phoneLinkLabel ? (
                   <button type="button" className="client-field__link" onClick={handleIssueLink}>
                     {phoneLinkLabel}
                   </button>
                 ) : null}
                 {phoneSuffix ? <span>{phoneSuffix}</span> : null}
-              </span>
-            ) : null}
+              </FieldErrorTip>
+            </span>
           </label>
 
           <label className="client-field" htmlFor={fieldId('email')}>
             <span className="client-field__label">E-mail</span>
-            <input
-              id={fieldId('email')}
-              className="client-field__input"
-              ref={refs.email}
-              type="email"
-              value={values.email}
-              onChange={(event) => updateField('email', event.target.value)}
-              autoComplete="email"
-              maxLength={CONTACT_LIMITS.email}
-              aria-invalid={Boolean(errors.email)}
-              aria-describedby={errors.email ? errorId('email') : undefined}
-              disabled={submitting}
-            />
-            {errors.email ? (
-              <span className="client-field__error" id={errorId('email')}>
-                {errors.email}
-              </span>
-            ) : null}
+            <span className={controlClass('email')}>
+              <input
+                id={fieldId('email')}
+                className="client-field__input"
+                ref={refs.email}
+                type="email"
+                value={values.email}
+                onChange={(event) => updateField('email', event.target.value)}
+                autoComplete="email"
+                maxLength={CONTACT_LIMITS.email}
+                aria-invalid={Boolean(errors.email)}
+                aria-describedby={errors.email ? errorId('email') : undefined}
+                disabled={submitting}
+              />
+              <FieldErrorTip id={errorId('email')} message={errors.email ?? null} />
+            </span>
           </label>
 
           <label className="client-field" htmlFor={fieldId('status')}>
@@ -561,23 +559,21 @@ export function SupplierContactModal({
 
           <label className="client-field" htmlFor={fieldId('comment')}>
             <span className="client-field__label">Комментарий</span>
-            <textarea
-              id={fieldId('comment')}
-              className="client-field__input client-field__textarea"
-              ref={refs.comment}
-              value={values.comment}
-              onChange={(event) => updateField('comment', event.target.value)}
-              rows={4}
-              maxLength={CONTACT_LIMITS.comment}
-              aria-invalid={Boolean(errors.comment)}
-              aria-describedby={errors.comment ? errorId('comment') : undefined}
-              disabled={submitting}
-            />
-            {errors.comment ? (
-              <span className="client-field__error" id={errorId('comment')}>
-                {errors.comment}
-              </span>
-            ) : null}
+            <span className={controlClass('comment')}>
+              <textarea
+                id={fieldId('comment')}
+                className="client-field__input client-field__textarea"
+                ref={refs.comment}
+                value={values.comment}
+                onChange={(event) => updateField('comment', event.target.value)}
+                rows={4}
+                maxLength={CONTACT_LIMITS.comment}
+                aria-invalid={Boolean(errors.comment)}
+                aria-describedby={errors.comment ? errorId('comment') : undefined}
+                disabled={submitting}
+              />
+              <FieldErrorTip id={errorId('comment')} message={errors.comment ?? null} />
+            </span>
             <span className="client-field__counter">
               {values.comment.length} / {CONTACT_LIMITS.comment}
             </span>

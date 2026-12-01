@@ -33,6 +33,7 @@ import {
   interactionStatusLabel,
 } from '../../utils/interactionDisplay';
 import { InteractionModal } from '../InteractionModal/InteractionModal';
+import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import '../InteractionsPanel/InteractionsPanel.css';
 import './InteractionsBoard.css';
 
@@ -279,6 +280,10 @@ export function InteractionsBoard() {
     if (modal?.interaction) return true;
     if (!counterparty) {
       setCounterpartyError('Выберите контрагента');
+      window.setTimeout(
+        () => document.getElementById('interaction-counterparty-search')?.focus(),
+        0,
+      );
       return false;
     }
     return true;
@@ -343,19 +348,33 @@ export function InteractionsBoard() {
             <span className="client-field__label">
               {counterpartyType === 'client' ? 'ФИО клиента' : 'Наименование поставщика'}
             </span>
-            <input
-              id="interaction-counterparty-search"
-              className="client-field__input"
-              value={pickerQuery}
-              onChange={(event) => {
-                setPickerQuery(event.target.value);
-                setCounterparty(null);
-                setPickerOpen(true);
-              }}
-              placeholder="Начните вводить для поиска"
-              autoComplete="off"
-              aria-invalid={Boolean(counterpartyError)}
-            />
+            <span
+              className={`field-error-tip__control${
+                counterpartyError ? ' field-error-tip__control--invalid' : ''
+              }`}
+            >
+              <input
+                id="interaction-counterparty-search"
+                className="client-field__input"
+                value={pickerQuery}
+                onChange={(event) => {
+                  setPickerQuery(event.target.value);
+                  setCounterparty(null);
+                  setCounterpartyError(null);
+                  setPickerOpen(true);
+                }}
+                placeholder="Начните вводить для поиска"
+                autoComplete="off"
+                aria-invalid={Boolean(counterpartyError)}
+                aria-describedby={
+                  counterpartyError ? 'interaction-counterparty-search-error' : undefined
+                }
+              />
+              <FieldErrorTip
+                id="interaction-counterparty-search-error"
+                message={counterpartyError}
+              />
+            </span>
           </label>
 
           {pickerOpen && pickerOptions.length > 0 ? (
@@ -374,10 +393,6 @@ export function InteractionsBoard() {
                 </li>
               ))}
             </ul>
-          ) : null}
-
-          {counterpartyError ? (
-            <span className="client-field__error">{counterpartyError}</span>
           ) : null}
         </>
       )}

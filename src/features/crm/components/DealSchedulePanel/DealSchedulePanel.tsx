@@ -416,8 +416,8 @@ export function DealSchedulePanel({
         <span
           className={
             errors.leaseValue
-              ? 'deal-schedule__control deal-schedule__control--money deal-schedule__control--invalid'
-              : 'deal-schedule__control deal-schedule__control--money'
+              ? 'field-error-tip__control field-error-tip__control--money field-error-tip__control--invalid'
+              : 'field-error-tip__control field-error-tip__control--money'
           }
         >
           {costEditable ? (
@@ -462,8 +462,8 @@ export function DealSchedulePanel({
         <span
           className={
             errors.leaseTerm
-              ? 'deal-schedule__control deal-schedule__control--invalid'
-              : 'deal-schedule__control'
+              ? 'field-error-tip__control field-error-tip__control--invalid'
+              : 'field-error-tip__control'
           }
         >
           <input
@@ -491,8 +491,8 @@ export function DealSchedulePanel({
         <span
           className={
             errors.leaseRate
-              ? 'deal-schedule__control deal-schedule__control--invalid'
-              : 'deal-schedule__control'
+              ? 'field-error-tip__control field-error-tip__control--invalid'
+              : 'field-error-tip__control'
           }
         >
           <input
@@ -520,8 +520,8 @@ export function DealSchedulePanel({
         <span
           className={
             errors.advance
-              ? 'deal-schedule__control deal-schedule__control--invalid'
-              : 'deal-schedule__control'
+              ? 'field-error-tip__control field-error-tip__control--invalid'
+              : 'field-error-tip__control'
           }
         >
           <input
@@ -548,8 +548,8 @@ export function DealSchedulePanel({
         <span
           className={
             errors.advanceDate
-              ? 'deal-schedule__control deal-schedule__control--date deal-schedule__control--invalid'
-              : 'deal-schedule__control deal-schedule__control--date'
+              ? 'field-error-tip__control field-error-tip__control--date field-error-tip__control--invalid'
+              : 'field-error-tip__control field-error-tip__control--date'
           }
         >
           <input
@@ -573,8 +573,8 @@ export function DealSchedulePanel({
         <span
           className={
             errors.vatMode
-              ? 'deal-schedule__control deal-schedule__control--select deal-schedule__control--invalid'
-              : 'deal-schedule__control deal-schedule__control--select'
+              ? 'field-error-tip__control field-error-tip__control--select field-error-tip__control--invalid'
+              : 'field-error-tip__control field-error-tip__control--select'
           }
         >
           <select

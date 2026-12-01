@@ -21,7 +21,17 @@
   outline-offset: 2px;
 }
 
+/* Строка «наименование — сумма»: наименование слева, сумма справа. */
+.deal-card__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .deal-card__title {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
   word-break: break-word;
@@ -40,4 +50,14 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Сумма сделки: «Потенциал» или стоимость действующего графика, BYN. */
+.deal-card__value {
+  flex: none;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
 }

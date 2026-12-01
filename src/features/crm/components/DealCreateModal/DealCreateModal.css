@@ -70,6 +70,15 @@
   pointer-events: none;
 }
 
+/* Потенциал с ошибкой: значок левее подписи валюты «BYN». */
+.field-error-tip__control--money.field-error-tip__control--invalid .deal-form__potential-suffix {
+  right: 36px;
+}
+
+.field-error-tip__control--money.field-error-tip__control--invalid .client-field__input {
+  padding-right: 80px;
+}
+
 /* Поля только для чтения: их не спутать с полями ввода. */
 .deal-form__readonly {
   background-color: var(--nav-hover-bg);
