@@ -10,10 +10,12 @@ import type {
   CommitteeDecision,
   CommitteeDetails,
   CommitteeHistoryEntry,
+  CommitteeLogEntry,
   CommitteeMember,
   CommitteeMessage,
   CommitteeSnapshot,
   CommitteeStatus,
+  CommitteeSubstitution,
   CommitteeSummary,
   CommitteeVote,
   CommitteeVoter,
@@ -84,6 +86,54 @@ function toMember(dto: CommitteeMemberDto): CommitteeMember {
     fullName: dto.full_name,
     startsAt: dto.starts_at ?? null,
     endsAt: dto.ends_at ?? null,
+  };
+}
+
+interface CommitteeSubstitutionDto {
+  id: string;
+  replaced_user_id: string;
+  replaced_full_name: string;
+  substitute_user_id: string;
+  substitute_full_name: string;
+  starts_at: string | null;
+  ends_at: string | null;
+  created_at: string;
+  is_active: boolean;
+  is_planned: boolean;
+  is_finished: boolean;
+}
+
+function toSubstitution(dto: CommitteeSubstitutionDto): CommitteeSubstitution {
+  return {
+    id: dto.id,
+    replacedUserId: dto.replaced_user_id,
+    replacedFullName: dto.replaced_full_name,
+    substituteUserId: dto.substitute_user_id,
+    substituteFullName: dto.substitute_full_name,
+    startsAt: dto.starts_at ?? null,
+    endsAt: dto.ends_at ?? null,
+    createdAt: dto.created_at,
+    isActive: dto.is_active === true,
+    isPlanned: dto.is_planned === true,
+    isFinished: dto.is_finished === true,
+  };
+}
+
+interface CommitteeLogDto {
+  id: string;
+  action: string;
+  description: string;
+  user_full_name: string;
+  created_at: string;
+}
+
+function toLogEntry(dto: CommitteeLogDto): CommitteeLogEntry {
+  return {
+    id: dto.id,
+    action: dto.action,
+    description: dto.description,
+    userFullName: dto.user_full_name,
+    createdAt: dto.created_at,
   };
 }
 
@@ -265,6 +315,10 @@ function toSnapshot(dto: CommitteeSnapshotDto | null | undefined): CommitteeSnap
 interface CommitteeVoterDto {
   user_id: string;
   full_name: string;
+  original_user_id: string;
+  original_full_name: string;
+  substituted: boolean;
+  substitution_id: string | null;
   has_voted: boolean;
   vote: CommitteeVoteDto | null;
 }
@@ -284,6 +338,10 @@ function toDetails(dto: CommitteeDetailsDto): CommitteeDetails {
   const voters: CommitteeVoter[] = (dto.voters ?? []).map((voter) => ({
     userId: voter.user_id,
     fullName: voter.full_name,
+    originalUserId: voter.original_user_id ?? voter.user_id,
+    originalFullName: voter.original_full_name ?? voter.full_name,
+    substituted: voter.substituted === true,
+    substitutionId: voter.substitution_id ?? null,
     hasVoted: voter.has_voted === true,
     vote: voter.vote ? toVote(voter.vote) : null,
   }));
@@ -303,10 +361,85 @@ function toDetails(dto: CommitteeDetailsDto): CommitteeDetails {
   };
 }
 
-/** Участники комитета из «Справочника»: ФИО и период участия. */
-export async function fetchCommitteeMembers(signal?: AbortSignal): Promise<CommitteeMember[]> {
-  const dto = await request<{ items: CommitteeMemberDto[] }>('/committee/members', { signal });
-  return (dto.items ?? []).map(toMember);
+/** Участники комитета и их замены: состав справочника «Комитет». */
+export interface CommitteeMembersPage {
+  members: CommitteeMember[];
+  substitutions: CommitteeSubstitution[];
+}
+
+/** Участники комитета из «Справочника» вместе с заменами. */
+export async function fetchCommitteeMembers(signal?: AbortSignal): Promise<CommitteeMembersPage> {
+  const dto = await request<{
+    items: CommitteeMemberDto[];
+    substitutions?: CommitteeSubstitutionDto[];
+  }>('/committee/members', { signal });
+  return {
+    members: (dto.items ?? []).map(toMember),
+    substitutions: (dto.substitutions ?? []).map(toSubstitution),
+  };
+}
+
+/** Новая замена участника: во время срока вместо него голосует замещающий. */
+export async function createCommitteeSubstitution(
+  input: {
+    replacedUserId: string;
+    substituteUserId: string;
+    startsAt: string | null;
+    endsAt: string | null;
+  },
+  signal?: AbortSignal,
+): Promise<CommitteeSubstitution> {
+  const dto = await request<CommitteeSubstitutionDto>('/committee/substitutions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      replaced_user_id: input.replacedUserId,
+      substitute_user_id: input.substituteUserId,
+      starts_at: input.startsAt,
+      ends_at: input.endsAt,
+    }),
+    signal,
+  });
+  return toSubstitution(dto);
+}
+
+/** Правка замены: заменяющий и срок. */
+export async function updateCommitteeSubstitution(
+  id: string,
+  input: { substituteUserId: string; startsAt: string | null; endsAt: string | null },
+  signal?: AbortSignal,
+): Promise<CommitteeSubstitution> {
+  const dto = await request<CommitteeSubstitutionDto>(
+    `/committee/substitutions/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        substitute_user_id: input.substituteUserId,
+        starts_at: input.startsAt,
+        ends_at: input.endsAt,
+      }),
+      signal,
+    },
+  );
+  return toSubstitution(dto);
+}
+
+/** Отмена замены: подмена перестаёт действовать сразу. */
+export async function deleteCommitteeSubstitution(
+  id: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await request<{ status: string }>(`/committee/substitutions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    signal,
+  });
+}
+
+/** Журнал справочника «Комитет»: участники, замены и их отмена. */
+export async function fetchCommitteeLog(signal?: AbortSignal): Promise<CommitteeLogEntry[]> {
+  const dto = await request<{ items: CommitteeLogDto[] }>('/committee/log', { signal });
+  return (dto.items ?? []).map(toLogEntry);
 }
 
 /** Добавление участника: период участия необязателен. */

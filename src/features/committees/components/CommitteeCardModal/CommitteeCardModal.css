@@ -134,6 +134,12 @@
   font-style: italic;
 }
 
+/* Замещающий участник: подпись о том, кого он заменяет. */
+.committee-card__vote-substitution {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
 .committee-card__voting {
   display: grid;
   gap: 12px;

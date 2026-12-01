@@ -198,17 +198,25 @@ import {
   createCommitteeForDeal,
   createCommitteeMember,
   createCommitteeMessage,
+  createCommitteeSubstitution,
   deleteCommitteeMember,
+  deleteCommitteeSubstitution,
   findCommitteeMemberByUser,
+  findOverlappingSubstitution,
   getCommitteeById,
   getCommitteeMemberById,
+  getCommitteeSubstitutionById,
+  listCommitteeMemberLog,
   listCommittees,
   listCommitteeMembers,
+  listCommitteeSubstitutions,
   updateCommitteeMember,
+  updateCommitteeSubstitution,
 } from './committeesRepository.mjs';
 import {
   validateCommitteeMemberPayload,
   validateCommitteeMessagePayload,
+  validateCommitteeSubstitutionPayload,
   validateCommitteeVotePayload,
 } from './committeesValidation.mjs';
 import { dealCommitteeStage } from './dealsColumns.mjs';
@@ -273,6 +281,11 @@ const DICTIONARY_VALUE_ITEM_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values\/([
 /** Участники комитета в «Справочнике»: список и отдельная запись. */
 const COMMITTEE_MEMBERS_PATTERN = /^\/api\/committee\/members$/;
 const COMMITTEE_MEMBER_ITEM_PATTERN = /^\/api\/committee\/members\/([^/]+)$/;
+
+/** Замены участников комитета и журнал справочника. */
+const COMMITTEE_SUBSTITUTIONS_PATTERN = /^\/api\/committee\/substitutions$/;
+const COMMITTEE_SUBSTITUTION_ITEM_PATTERN = /^\/api\/committee\/substitutions\/([^/]+)$/;
+const COMMITTEE_LOG_PATTERN = /^\/api\/committee\/log$/;
 
 /** Комитеты: карточка, голос и сообщения чатов. */
 const COMMITTEE_ITEM_PATTERN = /^\/api\/committees\/([^/]+)$/;
@@ -1655,13 +1668,23 @@ function maybeCreateCommittee(before, after, actorUserId) {
   return createCommitteeForDeal(after, { userId: actorUserId });
 }
 
-/** Участники комитета: список справочника. */
+/** Участники комитета: список справочника и замены участников. */
 function handleListCommitteeMembers(res) {
-  sendJson(res, 200, { items: listCommitteeMembers() });
+  sendJson(res, 200, { items: listCommitteeMembers(), substitutions: listCommitteeSubstitutions() });
+}
+
+/** Журнал справочника «Комитет»: добавление участников, замены и их отмена. */
+function handleCommitteeLog(url, res) {
+  const limit = Number.parseInt(url.searchParams.get('limit') ?? '', 10);
+  sendJson(res, 200, {
+    items: listCommitteeMemberLog({
+      limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
+    }),
+  });
 }
 
 /** Добавление участника комитета: пользователь обязателен, период необязателен. */
-async function handleCreateCommitteeMember(req, res) {
+async function handleCreateCommitteeMember(req, res, actorUserId = null) {
   const body = await readJsonBody(req);
   const validation = validateCommitteeMemberPayload(body);
   if (!validation.ok) {
@@ -1678,11 +1701,14 @@ async function handleCreateCommitteeMember(req, res) {
   sendJson(
     res,
     201,
-    createCommitteeMember({
-      userId: validation.data.user_id,
-      startsAt: validation.data.starts_at,
-      endsAt: validation.data.ends_at,
-    }),
+    createCommitteeMember(
+      {
+        userId: validation.data.user_id,
+        startsAt: validation.data.starts_at,
+        endsAt: validation.data.ends_at,
+      },
+      { actorUserId },
+    ),
   );
 }
 
@@ -1702,9 +1728,109 @@ async function handleUpdateCommitteeMember(req, res, id) {
   sendJson(res, 200, member);
 }
 
-function handleDeleteCommitteeMember(res, id) {
-  if (!deleteCommitteeMember(id)) throw new HttpError(404, 'Участник не найден');
+function handleDeleteCommitteeMember(res, id, actorUserId) {
+  if (!deleteCommitteeMember(id, { actorUserId })) {
+    throw new HttpError(404, 'Участник не найден');
+  }
   sendJson(res, 200, { status: 'ok' });
+}
+
+/**
+ * Новая замена участника: заменяемый должен быть в списке комитета, заменяющий
+ * — существующим пользователем, сроки замен одного участника не пересекаются.
+ */
+async function handleCreateCommitteeSubstitution(req, res, actorUserId) {
+  const body = await readJsonBody(req);
+  const validation = validateCommitteeSubstitutionPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  assertSubstitutionTargets(validation.data);
+  assertSubstitutionPeriodFree({
+    replacedUserId: validation.data.replaced_user_id,
+    startsAt: validation.data.starts_at,
+    endsAt: validation.data.ends_at,
+  });
+  sendJson(
+    res,
+    201,
+    createCommitteeSubstitution(
+      {
+        replacedUserId: validation.data.replaced_user_id,
+        substituteUserId: validation.data.substitute_user_id,
+        startsAt: validation.data.starts_at,
+        endsAt: validation.data.ends_at,
+      },
+      { actorUserId },
+    ),
+  );
+}
+
+/** Правка замены: пользователь записи не меняется, срок и заменяющий — можно. */
+async function handleUpdateCommitteeSubstitution(req, res, id, actorUserId) {
+  const existing = getCommitteeSubstitutionById(id);
+  if (!existing) throw new HttpError(404, 'Замена не найдена');
+
+  const body = await readJsonBody(req);
+  const validation = validateCommitteeSubstitutionPayload(body, { partial: true });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  assertSubstitutionTargets({ ...validation.data, replaced_user_id: existing.replaced_user_id });
+  assertSubstitutionPeriodFree({
+    replacedUserId: existing.replaced_user_id,
+    startsAt: validation.data.starts_at,
+    endsAt: validation.data.ends_at,
+    excludeId: id,
+  });
+
+  const result = updateCommitteeSubstitution(
+    id,
+    {
+      substituteUserId: validation.data.substitute_user_id,
+      startsAt: validation.data.starts_at,
+      endsAt: validation.data.ends_at,
+    },
+    { actorUserId },
+  );
+  if (result.status === 'not_found') throw new HttpError(404, 'Замена не найдена');
+  sendJson(res, 200, result.substitution);
+}
+
+/** Отмена замены: подмена перестаёт действовать сразу. */
+function handleDeleteCommitteeSubstitution(res, id, actorUserId) {
+  const result = deleteCommitteeSubstitution(id, { actorUserId });
+  if (result.status === 'not_found') throw new HttpError(404, 'Замена не найдена');
+  sendJson(res, 200, { status: 'ok' });
+}
+
+/** Проверяет участников замены: заменяемый — из списка, заменяющий существует. */
+function assertSubstitutionTargets({ replaced_user_id: replacedUserId, substitute_user_id: substituteUserId }) {
+  if (!findCommitteeMemberByUser(replacedUserId)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      replaced_user_id: 'Пользователь не в списке комитета',
+    });
+  }
+  if (!isResponsibleSelectable(substituteUserId)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      substitute_user_id: 'Пользователь не найден',
+    });
+  }
+}
+
+/** Проверяет, что на этот срок у участника ещё нет замены. */
+function assertSubstitutionPeriodFree({ replacedUserId, startsAt, endsAt, excludeId = null }) {
+  const overlap = findOverlappingSubstitution({
+    replacedUserId,
+    startsAt,
+    endsAt,
+    excludeId,
+  });
+  if (overlap) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      starts_at: 'На этот срок уже есть замена',
+    });
+  }
 }
 
 /**
@@ -2021,7 +2147,7 @@ export async function handleApiRequest(req, res, url) {
         return true;
       }
       if (req.method === 'POST') {
-        await handleCreateCommitteeMember(req, res);
+        await handleCreateCommitteeMember(req, res, sessionUser.id);
         return true;
       }
     }
@@ -2034,9 +2160,35 @@ export async function handleApiRequest(req, res, url) {
         return true;
       }
       if (req.method === 'DELETE') {
-        handleDeleteCommitteeMember(res, memberId);
+        handleDeleteCommitteeMember(res, memberId, sessionUser.id);
         return true;
       }
+    }
+
+    // Замены участников и журнал справочника «Комитет».
+    if (COMMITTEE_SUBSTITUTIONS_PATTERN.test(pathname)) {
+      if (req.method === 'POST') {
+        await handleCreateCommitteeSubstitution(req, res, sessionUser.id);
+        return true;
+      }
+    }
+
+    const committeeSubstitutionMatch = COMMITTEE_SUBSTITUTION_ITEM_PATTERN.exec(pathname);
+    if (committeeSubstitutionMatch) {
+      const substitutionId = decodeURIComponent(committeeSubstitutionMatch[1]);
+      if (req.method === 'PATCH') {
+        await handleUpdateCommitteeSubstitution(req, res, substitutionId, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'DELETE') {
+        handleDeleteCommitteeSubstitution(res, substitutionId, sessionUser.id);
+        return true;
+      }
+    }
+
+    if (COMMITTEE_LOG_PATTERN.test(pathname) && req.method === 'GET') {
+      handleCommitteeLog(url, res);
+      return true;
     }
 
     if (pathname === '/api/committees' && req.method === 'GET') {

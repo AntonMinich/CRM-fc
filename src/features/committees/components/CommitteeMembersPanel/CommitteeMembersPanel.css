@@ -40,15 +40,91 @@
   word-break: break-word;
 }
 
-/* Период участия: две границы в одной строке, значок ошибки — у правого края. */
-.committee-members__period {
-  flex: 2 1 420px;
-  min-width: 0;
+/* Форма замены: заменяющий и срок, значок ошибки — у правого края. */
+.committee-members__form .field-error-tip__control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
-.committee-members__period .field-error-tip__control {
+.committee-members__form .field-error-tip__control--select select {
+  flex: 1 1 240px;
+}
+
+.committee-members__substitutions {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.committee-members__substitution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.committee-members__substitution-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  word-break: break-word;
+}
+
+/* Форма замены: заменяемый, заменяющий и срок. */
+.committee-members__form {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+}
+
+.committee-members__form-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.committee-members__form-actions {
   display: flex;
   gap: 8px;
+}
+
+/* Содержимое активной вкладки справочника. */
+.committee-members__panel {
+  display: grid;
+  gap: 12px;
+}
+
+/* Журнал справочника: изменения участников и замен. */
+.committee-members__log {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.committee-members__log-row {
+  display: grid;
+  gap: 4px;
+}
+
+.committee-members__log-text {
+  font-size: 14px;
+  word-break: break-word;
+}
+
+.committee-members__log-meta {
+  color: var(--text-muted);
+  font-size: 13px;
 }
 
 .committee-members__field {
@@ -66,7 +142,7 @@
 }
 
 @media (max-width: 650px) {
-  .committee-members__period .field-error-tip__control {
+  .committee-members__form .field-error-tip__control {
     flex-wrap: wrap;
   }
 

@@ -544,6 +544,141 @@ try {
     journalActions.join('/'),
   );
 
+  // --- Замены участников ----------------------------------------------------
+  const membersWithSubstitutions = await api(ADMIN, 'GET', '/api/committee/members');
+  check(
+    Array.isArray(membersWithSubstitutions.payload?.substitutions),
+    'Список участников отдаёт замены',
+    `${(membersWithSubstitutions.payload?.substitutions ?? []).length} записей`,
+  );
+
+  await api(ADMIN, 'POST', '/api/committee/members', { user_id: dikanId });
+  const fifth = await reopenCommittee();
+  const fifthId = fifth.current.id;
+  check(
+    (await api(ADMIN, 'GET', `/api/committees/${fifthId}`)).payload.voters.length === 2,
+    'Комитет собран из двух участников',
+  );
+
+  const substitution = await api(ADMIN, 'POST', '/api/committee/substitutions', {
+    replaced_user_id: dikanId,
+    substitute_user_id: nikitinId,
+    starts_at: iso(-hours(1)),
+    ends_at: iso(hours(1)),
+  });
+  check(
+    substitution.status === 201 && substitution.payload?.is_active === true,
+    'Замена участника создана',
+    `${substitution.status} активна ${substitution.payload?.is_active}`,
+  );
+
+  const notMember = await api(ADMIN, 'POST', '/api/committee/substitutions', {
+    replaced_user_id: 'usr-check-committee-outsider',
+    substitute_user_id: nikitinId,
+  });
+  const sameUser = await api(ADMIN, 'POST', '/api/committee/substitutions', {
+    replaced_user_id: dikanId,
+    substitute_user_id: dikanId,
+  });
+  const overlap = await api(ADMIN, 'POST', '/api/committee/substitutions', {
+    replaced_user_id: dikanId,
+    substitute_user_id: nazarovId,
+  });
+  check(
+    notMember.status === 422 &&
+      Boolean(notMember.payload?.error?.fieldErrors?.replaced_user_id) &&
+      sameUser.status === 422 &&
+      Boolean(sameUser.payload?.error?.fieldErrors?.substitute_user_id) &&
+      overlap.status === 422 &&
+      Boolean(overlap.payload?.error?.fieldErrors?.starts_at),
+    'Замена проверяет участника, заменяющего и пересечение сроков',
+    `${notMember.status}/${sameUser.status}/${overlap.status}`,
+  );
+
+  const substitutedCard = await api(ADMIN, 'GET', `/api/committees/${fifthId}`);
+  const seat = (substitutedCard.payload?.voters ?? []).find(
+    (voter) => voter.original_user_id === dikanId,
+  );
+  check(
+    seat?.user_id === nikitinId && seat?.substituted === true,
+    'В карточке комитета голосует замещающий',
+    `${seat?.full_name} вместо ${seat?.original_full_name}`,
+  );
+
+  const substituteVote = await api(VOTER_2, 'POST', `/api/committees/${fifthId}/vote`, {
+    decision: 'approved',
+  });
+  const replacedVote = await api(VOTER_4, 'POST', `/api/committees/${fifthId}/vote`, {
+    decision: 'approved',
+  });
+  check(
+    substituteVote.status === 200 && replacedVote.status === 403,
+    'Голосует замещающий, заменяемый голосовать не может',
+    `${substituteVote.status}/${replacedVote.status}`,
+  );
+
+  const shortened = await api(
+    ADMIN,
+    'PATCH',
+    `/api/committee/substitutions/${substitution.payload.id}`,
+    {
+      substitute_user_id: nikitinId,
+      starts_at: iso(-hours(3)),
+      ends_at: iso(-hours(2)),
+    },
+  );
+  const afterShorten = await api(ADMIN, 'GET', `/api/committees/${fifthId}`);
+  const seatAfter = (afterShorten.payload?.voters ?? []).find(
+    (voter) => voter.original_user_id === dikanId,
+  );
+  check(
+    shortened.status === 200 &&
+      seatAfter?.substituted === false &&
+      seatAfter?.user_id === dikanId &&
+      seatAfter?.has_voted === true,
+    'После окончания срока подмена исчезает, голос места сохраняется',
+    `${seatAfter?.full_name}, проголосовал ${seatAfter?.has_voted}`,
+  );
+
+  await api(ADMIN, 'POST', '/api/committee/substitutions', {
+    replaced_user_id: dikanId,
+    substitute_user_id: nazarovId,
+    starts_at: iso(-hours(5)),
+    ends_at: iso(-hours(4)),
+  });
+  const logAfterAuto = await api(ADMIN, 'GET', '/api/committee/log');
+  const autoEntry = (logAfterAuto.payload?.items ?? []).find(
+    (item) => item.action === 'substitution_end',
+  );
+  check(
+    Boolean(autoEntry) && autoEntry.user_full_name === 'Система',
+    'Журнал: окончание срока отмечено автоматически',
+    `${autoEntry?.description}`,
+  );
+
+  const planned = await api(ADMIN, 'POST', '/api/committee/substitutions', {
+    replaced_user_id: dikanId,
+    substitute_user_id: nazarovId,
+    starts_at: iso(hours(2)),
+    ends_at: iso(hours(3)),
+  });
+  const cancelled = await api(
+    ADMIN,
+    'DELETE',
+    `/api/committee/substitutions/${planned.payload.id}`,
+  );
+  const logAfterCancel = await api(ADMIN, 'GET', '/api/committee/log');
+  const actions = (logAfterCancel.payload?.items ?? []).map((item) => item.action);
+  check(
+    cancelled.status === 200 &&
+      actions.includes('member_add') &&
+      actions.includes('substitution_create') &&
+      actions.includes('substitution_manual_end') &&
+      actions.includes('substitution_cancel'),
+    'Журнал справочника: участники, замены, ручное завершение и отмена',
+    actions.slice(0, 6).join('/'),
+  );
+
   // --- Отборы списка комитетов ---------------------------------------------
   const today = new Date().toISOString().slice(0, 10);
   const byStatus = await api(ADMIN, 'GET', '/api/committees?status=rejected');
@@ -562,18 +697,18 @@ try {
     `элементов ${(byStatus.payload?.items ?? []).length}`,
   );
   check(
-    (byInitiator.payload?.items ?? []).length === 4 &&
+    (byInitiator.payload?.items ?? []).length === 5 &&
       (byOtherInitiator.payload?.items ?? []).length === 0,
     'Отбор по инициатору',
     `${(byInitiator.payload?.items ?? []).length}/${(byOtherInitiator.payload?.items ?? []).length}`,
   );
   check(
-    (byDate.payload?.items ?? []).length === 4,
+    (byDate.payload?.items ?? []).length === 5,
     'Отбор по дате создания',
     `элементов ${(byDate.payload?.items ?? []).length}`,
   );
   check(
-    (bySearch.payload?.items ?? []).length === 4,
+    (bySearch.payload?.items ?? []).length === 5,
     'Поиск по клиенту в списке комитетов',
     `элементов ${(bySearch.payload?.items ?? []).length}`,
   );

@@ -364,8 +364,16 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
               <h3 className="committee-card__heading">Голосование</h3>
               <ul className="committee-card__votes">
                 {committee.voters.map((voter) => (
-                  <li className="committee-card__vote" key={voter.userId}>
-                    <span className="committee-card__vote-name">{voter.fullName}</span>
+                  <li className="committee-card__vote" key={voter.originalUserId}>
+                    <span className="committee-card__vote-name">
+                      {voter.fullName}
+                      {voter.substituted ? (
+                        <span className="committee-card__vote-substitution">
+                          {' '}
+                          замена: {voter.originalFullName}
+                        </span>
+                      ) : null}
+                    </span>
                     {voter.vote ? (
                       <span className="committee-card__vote-value">
                         {voter.vote.decisionLabel}

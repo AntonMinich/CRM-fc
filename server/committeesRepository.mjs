@@ -19,6 +19,7 @@ import {
   dealStatusByTitle,
 } from './dealsColumns.mjs';
 import { getDealById, updateDeal } from './dealsRepository.mjs';
+import { formatHistoryDateTime } from './dealHistoryRepository.mjs';
 import { listDealSchedules } from './dealSchedulesRepository.mjs';
 import { createNotification } from './notificationsRepository.mjs';
 import { buildFullName, getClientById } from './repository.mjs';
@@ -167,15 +168,30 @@ export function findCommitteeMemberByUser(userId) {
 }
 
 /** Добавление участника: пользователь обязателен, период необязателен. */
-export function createCommitteeMember({ userId, startsAt = null, endsAt = null }) {
+export function createCommitteeMember({ userId, startsAt = null, endsAt = null }, { actorUserId = null } = {}) {
+  const db = getDb();
   const now = new Date().toISOString();
   const id = randomUUID();
-  getDb()
-    .prepare(
+  db.exec('BEGIN');
+  try {
+    db.prepare(
       `INSERT INTO committee_members (id, user_id, starts_at, ends_at, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    )
-    .run(id, userId, startsAt, endsAt, now, now);
+    ).run(id, userId, startsAt, endsAt, now, now);
+    insertMemberLog(
+      db,
+      {
+        action: COMMITTEE_LOG_ACTIONS.memberAdd,
+        description: `Добавлен участник: ${fullNameOf(userId)}`,
+        userId: actorUserId,
+      },
+      now,
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   return getCommitteeMemberById(id);
 }
 
@@ -187,8 +203,30 @@ export function updateCommitteeMember(id, { startsAt = null, endsAt = null }) {
   return result.changes === 0 ? null : getCommitteeMemberById(id);
 }
 
-export function deleteCommitteeMember(id) {
-  return getDb().prepare('DELETE FROM committee_members WHERE id = ?').run(id).changes > 0;
+/** Удаление участника: запись остаётся в журнале справочника. */
+export function deleteCommitteeMember(id, { actorUserId = null } = {}) {
+  const db = getDb();
+  const member = getCommitteeMemberById(id);
+  if (!member) return false;
+  const now = new Date().toISOString();
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM committee_members WHERE id = ?').run(id);
+    insertMemberLog(
+      db,
+      {
+        action: COMMITTEE_LOG_ACTIONS.memberRemove,
+        description: `Удалён участник: ${member.full_name}`,
+        userId: actorUserId,
+      },
+      now,
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return true;
 }
 
 const COMMITTEE_SELECT = `
@@ -371,6 +409,14 @@ export function insertCommitteeHistory(
   );
 }
 
+/** Замещающие участника: нужны, чтобы голос места не терялся после замены. */
+function committeeSubstituteIds(replacedUserId) {
+  return getDb()
+    .prepare('SELECT DISTINCT substitute_user_id AS id FROM committee_substitutions WHERE replaced_user_id = ?')
+    .all(replacedUserId)
+    .map((row) => row.id);
+}
+
 /** Журнал комитета: от новых к старым. */
 export function listCommitteeHistory(committeeId) {
   return getDb()
@@ -530,18 +576,25 @@ export function getCommitteeById(id) {
 
   const votes = listCommitteeVotes(id);
   const snapshot = committee.snapshot ?? {};
-  const voters = Array.isArray(snapshot.voters) ? snapshot.voters : [];
   const byUser = new Map(votes.map((vote) => [vote.user_id, vote]));
 
   return {
     ...committee,
     snapshot,
     votes,
-    voters: voters.map((voter) => ({
-      ...voter,
-      has_voted: byUser.has(voter.user_id),
-      vote: byUser.get(voter.user_id) ?? null,
-    })),
+    // Место голосующего с учётом замен: голос места — это голос замещающего или
+    // самого участника (в том числе замещавшего раньше), поэтому результат
+    // голосования не теряется после окончания срока замены.
+    voters: effectiveCommitteeVoters(committee).map((voter) => {
+      const vote =
+        byUser.get(voter.user_id) ??
+        byUser.get(voter.original_user_id) ??
+        committeeSubstituteIds(voter.original_user_id)
+          .map((id) => byUser.get(id))
+          .find(Boolean) ??
+        null;
+      return { ...voter, has_voted: Boolean(vote), vote };
+    }),
     result_conditions: committeeResultConditions(votes),
     history: listCommitteeHistory(id),
     messages: {
@@ -556,7 +609,7 @@ export function getCommitteeById(id) {
  * только участникам (в общий чат — ещё инициатору), и только пока итог не принят.
  */
 export function committeeAccess(committee, userId) {
-  const voters = Array.isArray(committee?.snapshot?.voters) ? committee.snapshot.voters : [];
+  const voters = effectiveCommitteeVoters(committee);
   const isVoter = Boolean(userId) && voters.some((voter) => voter.user_id === userId);
   const isInitiator =
     Boolean(userId) &&
@@ -835,6 +888,388 @@ function applyCommitteeResultToDeal(committee, result, { userId, decidedAt }) {
     sourceKey: `committee-result:${committee.id}`,
   });
 }
+
+/** Записи журнала справочника «Комитет»: участники и замены. */
+export const COMMITTEE_LOG_ACTIONS = {
+  memberAdd: 'member_add',
+  memberRemove: 'member_remove',
+  substitutionCreate: 'substitution_create',
+  substitutionUpdate: 'substitution_update',
+  /** Срок сокращён правкой: подмена перестала действовать вручную. */
+  substitutionManualEnd: 'substitution_manual_end',
+  /** Подмена отменена кнопкой. */
+  substitutionCancel: 'substitution_cancel',
+  /** Срок истёк: подмена завершилась автоматически. */
+  substitutionEnd: 'substitution_end',
+};
+
+/** Сколько записей журнала отдаётся за один запрос. */
+export const COMMITTEE_LOG_LIMIT = 100;
+
+/** ФИО пользователя по идентификатору: пустая строка, если записи нет. */
+function fullNameOf(userId) {
+  const row = userNameRow(userId);
+  return buildFullName(row);
+}
+
+/** Период подмены одной строкой: пустые границы не ограничивают. */
+function substitutionPeriodText(startsAt, endsAt) {
+  if (!startsAt && !endsAt) return 'без ограничения срока';
+  const from = startsAt ? `с ${formatHistoryDateTime(startsAt)}` : 'с начала';
+  const to = endsAt ? `по ${formatHistoryDateTime(endsAt)}` : 'без ограничения';
+  return `${from} ${to}`;
+}
+
+const SUBSTITUTION_SELECT = `
+  SELECT s.id, s.replaced_user_id, s.substitute_user_id, s.starts_at, s.ends_at,
+         s.created_at, s.ended_at,
+         r.last_name  AS replaced_last_name,
+         r.first_name AS replaced_first_name,
+         r.middle_name AS replaced_middle_name,
+         p.last_name  AS substitute_last_name,
+         p.first_name AS substitute_first_name,
+         p.middle_name AS substitute_middle_name
+    FROM committee_substitutions s
+    JOIN users r ON r.id = s.replaced_user_id
+    JOIN users p ON p.id = s.substitute_user_id`;
+
+/** Действует ли подмена в указанный момент: пустые границы не ограничивают. */
+function substitutionActiveAt(row, atIso) {
+  const time = Date.parse(atIso ?? '');
+  if (!Number.isFinite(time)) return false;
+  const start = Date.parse(row.starts_at ?? '');
+  const end = Date.parse(row.ends_at ?? '');
+  if (Number.isFinite(start) && time < start) return false;
+  if (Number.isFinite(end) && time > end) return false;
+  return true;
+}
+
+/** Строка базы -> замена участника для API. */
+function toSubstitutionResponse(row, atIso) {
+  const start = Date.parse(row.starts_at ?? '');
+  const end = Date.parse(row.ends_at ?? '');
+  const time = Date.parse(atIso ?? '');
+  return {
+    id: row.id,
+    replaced_user_id: row.replaced_user_id,
+    replaced_full_name: buildFullName({
+      last_name: row.replaced_last_name,
+      first_name: row.replaced_first_name,
+      middle_name: row.replaced_middle_name,
+    }),
+    substitute_user_id: row.substitute_user_id,
+    substitute_full_name: buildFullName({
+      last_name: row.substitute_last_name,
+      first_name: row.substitute_first_name,
+      middle_name: row.substitute_middle_name,
+    }),
+    starts_at: row.starts_at ?? null,
+    ends_at: row.ends_at ?? null,
+    created_at: row.created_at,
+    is_active: substitutionActiveAt(row, atIso),
+    is_planned: Number.isFinite(start) && Number.isFinite(time) && time < start,
+    is_finished: Number.isFinite(end) && Number.isFinite(time) && time > end,
+  };
+}
+
+/** Все замены участников: по заменяемому пользователю и началу срока. */
+export function listCommitteeSubstitutions(atIso = new Date().toISOString()) {
+  return getDb()
+    .prepare(`${SUBSTITUTION_SELECT} ORDER BY r.last_name, r.first_name, s.starts_at, s.id`)
+    .all()
+    .map((row) => toSubstitutionResponse(row, atIso));
+}
+
+/** Замена по идентификатору. */
+export function getCommitteeSubstitutionById(id, atIso = new Date().toISOString()) {
+  const row = getDb().prepare(`${SUBSTITUTION_SELECT} WHERE s.id = ?`).get(id);
+  return row ? toSubstitutionResponse(row, atIso) : null;
+}
+
+/** Действующая замена участника: во время её срока голосует замещающий. */
+export function activeCommitteeSubstitution(userId, atIso = new Date().toISOString()) {
+  const rows = getDb()
+    .prepare(`${SUBSTITUTION_SELECT} WHERE s.replaced_user_id = ?`)
+    .all(userId);
+  const active = rows.find((row) => substitutionActiveAt(row, atIso));
+  return active ? toSubstitutionResponse(active, atIso) : null;
+}
+
+/**
+ * Голосующие комитета с учётом замен: у участника, для которого действует
+ * подмена, голосует замещающий. Снимок состава не меняется — замены
+ * применяются при чтении карточки, поэтому сделка всегда показывает того,
+ * кто голосует сейчас.
+ */
+export function effectiveCommitteeVoters(committee, atIso = new Date().toISOString()) {
+  const voters = Array.isArray(committee?.snapshot?.voters) ? committee.snapshot.voters : [];
+  return voters.map((voter) => {
+    const substitution = activeCommitteeSubstitution(voter.user_id, atIso);
+    return {
+      user_id: substitution ? substitution.substitute_user_id : voter.user_id,
+      full_name: substitution ? substitution.substitute_full_name : voter.full_name,
+      original_user_id: voter.user_id,
+      original_full_name: voter.full_name,
+      substituted: Boolean(substitution),
+      substitution_id: substitution?.id ?? null,
+    };
+  });
+}
+
+/** Запись журнала справочника. Вызывается внутри транзакции действия. */
+export function insertMemberLog(db, { action, description, userId = null }, createdAt) {
+  db.prepare(
+    `INSERT INTO committee_member_log (id, action, description, user_id, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(
+    randomUUID(),
+    action,
+    description,
+    userId ?? null,
+    createdAt ?? new Date().toISOString(),
+  );
+}
+
+/**
+ * Автоматическая запись об окончании срока замены: по одной на подмену.
+ * Вызывается при чтении журнала — планировщика в приложении нет.
+ */
+function closeFinishedSubstitutions(now = new Date().toISOString()) {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT s.id, s.starts_at, s.ends_at,
+              r.last_name AS replaced_last_name, r.first_name AS replaced_first_name,
+              r.middle_name AS replaced_middle_name,
+              p.last_name AS substitute_last_name, p.first_name AS substitute_first_name,
+              p.middle_name AS substitute_middle_name
+         FROM committee_substitutions s
+         JOIN users r ON r.id = s.replaced_user_id
+         JOIN users p ON p.id = s.substitute_user_id
+        WHERE s.ends_at IS NOT NULL AND s.ends_at <= ? AND s.ended_at IS NULL`,
+    )
+    .all(now);
+
+  for (const row of rows) {
+    const replaced = buildFullName({
+      last_name: row.replaced_last_name,
+      first_name: row.replaced_first_name,
+      middle_name: row.replaced_middle_name,
+    });
+    const substitute = buildFullName({
+      last_name: row.substitute_last_name,
+      first_name: row.substitute_first_name,
+      middle_name: row.substitute_middle_name,
+    });
+    db.exec('BEGIN');
+    try {
+      db.prepare('UPDATE committee_substitutions SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(
+        now,
+        row.id,
+      );
+      insertMemberLog(
+        db,
+        {
+          action: COMMITTEE_LOG_ACTIONS.substitutionEnd,
+          description: `Замена завершена автоматически: ${substitute} заменял ${replaced} ${substitutionPeriodText(
+            row.starts_at,
+            row.ends_at,
+          )}`,
+        },
+        now,
+      );
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+}
+
+/** Журнал справочника «Комитет»: от новых записей к старым. */
+export function listCommitteeMemberLog({ limit = COMMITTEE_LOG_LIMIT } = {}) {
+  // Истёкшие замены отмечаются автоматически при чтении журнала.
+  closeFinishedSubstitutions();
+  const size = Number.isInteger(limit) && limit > 0 ? Math.min(limit, COMMITTEE_LOG_LIMIT) : COMMITTEE_LOG_LIMIT;
+  return getDb()
+    .prepare(
+      `SELECT l.id, l.action, l.description, l.created_at,
+              u.last_name, u.first_name, u.middle_name
+         FROM committee_member_log l
+         LEFT JOIN users u ON u.id = l.user_id
+        ORDER BY l.created_at DESC, l.rowid DESC
+        LIMIT ?`,
+    )
+    .all(size)
+    .map((row) => ({
+      id: row.id,
+      action: row.action,
+      description: row.description,
+      user_full_name:
+        buildFullName({
+          last_name: row.last_name,
+          first_name: row.first_name,
+          middle_name: row.middle_name,
+        }) || 'Система',
+      created_at: row.created_at,
+    }));
+}
+
+/** Пересечение сроков замен одного участника: две подмены одновременно нельзя. */
+export function findOverlappingSubstitution({
+  replacedUserId,
+  startsAt = null,
+  endsAt = null,
+  excludeId = null,
+}) {
+  const start = Date.parse(startsAt ?? '');
+  const end = Date.parse(endsAt ?? '');
+  const startA = Number.isFinite(start) ? start : -Infinity;
+  const endA = Number.isFinite(end) ? end : Infinity;
+
+  const rows = getDb()
+    .prepare(`${SUBSTITUTION_SELECT} WHERE s.replaced_user_id = ?`)
+    .all(replacedUserId);
+  const found = rows.find((row) => {
+    if (excludeId && row.id === excludeId) return false;
+    const rowStart = Date.parse(row.starts_at ?? '');
+    const rowEnd = Date.parse(row.ends_at ?? '');
+    const startB = Number.isFinite(rowStart) ? rowStart : -Infinity;
+    const endB = Number.isFinite(rowEnd) ? rowEnd : Infinity;
+    // Пустая граница означает бесконечность: периоды пересекаются, если
+    // начало одного не позже конца другого.
+    return startA <= endB && startB <= endA;
+  });
+  return found ? toSubstitutionResponse(found, new Date().toISOString()) : null;
+}
+
+/** Новая замена участника: во время срока вместо него голосует замещающий. */
+export function createCommitteeSubstitution(
+  { replacedUserId, substituteUserId, startsAt = null, endsAt = null },
+  { actorUserId = null } = {},
+) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `INSERT INTO committee_substitutions
+         (id, replaced_user_id, substitute_user_id, starts_at, ends_at, created_at, updated_at, ended_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+    ).run(id, replacedUserId, substituteUserId, startsAt, endsAt, now, now);
+    insertMemberLog(
+      db,
+      {
+        action: COMMITTEE_LOG_ACTIONS.substitutionCreate,
+        description: `Замена: ${fullNameOf(substituteUserId)} заменяет ${fullNameOf(
+          replacedUserId,
+        )} ${substitutionPeriodText(startsAt, endsAt)}`,
+        userId: actorUserId,
+      },
+      now,
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return getCommitteeSubstitutionById(id);
+}
+
+/**
+ * Правка замены. Если после правки срок больше не покрывает текущий момент,
+ * подмена завершается вручную — об этом отдельная запись в журнале.
+ */
+export function updateCommitteeSubstitution(
+  id,
+  { substituteUserId, startsAt = null, endsAt = null },
+  { actorUserId = null } = {},
+) {
+  const db = getDb();
+  const before = db.prepare(`${SUBSTITUTION_SELECT} WHERE s.id = ?`).get(id);
+  if (!before) return { status: 'not_found' };
+
+  const now = new Date().toISOString();
+  const wasActive = substitutionActiveAt(before, now);
+  // Ручное завершение (срок сокращён) отмечается сразу, чтобы по этому же
+  // сроку не появилась ещё и автоматическая запись.
+  const manualEnd =
+    wasActive &&
+    !substitutionActiveAt(
+      { ...before, substitute_user_id: substituteUserId, starts_at: startsAt, ends_at: endsAt },
+      now,
+    );
+
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `UPDATE committee_substitutions
+          SET substitute_user_id = ?, starts_at = ?, ends_at = ?, updated_at = ?, ended_at = ?
+        WHERE id = ?`,
+    ).run(substituteUserId, startsAt, endsAt, now, manualEnd ? now : null, id);
+
+    const period = substitutionPeriodText(startsAt, endsAt);
+    insertMemberLog(
+      db,
+      {
+        action: manualEnd
+          ? COMMITTEE_LOG_ACTIONS.substitutionManualEnd
+          : COMMITTEE_LOG_ACTIONS.substitutionUpdate,
+        description: manualEnd
+          ? `Замена завершена вручную (срок сокращён): ${fullNameOf(
+              substituteUserId,
+            )} заменял ${fullNameOf(before.replaced_user_id)} ${period}`
+          : `Замена изменена: ${fullNameOf(substituteUserId)} заменяет ${fullNameOf(
+              before.replaced_user_id,
+            )} ${period}`,
+        userId: actorUserId,
+      },
+      now,
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { status: 'ok', substitution: getCommitteeSubstitutionById(id) };
+}
+
+/** Отмена замены: подмена перестаёт действовать сразу, запись остаётся в журнале. */
+export function deleteCommitteeSubstitution(id, { actorUserId = null } = {}) {
+  const db = getDb();
+  const before = db.prepare(`${SUBSTITUTION_SELECT} WHERE s.id = ?`).get(id);
+  if (!before) return { status: 'not_found' };
+
+  const now = new Date().toISOString();
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM committee_substitutions WHERE id = ?').run(id);
+    insertMemberLog(
+      db,
+      {
+        action: COMMITTEE_LOG_ACTIONS.substitutionCancel,
+        description: `Замена отменена вручную: ${fullNameOf(
+          before.substitute_user_id,
+        )} заменял ${fullNameOf(before.replaced_user_id)} ${substitutionPeriodText(
+          before.starts_at,
+          before.ends_at,
+        )}`,
+        userId: actorUserId,
+      },
+      now,
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { status: 'ok' };
+}
+
+
+
+
 
 
 

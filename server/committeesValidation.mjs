@@ -23,6 +23,9 @@ export const COMMITTEE_FIELD_MESSAGES = {
   chat: 'Неизвестный чат',
   message: 'Введите сообщение',
   messageLength: `Не более ${COMMITTEE_MESSAGE_LIMIT} символов`,
+  replacedUser: 'Выберите заменяемого участника',
+  substituteUser: 'Выберите заменяющего пользователя',
+  sameUser: 'Заменяющий должен отличаться от заменяемого',
 };
 
 function asText(value) {
@@ -108,6 +111,57 @@ export function validateCommitteeVotePayload(payload) {
 
   if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
   return { ok: true, data: { decision, conditions: withConditions ? conditions : [] } };
+}
+
+/**
+ * Проверяет тело запроса замены участника: заменяемый и замещающий обязательны
+ * и различны, срок необязателен, «по» не раньше «с».
+ */
+export function validateCommitteeSubstitutionPayload(payload, { partial = false } = {}) {
+  const body = payload && typeof payload === 'object' ? payload : {};
+  const fieldErrors = {};
+  const data = {};
+
+  const replacedRaw = asText(body.replaced_user_id);
+  const replacedId = replacedRaw === null ? '' : replacedRaw.trim();
+  if (!partial) {
+    if (replacedId === '') fieldErrors.replaced_user_id = COMMITTEE_FIELD_MESSAGES.replacedUser;
+    else data.replaced_user_id = replacedId;
+  }
+
+  const substituteRaw = asText(body.substitute_user_id);
+  const substituteId = substituteRaw === null ? '' : substituteRaw.trim();
+  if (substituteId === '') {
+    fieldErrors.substitute_user_id = COMMITTEE_FIELD_MESSAGES.substituteUser;
+  } else {
+    data.substitute_user_id = substituteId;
+  }
+
+  // Заменяющий и заменяемый — разные пользователи.
+  if (
+    replacedId !== '' &&
+    substituteId !== '' &&
+    !fieldErrors.replaced_user_id &&
+    !fieldErrors.substitute_user_id &&
+    replacedId === substituteId
+  ) {
+    fieldErrors.substitute_user_id = COMMITTEE_FIELD_MESSAGES.sameUser;
+  }
+
+  const from = validateMoment(body.starts_at);
+  if (from.error || from.format) fieldErrors.starts_at = COMMITTEE_FIELD_MESSAGES.momentFormat;
+  else data.starts_at = from.value;
+
+  const to = validateMoment(body.ends_at);
+  if (to.error || to.format) fieldErrors.ends_at = COMMITTEE_FIELD_MESSAGES.momentFormat;
+  else data.ends_at = to.value;
+
+  if (data.starts_at && data.ends_at && data.ends_at < data.starts_at) {
+    fieldErrors.ends_at = COMMITTEE_FIELD_MESSAGES.periodOrder;
+  }
+
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data };
 }
 
 /** Проверяет сообщение чата: известный чат и непустой текст. */

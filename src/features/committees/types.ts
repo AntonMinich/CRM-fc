@@ -58,8 +58,41 @@ export interface CommitteeVote {
 export interface CommitteeVoter {
   userId: string;
   fullName: string;
+  /** Участник, за которого голосует замещающий. */
+  originalUserId: string;
+  originalFullName: string;
+  /** true — сейчас за место голосует замещающий пользователь. */
+  substituted: boolean;
+  substitutionId: string | null;
   hasVoted: boolean;
   vote: CommitteeVote | null;
+}
+
+/** Замена участника: во время срока вместо него голосует замещающий. */
+export interface CommitteeSubstitution {
+  id: string;
+  replacedUserId: string;
+  replacedFullName: string;
+  substituteUserId: string;
+  substituteFullName: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  createdAt: string;
+  /** Действует сейчас. */
+  isActive: boolean;
+  /** Срок ещё не начался. */
+  isPlanned: boolean;
+  /** Срок уже прошёл: замена больше не действует. */
+  isFinished: boolean;
+}
+
+/** Запись журнала справочника «Комитет». */
+export interface CommitteeLogEntry {
+  id: string;
+  action: string;
+  description: string;
+  userFullName: string;
+  createdAt: string;
 }
 
 /** Сообщение чата. */
