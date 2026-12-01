@@ -129,6 +129,7 @@ import {
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  markNotificationsReadBySourcePrefix,
 } from './notificationsRepository.mjs';
 import {
   AGENDA_PAGE_SIZE,
@@ -1334,6 +1335,9 @@ function handleCloseTask(res, id) {
   if (result.status === 'invalid_status') {
     throw new HttpError(409, 'Отменённую задачу нельзя выполнить');
   }
+  // Задача закрыта: уведомления о её сроке становятся неактуальными — прочитаны.
+  markNotificationsReadBySourcePrefix(`task-soon:${id}`);
+  markNotificationsReadBySourcePrefix(`task-overdue:${id}`);
   sendJson(res, 200, result.task);
 }
 

@@ -408,20 +408,28 @@ export function listAgendaColumn(
  * Закрытие задач комитета: после голосования участника его задача выполнена,
  * после принятого итога закрываются все задачи этого комитета.
  *
- * @returns {number} сколько задач закрыто
+ * @returns {string[]} идентификаторы закрытых задач
  */
 export function closeCommitteeTasks(committeeId, responsibleUserId = null) {
-  if (!committeeId) return 0;
+  if (!committeeId) return [];
   const db = getDb();
-  const now = new Date().toISOString();
   const where = responsibleUserId
     ? "committee_id = ? AND responsible_user_id = ? AND status = 'open'"
     : "committee_id = ? AND status = 'open'";
   const params = responsibleUserId ? [committeeId, responsibleUserId] : [committeeId];
-  const result = db
-    .prepare(`UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE ${where}`)
-    .run(now, now, ...params);
-  return result.changes ?? 0;
+  // Список нужен вызывающей стороне: уведомления о сроке задач снимаются.
+  const ids = db
+    .prepare(`SELECT id FROM tasks WHERE ${where}`)
+    .all(...params)
+    .map((row) => row.id);
+  if (ids.length === 0) return [];
+
+  const now = new Date().toISOString();
+  const placeholders = ids.map(() => '?').join(', ');
+  db.prepare(
+    `UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE id IN (${placeholders})`,
+  ).run(now, now, ...ids);
+  return ids;
 }
 
 /**

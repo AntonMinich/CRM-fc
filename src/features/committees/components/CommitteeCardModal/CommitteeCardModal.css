@@ -6,12 +6,30 @@
   width: var(--modal-width);
 }
 
+/* Шапка карточки: вкладки слева, статус и решение — справа в той же строке. */
+.committee-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.committee-card__head .client-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
 /* Итог комитета: плашка статуса и пояснения к нему. */
 .committee-card__result {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
+  /* Выравнивание по нижнему краю вкладок: линия вкладок остаётся общей. */
+  padding-bottom: 8px;
 }
 
 .committee-status {
@@ -23,8 +41,11 @@
   white-space: nowrap;
 }
 
+/* «На рассмотрении» — синий: красный, зелёный и жёлтый заняты решениями. */
 .committee-status--pending {
-  color: var(--text-muted);
+  border-color: rgb(143 180 255 / 55%);
+  background-color: rgb(143 180 255 / 16%);
+  color: #8fb4ff;
 }
 
 .committee-status--approved {

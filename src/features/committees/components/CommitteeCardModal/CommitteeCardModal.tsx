@@ -280,7 +280,9 @@ export function CommitteeCardModal({
 
       {status === 'ready' && committee ? (
         <>
-          <div className="client-tabs" role="tablist" aria-label="Разделы карточки комитета">
+          {/* Вкладки слева, статус комитета и решение — справа в той же строке. */}
+          <div className="committee-card__head">
+            <div className="client-tabs" role="tablist" aria-label="Разделы карточки комитета">
             {(
               [
                 { id: 'card', label: 'Комитет' },
@@ -305,16 +307,10 @@ export function CommitteeCardModal({
                 ) : null}
               </button>
             ))}
-          </div>
+            </div>
 
-          <div
-            className="client-form__fields client-form__fields--main"
-            role="tabpanel"
-            id="committee-panel-card"
-            aria-labelledby="committee-tab-card"
-            hidden={activeTab !== 'card'}
-          >
-            <div className="committee-card__result client-field--span-6">
+            {/* Статус комитета и решение — справа от вкладок, в той же строке. */}
+            <div className="committee-card__result">
               <span className={`committee-status ${committeeStatusTone(committee.status)}`}>
                 {committee.statusLabel}
               </span>
@@ -326,6 +322,15 @@ export function CommitteeCardModal({
               {/* Решение заполняется, когда проголосовали все участники. */}
               <span className="committee-card__decided">Решение: {solutionText}</span>
             </div>
+          </div>
+
+          <div
+            className="client-form__fields client-form__fields--main"
+            role="tabpanel"
+            id="committee-panel-card"
+            aria-labelledby="committee-tab-card"
+            hidden={activeTab !== 'card'}
+          >
 
             <section className="committee-card__section client-field--span-6">
               <h3 className="committee-card__heading">Данные сделки</h3>

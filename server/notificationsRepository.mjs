@@ -144,6 +144,17 @@ export function markAllNotificationsRead(userId = getCurrentUserId()) {
 }
 
 /**
+ * Отметка прочитанными уведомлений по началу ключа источника.
+ * Нужна при закрытии задачи: предупреждения о сроке становятся неактуальными.
+ */
+export function markNotificationsReadBySourcePrefix(prefix) {
+  const result = getDb()
+    .prepare('UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND source_key LIKE ?')
+    .run(new Date().toISOString(), `${prefix}%`);
+  return result.changes ?? 0;
+}
+
+/**
  * Удаление уведомлений по началу ключа источника.
  * Нужно для пересчёта уведомлений задачи после смены срока.
  */

@@ -21,7 +21,7 @@ import {
 import { getDealById, updateDeal } from './dealsRepository.mjs';
 import { formatHistoryDateTime } from './dealHistoryRepository.mjs';
 import { listDealSchedules } from './dealSchedulesRepository.mjs';
-import { createNotification } from './notificationsRepository.mjs';
+import { createNotification, markNotificationsReadBySourcePrefix } from './notificationsRepository.mjs';
 import { buildFullName, getClientById } from './repository.mjs';
 import { createTask, closeCommitteeTasks } from './tasksRepository.mjs';
 import { ADDRESS_COLUMNS } from './validation.mjs';
@@ -932,12 +932,23 @@ export function castCommitteeVote(committeeId, { userId, decision, conditions = 
     : 0;
   const decided = committeeResult(votes, voterCount);
 
-  // Задача участника закрывается автоматически после его голоса.
-  closeCommitteeTasks(committeeId, userId);
+  // Задача участника закрывается после его голоса: уведомления о сроке снимаются.
+  closeCommitteeTasksWithNotices(committeeId, userId);
 
   if (decided) decideCommittee(committee, decided, { userId, decidedAt: now });
 
   return { status: 'ok', committee: getCommitteeById(committeeId), decided };
+}
+
+/**
+ * Задачи комитета закрываются автоматически, а уведомления «срок скоро истекает»
+ * и «просрочена» по этим задачам отмечаются прочитанными: решать больше нечего.
+ */
+function closeCommitteeTasksWithNotices(committeeId, responsibleUserId = null) {
+  for (const taskId of closeCommitteeTasks(committeeId, responsibleUserId)) {
+    markNotificationsReadBySourcePrefix(`task-soon:${taskId}`);
+    markNotificationsReadBySourcePrefix(`task-overdue:${taskId}`);
+  }
 }
 
 /** Фиксация итога: статус комитета и запись в журнале. */
@@ -968,8 +979,8 @@ function decideCommittee(committee, result, { userId, decidedAt }) {
     throw error;
   }
 
-  // Итог принят: задачи комитета закрываются автоматически.
-  closeCommitteeTasks(committee.id);
+  // Итог принят: задачи комитета закрываются, уведомления о сроке снимаются.
+  closeCommitteeTasksWithNotices(committee.id);
 
   applyCommitteeResultToDeal(committee, result, { userId, decidedAt });
 }

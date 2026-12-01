@@ -463,6 +463,16 @@ try {
     `${votedTask?.status}/${waitingTask?.status}`,
   );
 
+  // Уведомление о сроке задачи: после голосования задача закрывается,
+  // поэтому предупреждение о сроке становится прочитанным автоматически.
+  const waitingTaskNoticeKey = `task-soon:${waitingTask?.id}`;
+  withDb((db) => {
+    db.prepare(
+      `INSERT OR IGNORE INTO notifications (id, user_id, type, title, created_at, read_at, source_key)
+       VALUES (?, ?, 'task', 'Срок задачи скоро истекает', ?, NULL, ?)`,
+    ).run('notif-check-task-soon', dikanId, new Date().toISOString(), waitingTaskNoticeKey);
+  });
+
   const voteApprove3 = await api(VOTER_4, 'POST', `/api/committees/${committee.id}/vote`, {
     decision: 'approved',
   });
@@ -489,6 +499,15 @@ try {
     closedTask?.status === 'done',
     'Задачи комитета закрываются после принятого итога',
     `статус ${closedTask?.status}`,
+  );
+
+  const taskNotice = withDb((db) =>
+    db.prepare('SELECT read_at FROM notifications WHERE source_key = ?').get(waitingTaskNoticeKey),
+  );
+  check(
+    Boolean(taskNotice) && taskNotice.read_at !== null,
+    'Уведомление о сроке закрытой задачи считается прочитанным',
+    `${taskNotice?.read_at}`,
   );
 
   const afterDecisionVote = await api(VOTER_1, 'POST', `/api/committees/${committee.id}/vote`, {
