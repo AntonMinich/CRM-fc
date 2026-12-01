@@ -143,18 +143,29 @@ export function CommitteeMembersPanel() {
     return draft.from !== saved.from || draft.to !== saved.to;
   };
 
+  /** Добавленные участники в выпадающем списке не показываются: после удаления
+      пользователь возвращается в список. */
+  const availableUsers = users.filter(
+    (user) => !members.some((member) => member.userId === user.id),
+  );
+  const selectedAvailable = availableUsers.some((user) => user.id === selectedUserId)
+    ? selectedUserId
+    : '';
+
   return (
     <div className="committee-members">
       <div className="committee-members__add">
         <select
           className="dictionaries__input committee-members__select"
-          value={selectedUserId}
+          value={selectedAvailable}
           onChange={(event) => setSelectedUserId(event.target.value)}
           aria-label="Пользователь для добавления в комитет"
-          disabled={busy}
+          disabled={busy || availableUsers.length === 0}
         >
-          <option value="">Выберите пользователя</option>
-          {users.map((user) => (
+          <option value="">
+            {availableUsers.length === 0 ? 'Все пользователи добавлены' : 'Выберите пользователя'}
+          </option>
+          {availableUsers.map((user) => (
             <option key={user.id} value={user.id}>
               {user.fullName}
             </option>
@@ -164,7 +175,7 @@ export function CommitteeMembersPanel() {
           type="button"
           className="dictionaries__button dictionaries__button--ghost"
           onClick={handleAdd}
-          disabled={busy || selectedUserId === ''}
+          disabled={busy || selectedAvailable === ''}
         >
           Добавить
         </button>

@@ -183,6 +183,21 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
   const client = committee?.snapshot.client ?? null;
   const scheduleSnapshot = committee?.snapshot.schedule ?? null;
   const pending = committee?.status === 'pending';
+  /** Решение заполняется, когда проголосовали все участники комитета. */
+  const votersCount = committee?.voters.length ?? 0;
+  const votedCount = committee?.votes.length ?? 0;
+  const allVoted = votersCount > 0 && votedCount >= votersCount;
+  const conditionsText = (committee?.resultConditions ?? [])
+    .map(
+      (condition) =>
+        COMMITTEE_CONDITION_OPTIONS.find((option) => option.value === condition)?.label ??
+        condition,
+    )
+    .join(', ');
+  const solutionText =
+    allVoted && committee && committee.status !== 'pending'
+      ? `${committee.statusLabel}${conditionsText === '' ? '' : ` (${conditionsText})`}`
+      : '—';
 
   return (
     <dialog
@@ -261,22 +276,12 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
                   Итог зафиксирован: {formatCommitteeMoment(committee.decidedAt)}
                 </span>
               ) : null}
-              {committee.resultConditions.length > 0 ? (
-                <span className="committee-card__decided">
-                  Условия итога:{' '}
-                  {committee.resultConditions
-                    .map(
-                      (condition) =>
-                        COMMITTEE_CONDITION_OPTIONS.find((option) => option.value === condition)
-                          ?.label ?? condition,
-                    )
-                    .join(', ')}
-                </span>
-              ) : null}
+              {/* Решение заполняется, когда проголосовали все участники. */}
+              <span className="committee-card__decided">Решение: {solutionText}</span>
             </div>
 
             <section className="committee-card__section client-field--span-6">
-              <h3 className="committee-card__heading">Снимок данных сделки</h3>
+              <h3 className="committee-card__heading">Данные сделки</h3>
               <dl className="committee-card__snapshot">
                 {[
                   ['Сделка', committee.dealTitle],
@@ -383,8 +388,16 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
 
               {pending && committee.access.canVote ? (
                 <div className="committee-card__voting">
-                  <fieldset className="committee-card__fieldset">
-                    <legend className="committee-card__legend">Ваше решение</legend>
+                  {/* Решение и условия делят строку пополам. */}
+                  <div
+                    className={`committee-card__voting-row${
+                      decision === 'approved_with_conditions'
+                        ? ' committee-card__voting-row--split'
+                        : ''
+                    }`}
+                  >
+                    <fieldset className="committee-card__fieldset">
+                      <legend className="committee-card__legend">Ваше решение</legend>
                     <span
                       className={`field-error-tip__control${
                         voteErrors.decision ? ' field-error-tip__control--invalid' : ''
@@ -440,6 +453,7 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
                       </span>
                     </fieldset>
                   ) : null}
+                  </div>
 
                   {voteError ? (
                     <p className="client-form__error" role="alert">
