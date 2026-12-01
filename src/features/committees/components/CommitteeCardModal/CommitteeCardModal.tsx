@@ -46,6 +46,8 @@ interface CommitteeCardModalProps {
   /** Идентификатор открытого комитета; null — окно закрыто. */
   committeeId: string | null;
   onClose: () => void;
+  /** Просмотр чатов: в списке комитетов отметка о новых сообщениях снимается сразу. */
+  onUnreadCleared?: (committeeId: string) => void;
 }
 
 /** Сумма снимка без кода валюты: валюта указана в подписи. */
@@ -53,7 +55,11 @@ function amount(value: number): string {
   return formatMoney(value).replace(/\u00A0BYN$/, '');
 }
 
-export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalProps) {
+export function CommitteeCardModal({
+  committeeId,
+  onClose,
+  onUnreadCleared,
+}: CommitteeCardModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   /** Текущий пользователь: его сообщения в чатах показываются справа. */
   const { user } = useAuth();
@@ -222,6 +228,8 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
       setCommittee((current) =>
         current ? { ...current, unread: { members: 0, general: 0 } } : current,
       );
+      // Отметка в списке комитетов снимается сразу, без перезагрузки страницы.
+      onUnreadCleared?.(committee.id);
     } catch {
       /* счётчик обновится при следующем открытии карточки */
     }

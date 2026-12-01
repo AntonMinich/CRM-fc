@@ -147,6 +147,16 @@ export function CommitteePanel() {
     setStatusFilter('');
   }, []);
 
+  /**
+   * Просмотр чатов в карточке: отметка о непросмотренных сообщениях в списке
+   * снимается сразу — без перезагрузки страницы.
+   */
+  const handleUnreadCleared = useCallback((committeeId: string) => {
+    setItems((current) =>
+      current.map((item) => (item.id === committeeId ? { ...item, unreadMessages: 0 } : item)),
+    );
+  }, []);
+
   const hasFilter =
     search.trim() !== '' ||
     dateFrom !== '' ||
@@ -344,7 +354,11 @@ export function CommitteePanel() {
         </div>
       ) : null}
 
-      <CommitteeCardModal committeeId={openId} onClose={() => setOpenId(null)} />
+      <CommitteeCardModal
+        committeeId={openId}
+        onClose={() => setOpenId(null)}
+        onUnreadCleared={handleUnreadCleared}
+      />
     </div>
   );
 }
