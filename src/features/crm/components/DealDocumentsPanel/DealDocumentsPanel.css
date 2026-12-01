@@ -1,0 +1,54 @@
+/* Вкладка «Документы» карточки сделки: список сформированных файлов. */
+
+.deal-documents {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.deal-documents__heading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.deal-documents__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deal-documents__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-raised, transparent);
+}
+
+.deal-documents__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.deal-documents__name {
+  font-weight: 600;
+}
+
+.deal-documents__meta {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.deal-documents__download {
+  flex: none;
+  text-decoration: none;
+}

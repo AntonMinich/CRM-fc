@@ -216,6 +216,44 @@ export interface DealSchedulesPageDto {
   items: DealScheduleDto[];
 }
 
+/** Документ сделки в ответе сервера (без содержимого файла). */
+export interface DealDocumentDto {
+  id: string;
+  deal_id: string;
+  kind: string;
+  name: string;
+  version: number;
+  file_name: string;
+  user_id: string | null;
+  user_full_name: string;
+  created_at: string;
+}
+
+/** Список документов сделки. */
+export interface DealDocumentsPageDto {
+  items: DealDocumentDto[];
+}
+
+/** Документ сделки для интерфейса. */
+export interface DealDocument {
+  id: string;
+  kind: string;
+  name: string;
+  version: number;
+  fileName: string;
+  userFullName: string;
+  createdAt: string;
+}
+
+/** Результат формирования «Договора лизинга» при смене статуса сделки. */
+export interface DealLeaseContractResult {
+  /** Документ сформирован и сохранён. */
+  created: boolean;
+  /** Причина, по которой документ не сформирован; null — сформирован. */
+  reason: string | null;
+  document: DealDocumentDto | null;
+}
+
 /** Сформированный график лизинга для интерфейса. */
 export interface DealSchedule {
   id: string;

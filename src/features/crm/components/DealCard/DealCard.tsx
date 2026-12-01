@@ -23,7 +23,17 @@ export function DealCard({ deal, onOpen }: DealCardProps) {
     deal.activeScheduleValue,
   );
   return (
-    <button type="button" className="deal-card" onClick={() => onOpen(deal)}>
+    <button
+      type="button"
+      className="deal-card"
+      draggable
+      onDragStart={(event) => {
+        // Идентификатор перетаскиваемой сделки читает столбец-приёмник.
+        event.dataTransfer.setData('text/plain', deal.id);
+        event.dataTransfer.effectAllowed = 'move';
+      }}
+      onClick={() => onOpen(deal)}
+    >
       <span className="deal-card__row">
         <span className="deal-card__title">{deal.title}</span>
         <span className="deal-card__value">{formatMoney(value)}</span>

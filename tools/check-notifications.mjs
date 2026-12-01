@@ -201,6 +201,32 @@ try {
   );
   check(new Set([...firstIds, ...secondIds]).size === 3, 'Порции не повторяют друг друга');
 
+  // --- Порядок: непрочитанные выше прочитанных -----------------------------
+  // Прочитанное уведомление новее непрочитанных: при сортировке только по дате
+  // оно оказалось бы первым, но непрочитанные поднимаются вверх.
+  withDb((db) => {
+    db.prepare(
+      `INSERT INTO notifications (id, user_id, type, title, created_at, read_at, source_key)
+       VALUES ('notif-check-read-new', ?, 'task', 'Прочитанное новое', ?, ?, NULL)`,
+    ).run(responsibleId, iso(-hours(0.5)), iso(-hours(0.4)));
+  });
+  const ordered = await api('GET', '/api/notifications?filter=all&limit=20&offset=0');
+  const orderedItems = ordered.payload?.items ?? [];
+  const lastUnreadIndex = orderedItems.reduce(
+    (acc, item, index) => (item.is_read === false ? index : acc),
+    -1,
+  );
+  const firstReadIndex = orderedItems.findIndex((item) => item.is_read === true);
+  check(
+    lastUnreadIndex !== -1 && firstReadIndex !== -1 && lastUnreadIndex < firstReadIndex,
+    'Непрочитанные уведомления идут выше прочитанных',
+    `последнее непрочитанное ${lastUnreadIndex}, первое прочитанное ${firstReadIndex}`,
+  );
+  // Временное уведомление убирается: дальнейшие проверки считают три записи.
+  withDb((db) => {
+    db.prepare('DELETE FROM notifications WHERE id = ?').run('notif-check-read-new');
+  });
+
   // --- Чужие уведомления недоступны ---------------------------------------
   const foreignId = 'notif-check-foreign';
   withDb((db) => {

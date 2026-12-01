@@ -183,6 +183,17 @@ import {
 import { buildDealSchedule, dealScheduleFileName, dealScheduleParams } from './dealSchedule.mjs';
 import { validateDealScheduleFields } from './dealScheduleValidation.mjs';
 import { renderDealSchedulePdf } from './dealSchedulePdf.mjs';
+import { renderDealContractPdf } from './dealContractPdf.mjs';
+import {
+  DEAL_DOCUMENT_LEASE_CONTRACT,
+  DEAL_DOCUMENT_LEASE_CONTRACT_NAME,
+  countDealDocuments,
+  createDealDocument,
+  dealDocumentFileName,
+  getDealDocumentById,
+  getDealDocumentContent,
+  listDealDocuments,
+} from './dealDocumentsRepository.mjs';
 import {
   createDictionaryValue,
   deactivateDictionaryValue,
@@ -227,7 +238,7 @@ import {
   validateCommitteeSubstitutionPayload,
   validateCommitteeVotePayload,
 } from './committeesValidation.mjs';
-import { dealCommitteeStage } from './dealsColumns.mjs';
+import { DEAL_DOCS_STAGE_TITLE, dealCommitteeStage, dealStatusByTitle } from './dealsColumns.mjs';
 
 /** Ограничение размера тела запроса. */
 const MAX_BODY_BYTES = 64 * 1024;
@@ -281,6 +292,10 @@ const DEAL_SCHEDULE_PDF_PATTERN = /^\/api\/deals\/([^/]+)\/schedules\/([^/]+)\.p
 
 /** Снимок графика: /api/deals/{id}/schedules/{scheduleId} — смена действующего. */
 const DEAL_SCHEDULE_ITEM_PATTERN = /^\/api\/deals\/([^/]+)\/schedules\/([^/]+)$/;
+
+/** Документы сделки: список и скачивание PDF. */
+const DEAL_DOCUMENTS_PATTERN = /^\/api\/deals\/([^/]+)\/documents$/;
+const DEAL_DOCUMENT_PDF_PATTERN = /^\/api\/deals\/([^/]+)\/documents\/([^/]+)\.pdf$/;
 
 /** Справочники: значения справочника и отдельное значение. */
 const DICTIONARY_VALUES_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values$/;
@@ -1618,6 +1633,31 @@ async function handleDealSchedulePdf(res, dealId, scheduleId, download) {
   sendPdf(res, pdf, dealScheduleFileName(schedule.number, new Date(schedule.created_at)), download);
 }
 
+/** Документы сделки: список без содержимого. */
+function handleListDealDocuments(res, dealId) {
+  const deal = getDealById(dealId);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+  sendJson(res, 200, { items: listDealDocuments(dealId) });
+}
+
+/** Скачивание документа сделки: файл отдаётся вложением. */
+function handleDealDocumentPdf(res, dealId, documentId) {
+  const deal = getDealById(dealId);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+  const document = getDealDocumentById(documentId);
+  if (!document || document.deal_id !== dealId) throw new HttpError(404, 'Документ не найден');
+  const content = getDealDocumentContent(documentId);
+  if (!content) throw new HttpError(404, 'Документ не найден');
+  // Имя файла с номером версии, если документов этого вида несколько.
+  const total = countDealDocuments(dealId, document.kind);
+  sendPdf(
+    res,
+    content,
+    dealDocumentFileName(document.name, deal.title, document.version, total),
+    true,
+  );
+}
+
 /**
  * Обновление сделки. Тип CRM не меняется, поэтому статус проверяется по столбцам
  * уже выбранной CRM; проверки полей — те же, что при создании.
@@ -1639,7 +1679,12 @@ async function handleUpdateDeal(req, res, id, actorUserId = null) {
   if (!updated) throw new HttpError(404, 'Сделка не найдена');
   // Переход на этап «Комитет»: новая запись комитета со снимком данных сделки.
   maybeCreateCommittee(existing, updated, actorUserId);
-  sendJson(res, 200, updated);
+  // Переход на этап «Подготовка документов»: формируется «Договор лизинга».
+  const leaseContract = await ensureDealLeaseContract(updated, {
+    beforeStatus: existing.status,
+    actorUserId,
+  });
+  sendJson(res, 200, { ...updated, lease_contract: leaseContract });
 }
 
 /** Список справочников: интерфейс рисует их универсально, без отдельного кода. */
@@ -1717,6 +1762,42 @@ function maybeCreateCommittee(before, after, actorUserId) {
   const stage = dealCommitteeStage(after.crm_type);
   if (!stage || after.status !== stage || before?.status === stage) return null;
   return createCommitteeForDeal(after, { userId: actorUserId });
+}
+
+/**
+ * Формирование «Договора лизинга» при переходе сделки на этап «Подготовка
+ * документов» — единая точка для любого способа смены статуса (карточка,
+ * канбан, автоматический перевод после одобрения комитета). Если у сделки нет
+ * действующего графика, документ не формируется, но статус уже изменён:
+ * пользователю возвращается причина, чтобы он увидел сообщение.
+ *
+ * @returns {Promise<{ created: boolean, reason: string|null, document: object|null }|null>}
+ *   null — перехода на этот этап не было
+ */
+async function ensureDealLeaseContract(deal, { beforeStatus = null, actorUserId = null } = {}) {
+  const stage = dealStatusByTitle(deal.crm_type, DEAL_DOCS_STAGE_TITLE);
+  if (!stage || deal.status !== stage || beforeStatus === stage) return null;
+
+  const schedule = activeDealSchedule(deal.id);
+  if (!schedule) return { created: false, reason: 'no_schedule', document: null };
+
+  const client = getClientById(deal.client_id);
+  const formedAt = new Date().toISOString();
+  const pdf = await renderDealContractPdf({
+    deal,
+    client,
+    schedule: buildDealSchedule(dealScheduleParams(schedule)),
+    formedAt,
+  });
+  const document = createDealDocument({
+    dealId: deal.id,
+    kind: DEAL_DOCUMENT_LEASE_CONTRACT,
+    name: DEAL_DOCUMENT_LEASE_CONTRACT_NAME,
+    fileName: dealDocumentFileName(DEAL_DOCUMENT_LEASE_CONTRACT_NAME, deal.title, 1, 1),
+    content: pdf,
+    userId: actorUserId,
+  });
+  return { created: true, reason: null, document };
 }
 
 /** Участники комитета: список справочника и замены участников. */
@@ -1995,6 +2076,17 @@ async function handleCommitteeVote(req, res, id, actorUserId) {
     throw new HttpError(403, 'Голосовать могут только участники комитета');
   }
   if (result.status === 'decided') throw new HttpError(409, 'Итог комитета уже принят');
+  // Одобрение переводит сделку на «Подготовку документов»: договор формируется
+  // автоматически, тем же серверным кодом, что и при ручной смене статуса.
+  if (result.decided) {
+    const deal = getDealById(result.committee.deal_id);
+    if (deal) {
+      await ensureDealLeaseContract(deal, {
+        beforeStatus: dealCommitteeStage(deal.crm_type),
+        actorUserId,
+      });
+    }
+  }
   sendJson(res, 200, committeePayload(result.committee, actorUserId));
 }
 
@@ -2199,6 +2291,22 @@ export async function handleApiRequest(req, res, url) {
         decodeURIComponent(dealSchedulePdfMatch[1]),
         decodeURIComponent(dealSchedulePdfMatch[2]),
         url.searchParams.get('download') === '1',
+      );
+      return true;
+    }
+
+    const dealDocumentsMatch = DEAL_DOCUMENTS_PATTERN.exec(pathname);
+    if (dealDocumentsMatch && req.method === 'GET') {
+      handleListDealDocuments(res, decodeURIComponent(dealDocumentsMatch[1]));
+      return true;
+    }
+
+    const dealDocumentPdfMatch = DEAL_DOCUMENT_PDF_PATTERN.exec(pathname);
+    if (dealDocumentPdfMatch && req.method === 'GET') {
+      handleDealDocumentPdf(
+        res,
+        decodeURIComponent(dealDocumentPdfMatch[1]),
+        decodeURIComponent(dealDocumentPdfMatch[2]),
       );
       return true;
     }

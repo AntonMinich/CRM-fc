@@ -1,3 +1,5 @@
+import type { DragEvent } from 'react';
+
 import { ColumnBody } from '../ColumnBody/ColumnBody';
 import { ColumnHeader } from '../ColumnHeader/ColumnHeader';
 import type { Deal, KanbanColumn as KanbanColumnModel } from '../../types';
@@ -6,10 +8,27 @@ import './KanbanColumn.css';
 interface KanbanColumnProps {
   column: KanbanColumnModel;
   onOpenDeal: (deal: Deal) => void;
+  /** Сделка перенесена в столбец перетаскиванием: статус меняется на `status`. */
+  onDropDeal?: (dealId: string, status: string) => void;
   /** Свёрнутая часть «Завершено»: одновременно свёрнута не более одной. */
   collapsedPart?: string | null;
   /** Переключение свёрнутой части; null — развернуть обе. */
   onTogglePart?: (partId: string | null) => void;
+}
+
+/** Приём перетаскиваемой карточки: столбец становится целью переноса. */
+function dropTarget(status: string, onDropDeal?: (dealId: string, status: string) => void) {
+  return {
+    onDragOver: (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+    },
+    onDrop: (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const dealId = event.dataTransfer.getData('text/plain');
+      if (dealId !== '') onDropDeal?.(dealId, status);
+    },
+  };
 }
 
 /**
@@ -21,6 +40,7 @@ interface KanbanColumnProps {
 export function KanbanColumn({
   column,
   onOpenDeal,
+  onDropDeal,
   collapsedPart = null,
   onTogglePart,
 }: KanbanColumnProps) {
@@ -35,6 +55,7 @@ export function KanbanColumn({
                 className={`kanban-part${collapsed ? ' kanban-part--collapsed' : ''}`}
                 key={child.id}
                 data-column-id={child.id}
+                {...dropTarget(child.id, onDropDeal)}
               >
                 <ColumnHeader
                   column={child}
@@ -51,7 +72,7 @@ export function KanbanColumn({
   }
 
   return (
-    <div className="kanban-column" data-column-id={column.id}>
+    <div className="kanban-column" data-column-id={column.id} {...dropTarget(column.id, onDropDeal)}>
       <ColumnHeader column={column} />
       <ColumnBody deals={column.deals} onOpenDeal={onOpenDeal} />
     </div>

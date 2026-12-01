@@ -3,11 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CRMToolbar } from '../../features/crm/components/CRMToolbar/CRMToolbar';
 import { DealCreateModal } from '../../features/crm/components/DealCreateModal/DealCreateModal';
 import { KanbanBoard } from '../../features/crm/components/KanbanBoard/KanbanBoard';
-import { fetchDeals, type DealsFilter } from '../../features/crm/api/dealsApi';
+import { fetchDeals, updateDeal, type DealsFilter } from '../../features/crm/api/dealsApi';
 import { fetchResponsibleUsers } from '../../features/clients/api/clientsApi';
 import type { ResponsibleUser } from '../../features/clients/types';
 import { EMPTY_COLUMN_TOTALS } from '../../features/crm/config/columns';
 import {
+  dealScheduleStageId,
   dealsCrmColumns,
   isDealInitialStage,
   readCollapsedPart,
@@ -21,6 +22,7 @@ import { useDebouncedValue } from '../../features/clients/hooks/useDebouncedValu
 import type {
   ColumnTotals,
   Deal,
+  DealLeaseContractResult,
   KanbanColumn,
   KanbanColumnConfig,
 } from '../../features/crm/types';
@@ -99,6 +101,10 @@ export function DealsTab() {
   const [responsible, setResponsible] = useState<string[]>([]);
   /** Справочник пользователей для отбора по ответственному. */
   const [users, setUsers] = useState<ResponsibleUser[]>([]);
+  /** Сообщение о результате переноса карточки (например, о формировании договора). */
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Вкладка карточки, которая открывается после переноса (этап с графиком). */
+  const [openTab, setOpenTab] = useState<'main' | 'schedule'>('main');
 
   // Справочник ответственных нужен отбору: загружается один раз при открытии.
   useEffect(() => {
@@ -168,7 +174,14 @@ export function DealsTab() {
 
   const handleCreate = useCallback(() => {
     setEditDeal(null);
+    setOpenTab('main');
     setCreateOpen(true);
+  }, []);
+
+  /** Открытие карточки по клику: всегда на вкладке «Сделка». */
+  const handleOpenDeal = useCallback((deal: Deal) => {
+    setOpenTab('main');
+    setEditDeal(deal);
   }, []);
 
   /** Закрытие карточки: вместе закрываются и создание, и редактирование. */
@@ -177,12 +190,68 @@ export function DealsTab() {
     setEditDeal(null);
   }, []);
 
+  /** Сообщение о результате формирования договора при переходе на этап. */
+  const applyContractNotice = useCallback((contract: DealLeaseContractResult | null) => {
+    if (!contract) return;
+    setNotice(
+      contract.created
+        ? 'Договор лизинга сформирован'
+        : 'Договор не сформирован: нет действующего графика',
+    );
+  }, []);
+
   /** Успешное создание или сохранение: окно закрывается, канбан обновляется. */
-  const handleSaved = useCallback(() => {
-    setCreateOpen(false);
-    setEditDeal(null);
-    void reload(crmType, filters);
-  }, [crmType, filters, reload]);
+  const handleSaved = useCallback(
+    (contract?: DealLeaseContractResult | null) => {
+      setCreateOpen(false);
+      setEditDeal(null);
+      applyContractNotice(contract ?? null);
+      void reload(crmType, filters);
+    },
+    [applyContractNotice, crmType, filters, reload],
+  );
+
+  /**
+   * Перенос карточки в другой столбец: статус меняется, канбан перечитывается.
+   * Этап с графиком открывает карточку на вкладке «График»; для «Подготовки
+   * документов» карточка не открывается — показывается уведомление о договоре.
+   */
+  const handleDropDeal = useCallback(
+    async (dealId: string, status: string) => {
+      const target = deals.find((item) => item.id === dealId);
+      if (!target || target.status === status) return;
+      setNotice(null);
+      try {
+        const { contract } = await updateDeal(dealId, {
+          title: target.title,
+          client_id: target.clientId,
+          manager_user_id: target.managerUserId,
+          status,
+          comment: target.comment,
+          potential: target.potential,
+          supplier_id: target.supplierId,
+          channel_value_id: target.channelValueId,
+          loss_reason_value_id: target.lossReasonValueId,
+          lease_term_months: target.leaseTermMonths,
+          lease_rate_percent: target.leaseRatePercent,
+          advance_amount: target.advanceAmount,
+          advance_date: target.advanceDate,
+          vat_mode: target.vatMode,
+          lease_value: target.leaseValue,
+        });
+        applyContractNotice(contract);
+        // Этап, где нужен график: карточка открывается на вкладке «График».
+        if (dealScheduleStageId(crmType) === status) {
+          setOpenTab('schedule');
+          setEditDeal({ ...target, status });
+        }
+        void reload(crmType, filters);
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : 'Не удалось изменить статус сделки');
+      }
+    },
+    [applyContractNotice, crmType, deals, filters, reload],
+  );
 
   /**
    * Сформирован или сменён действующий график: окно остаётся открытым, но
@@ -212,15 +281,22 @@ export function DealsTab() {
       />
       <KanbanBoard
         columns={columnsFor(crmType, deals)}
-        onOpenDeal={setEditDeal}
+        onOpenDeal={handleOpenDeal}
+        onDropDeal={(dealId, status) => void handleDropDeal(dealId, status)}
         collapsedPart={collapsedPart}
         onTogglePart={handleTogglePart}
       />
+      {notice ? (
+        <p className="deal-schedule__notice" role="status">
+          {notice}
+        </p>
+      ) : null}
       {/* Одна карточка на создание и редактирование: id полей не дублируются. */}
       <DealCreateModal
         open={createOpen || editDeal !== null}
         crmType={crmType}
         deal={createOpen ? null : editDeal}
+        initialTab={openTab}
         onClose={handleCloseModal}
         onSaved={handleSaved}
         onScheduleChanged={handleScheduleChanged}

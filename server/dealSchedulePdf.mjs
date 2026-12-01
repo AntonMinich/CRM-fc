@@ -229,6 +229,23 @@ function documentStyles() {
     .sign-name { margin-top: 3px; }`;
 }
 
+/** Стили документа графика: используются и в договоре — вид тот же. */
+export function dealScheduleStyles() {
+  return documentStyles();
+}
+
+/** Тело документа графика: заголовок, параметры, таблица и подписи. */
+export function dealScheduleBody({ schedule, deal }) {
+  return `<div class="appendix">
+      <div class="appendix__title">Приложение</div>
+      <div class="appendix__note">к Информации о возможных условиях лизинга</div>
+    </div>
+    <h1>ПРЕДВАРИТЕЛЬНЫЙ ГРАФИК ЛИЗИНГОВЫХ ПЛАТЕЖЕЙ</h1>
+    ${parametersTable(schedule)}
+    ${scheduleTable(schedule)}
+    ${signBlock(deal)}`;
+}
+
 /** HTML документа графика: единый шаблон и для PDF, и для проверки вида. */
 export function dealScheduleHtml({ schedule, deal }) {
   return `<!doctype html>
@@ -236,17 +253,10 @@ export function dealScheduleHtml({ schedule, deal }) {
   <head>
     <meta charset="utf-8" />
     <title>ПРЕДВАРИТЕЛЬНЫЙ ГРАФИК ЛИЗИНГОВЫХ ПЛАТЕЖЕЙ</title>
-    <style>${documentStyles()}</style>
+    <style>${dealScheduleStyles()}</style>
   </head>
   <body>
-    <div class="appendix">
-      <div class="appendix__title">Приложение</div>
-      <div class="appendix__note">к Информации о возможных условиях лизинга</div>
-    </div>
-    <h1>ПРЕДВАРИТЕЛЬНЫЙ ГРАФИК ЛИЗИНГОВЫХ ПЛАТЕЖЕЙ</h1>
-    ${parametersTable(schedule)}
-    ${scheduleTable(schedule)}
-    ${signBlock(deal)}
+    ${dealScheduleBody({ schedule, deal })}
   </body>
 </html>`;
 }

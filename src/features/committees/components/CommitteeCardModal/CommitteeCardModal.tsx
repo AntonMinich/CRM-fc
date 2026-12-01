@@ -205,10 +205,6 @@ export function CommitteeCardModal({
   const client = committee?.snapshot.client ?? null;
   const scheduleSnapshot = committee?.snapshot.schedule ?? null;
   const pending = committee?.status === 'pending';
-  /** Решение заполняется, когда проголосовали все участники комитета. */
-  const votersCount = committee?.voters.length ?? 0;
-  const votedCount = committee?.votes.length ?? 0;
-  const allVoted = votersCount > 0 && votedCount >= votersCount;
   const conditionsText = (committee?.resultConditions ?? [])
     .map(
       (condition) =>
@@ -216,8 +212,10 @@ export function CommitteeCardModal({
         condition,
     )
     .join(', ');
+  // Итог показывается сразу после фиксации: два отказа фиксируют его, даже если
+  // проголосовали ещё не все.
   const solutionText =
-    allVoted && committee && committee.status !== 'pending'
+    committee && committee.status !== 'pending'
       ? `${committee.statusLabel}${conditionsText === '' ? '' : ` (${conditionsText})`}`
       : '—';
 
@@ -458,7 +456,7 @@ export function CommitteeCardModal({
                 <p className="client-table-state">Состав голосующих не задан</p>
               ) : null}
 
-              {pending && committee.access.canVote ? (
+              {committee.access.canVote ? (
                 <div className="committee-card__voting">
                   {/* Решение и условия делят строку пополам. */}
                   <div

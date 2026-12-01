@@ -416,6 +416,17 @@ try {
   );
 
   // --- Итог: один отказ при остальных одобрениях ----------------------------
+  // До голоса напоминание «примите решение» у участника ещё не прочитано.
+  const createdNoticeKey = `committee-created:${committee.id}:${minichId}`;
+  const noticeBeforeVote = withDb((db) =>
+    db.prepare('SELECT read_at FROM notifications WHERE source_key = ?').get(createdNoticeKey),
+  );
+  check(
+    Boolean(noticeBeforeVote) && noticeBeforeVote.read_at === null,
+    'До голоса напоминание «Комитет создан: примите решение» не прочитано',
+    `${noticeBeforeVote?.read_at}`,
+  );
+
   const voteReject = await api(VOTER_1, 'POST', `/api/committees/${committee.id}/vote`, {
     decision: 'rejected',
   });
@@ -431,6 +442,17 @@ try {
     ),
     'Пока проголосовали не все, итог — «На рассмотрении»',
     `${voteReject.payload?.status}/${voteApprove1.payload?.status}/${voteApprove2.payload?.status}`,
+  );
+
+  // После голоса напоминание «примите решение» становится прочитанным: решать
+  // больше нечего, даже если участник не открывал колокольчик.
+  const noticeAfterVote = withDb((db) =>
+    db.prepare('SELECT read_at FROM notifications WHERE source_key = ?').get(createdNoticeKey),
+  );
+  check(
+    Boolean(noticeAfterVote) && noticeAfterVote.read_at !== null,
+    'Напоминание «Комитет создан: примите решение» прочитано после голоса участника',
+    `${noticeAfterVote?.read_at}`,
   );
   const pendingCard = await api(ADMIN, 'GET', `/api/committees/${committee.id}`);
   check(
@@ -604,7 +626,7 @@ try {
     `статус ${conditionsDeal.payload?.status}`,
   );
 
-  // --- Два отказа: итог фиксируется сразу -----------------------------------
+  // --- Два отказа: итог принимается только после голосов всех ----------------
   const third = await reopenCommittee();
   const firstReject = await api(VOTER_1, 'POST', `/api/committees/${third.current.id}/vote`, {
     decision: 'rejected',
@@ -613,9 +635,46 @@ try {
     decision: 'rejected',
   });
   check(
-    firstReject.payload?.status === 'pending' && secondReject.payload?.status === 'rejected',
-    'Два отказа фиксируют итог, не дожидаясь остальных голосов',
+    firstReject.payload?.status === 'pending' && secondReject.payload?.status === 'pending',
+    'Два отказа не фиксируют итог, пока голосуют не все',
     `${firstReject.payload?.status}/${secondReject.payload?.status}`,
+  );
+  // Напоминание «примите решение» снимается только у проголосовавших.
+  const decidedNotices = withDb((db) =>
+    db
+      .prepare('SELECT user_id, read_at FROM notifications WHERE source_key LIKE ?')
+      .all(`committee-created:${third.current.id}:%`),
+  );
+  const votedVoters = new Set([minichId, nikitinId]);
+  check(
+    decidedNotices.length === 4 &&
+      decidedNotices
+        .filter((item) => votedVoters.has(item.user_id))
+        .every((item) => item.read_at !== null) &&
+      decidedNotices
+        .filter((item) => !votedVoters.has(item.user_id))
+        .every((item) => item.read_at === null),
+    'Напоминание снимается только у проголосовавших, остальным остаётся',
+    decidedNotices
+      .map((item) => `${item.user_id}:${item.read_at ? 'read' : 'unread'}`)
+      .join(', '),
+  );
+  // Оставшиеся участники голосуют: итог фиксируется, только когда голосуют все.
+  const thirdVote = await api(VOTER_3, 'POST', `/api/committees/${third.current.id}/vote`, {
+    decision: 'approved',
+  });
+  check(
+    thirdVote.status === 200 && thirdVote.payload?.status === 'pending',
+    'Пока проголосовали не все, итог не фиксируется',
+    `${thirdVote.payload?.status}`,
+  );
+  const fourthVote = await api(VOTER_4, 'POST', `/api/committees/${third.current.id}/vote`, {
+    decision: 'approved',
+  });
+  check(
+    fourthVote.status === 200 && fourthVote.payload?.status === 'rejected',
+    'После голосов всех участников два отказа дают итог «Отказано»',
+    `${fourthVote.payload?.status}`,
   );
   const rejectedDeal = await api(ADMIN, 'GET', `/api/deals/${deal.payload.id}`);
   check(

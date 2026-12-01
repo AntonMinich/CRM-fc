@@ -231,12 +231,19 @@ export function NotificationsBell() {
   const groups = useMemo(() => {
     // На вкладке «Непрочитанные» отмеченные строки уходят из списка.
     const visible = filter === 'unread' ? items.filter((item) => !item.isRead) : items;
+    // Непрочитанные из прошлых дней поднимаются отдельной группой наверх, чтобы
+    // не теряться среди прочитанных сегодняшних уведомлений. Порядок внутри групп
+    // задан сервером: сначала непрочитанные, затем по убыванию даты.
+    const unreadEarlier: AppNotification[] = [];
     const today: AppNotification[] = [];
     const earlier: AppNotification[] = [];
     for (const item of visible) {
-      (groupOf(item.createdAt) === 'today' ? today : earlier).push(item);
+      if (groupOf(item.createdAt) === 'today') today.push(item);
+      else if (item.isRead) earlier.push(item);
+      else unreadEarlier.push(item);
     }
     return [
+      { id: 'unread', title: 'Непрочитанные', items: unreadEarlier },
       { id: 'today', title: 'Сегодня', items: today },
       { id: 'earlier', title: 'Ранее', items: earlier },
     ] as const;

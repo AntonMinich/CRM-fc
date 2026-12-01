@@ -1386,6 +1386,95 @@ try {
     createdEntries[0]?.user_full_name,
   );
 
+  // --- Документы сделки: договор формируется при переходе на этап ------------
+  const docsStatus = 'auto-3'; // «Подготовка документов»
+  const toDocsBody = { ...scheduleBase, status: docsStatus, ...scheduleFields };
+
+  // Действующий график есть: создаётся запись документа и файл.
+  const toDocs = await api('PATCH', `/api/deals/${scheduleDeal.payload.id}`, { body: toDocsBody });
+  check(
+    toDocs.status === 200 &&
+      toDocs.payload?.lease_contract?.created === true &&
+      toDocs.payload?.lease_contract?.document?.name === 'Договор лизинга',
+    'Переход на «Подготовку документов» формирует договор',
+    `${toDocs.status} ${JSON.stringify(toDocs.payload?.lease_contract)}`,
+  );
+
+  const documents = await api('GET', `/api/deals/${scheduleDeal.payload.id}/documents`);
+  const firstDocument = (documents.payload?.items ?? [])[0];
+  check(
+    documents.status === 200 &&
+      (documents.payload?.items ?? []).length === 1 &&
+      firstDocument?.version === 1 &&
+      typeof firstDocument?.created_at === 'string',
+    'Документ сохранён с версией и датой формирования',
+    JSON.stringify(documents.payload?.items),
+  );
+  check(
+    firstDocument?.user_full_name === manager.full_name,
+    'Автор документа — пользователь, сменивший статус',
+    firstDocument?.user_full_name,
+  );
+
+  // Скачивание: файл отдаётся вложением, имя — «Договор лизинга - <сделка>.pdf».
+  const documentPdf = await fetch(
+    `${base}/api/deals/${scheduleDeal.payload.id}/documents/${firstDocument.id}.pdf`,
+    { headers: { Cookie: cookie } },
+  );
+  const documentBuffer = Buffer.from(await documentPdf.arrayBuffer());
+  const documentDisposition = documentPdf.headers.get('content-disposition') ?? '';
+  check(
+    documentPdf.status === 200 &&
+      documentPdf.headers.get('content-type') === 'application/pdf' &&
+      documentDisposition.startsWith('attachment'),
+    'Скачивание документа отдаёт PDF вложением',
+    `статус ${documentPdf.status}`,
+  );
+  check(
+    documentBuffer.subarray(0, 5).toString('latin1') === '%PDF-' &&
+      decodeURIComponent(documentDisposition.replace(/^.*filename\*=UTF-8''/, '')) ===
+        'Договор лизинга - График лизинга.pdf',
+    'Ответ является PDF договора с именем файла',
+    decodeURIComponent(documentDisposition.replace(/^.*filename\*=UTF-8''/, '')),
+  );
+
+  // Повторный переход формирует новую версию, прежняя остаётся в списке.
+  await api('PATCH', `/api/deals/${scheduleDeal.payload.id}`, {
+    body: { ...toDocsBody, status: 'auto-2' },
+  });
+  const secondToDocs = await api('PATCH', `/api/deals/${scheduleDeal.payload.id}`, {
+    body: toDocsBody,
+  });
+  const documentsAfter = await api('GET', `/api/deals/${scheduleDeal.payload.id}/documents`);
+  const versions = (documentsAfter.payload?.items ?? []).map((item) => item.version).sort();
+  check(
+    secondToDocs.payload?.lease_contract?.created === true &&
+      (documentsAfter.payload?.items ?? []).length === 2 &&
+      JSON.stringify(versions) === JSON.stringify([1, 2]),
+    'Повторный переход создаёт новую версию, прежняя остаётся',
+    JSON.stringify(versions),
+  );
+
+  // Без действующего графика: статус меняется, документ не формируется.
+  const noScheduleDeal = await api('POST', '/api/deals', {
+    body: { ...scheduleBase, title: 'Без графика', status: 'auto-2', ...scheduleFields },
+  });
+  const noScheduleToDocs = await api('PATCH', `/api/deals/${noScheduleDeal.payload.id}`, {
+    body: { ...scheduleBase, title: 'Без графика', status: docsStatus, ...scheduleFields },
+  });
+  const noScheduleDocuments = await api(
+    'GET',
+    `/api/deals/${noScheduleDeal.payload.id}/documents`,
+  );
+  check(
+    noScheduleToDocs.status === 200 &&
+      noScheduleToDocs.payload?.status === docsStatus &&
+      noScheduleToDocs.payload?.lease_contract?.created === false &&
+      noScheduleToDocs.payload?.lease_contract?.reason === 'no_schedule' &&
+      (noScheduleDocuments.payload?.items ?? []).length === 0,
+    'Без действующего графика статус меняется, документ не создаётся',
+    `${noScheduleToDocs.payload?.status} ${JSON.stringify(noScheduleToDocs.payload?.lease_contract)}`,
+  );
 
   // --- Расчёт графика: непустой график по введённым параметрам --------------
   const { buildDealSchedule, dealScheduleParams } = await import('../server/dealSchedule.mjs');

@@ -606,19 +606,21 @@ export function listCommitteeVotes(committeeId) {
 /**
  * Итог голосования.
  *
- * «Отказано» фиксируется сразу при двух отказах, не дожидаясь остальных. Иначе
- * итог считается после голоса всех участников: «с условиями» сильнее одобрения,
+ * Решение принимается только после того, как проголосовали все участники. Итог:
+ * «Отказано» при двух и более отказах; иначе «с условиями» сильнее одобрения,
  * одобрение сильнее единственного отказа; все отказы (например, единственный
- * участник) — «Отказано».
+ * участник) — «Отказано». Пока голосов меньше числа участников, итог не принят.
  *
  * @param {object[]} votes голоса участников
  * @param {number} voterCount число голосующих в составе комитета
  * @returns {string|null} итоговый статус или null, пока решение не принято
  */
 export function committeeResult(votes, voterCount) {
+  // Решение принимается только после того, как проголосовали все участники.
+  if (votes.length < voterCount) return null;
+
   const rejected = votes.filter((vote) => vote.decision === COMMITTEE_STATUS_REJECTED).length;
   if (rejected >= COMMITTEE_REJECTS_FOR_DECISION) return COMMITTEE_STATUS_REJECTED;
-  if (votes.length < voterCount) return null;
 
   const withConditions = votes.filter(
     (vote) => vote.decision === COMMITTEE_STATUS_CONDITIONS,
@@ -733,6 +735,8 @@ export function getCommitteeById(id) {
 /**
  * Права текущего пользователя в комитете: голосовать и писать в чаты можно
  * только участникам (в общий чат — ещё инициатору), и только пока итог не принят.
+ * Итог фиксируется после голосов всех участников, поэтому до этого голос можно
+ * менять, а два отказа итог не фиксируют.
  */
 export function committeeAccess(committee, userId) {
   const voters = effectiveCommitteeVoters(committee);
@@ -932,8 +936,10 @@ export function castCommitteeVote(committeeId, { userId, decision, conditions = 
     : 0;
   const decided = committeeResult(votes, voterCount);
 
-  // Задача участника закрывается после его голоса: уведомления о сроке снимаются.
+  // Задача участника закрывается после его голоса: уведомления о сроке и
+  // напоминание «примите решение» участнику снимаются.
   closeCommitteeTasksWithNotices(committeeId, userId);
+  markCommitteeDecisionRemindersRead(committeeId, userId);
 
   if (decided) decideCommittee(committee, decided, { userId, decidedAt: now });
 
@@ -949,6 +955,17 @@ function closeCommitteeTasksWithNotices(committeeId, responsibleUserId = null) {
     markNotificationsReadBySourcePrefix(`task-soon:${taskId}`);
     markNotificationsReadBySourcePrefix(`task-overdue:${taskId}`);
   }
+}
+
+/**
+ * Напоминание «примите решение» снимается у того участника, который сам отдал
+ * голос по этому комитету (уведомление о создании комитета и о замещении).
+ * Остальным напоминание НЕ снимается: даже если итог уже зафиксирован (например,
+ * два отказа), остальные участники всё равно должны проголосовать.
+ */
+function markCommitteeDecisionRemindersRead(committeeId, userId) {
+  markNotificationsReadBySourcePrefix(`committee-created:${committeeId}:${userId}`);
+  markNotificationsReadBySourcePrefix(`committee-substitute:${committeeId}:${userId}`);
 }
 
 /** Фиксация итога: статус комитета и запись в журнале. */
@@ -979,7 +996,8 @@ function decideCommittee(committee, result, { userId, decidedAt }) {
     throw error;
   }
 
-  // Итог принят: задачи комитета закрываются, уведомления о сроке снимаются.
+  // Итог принят: задачи комитета закрываются, напоминания о сроке снимаются.
+  // Напоминания «примите решение» остаются: остальные участники ещё голосуют.
   closeCommitteeTasksWithNotices(committee.id);
 
   applyCommitteeResultToDeal(committee, result, { userId, decidedAt });

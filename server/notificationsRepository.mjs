@@ -81,7 +81,8 @@ export function countUnreadNotifications(userId = getCurrentUserId()) {
 }
 
 /**
- * Список уведомлений получателя: от новых к старым, порциями.
+ * Список уведомлений получателя: сначала непрочитанные, затем прочитанные,
+ * внутри каждой части — от новых к старым; отдаётся порциями.
  * @param {{ userId?: string, filter?: 'all'|'unread', limit?: number, offset?: number }} options
  */
 export function listNotifications({
@@ -101,10 +102,12 @@ export function listNotifications({
   const total =
     db.prepare(`SELECT COUNT(*) AS n FROM notifications WHERE ${where}`).get(userId)?.n ?? 0;
   // На одну запись больше лимита — чтобы понять, есть ли следующая порция.
+  // Непрочитанные (read_at IS NULL -> 1) поднимаются выше прочитанных, поэтому
+  // они попадают в первые порции и не теряются среди старых прочитанных.
   const rows = db
     .prepare(
       `${NOTIFICATION_SELECT} WHERE ${where}
-        ORDER BY created_at DESC, id DESC
+        ORDER BY (read_at IS NULL) DESC, created_at DESC, id DESC
         LIMIT ? OFFSET ?`,
     )
     .all(userId, safeLimit + 1, safeOffset);

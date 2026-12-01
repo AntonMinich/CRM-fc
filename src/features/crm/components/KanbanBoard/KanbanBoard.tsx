@@ -5,6 +5,8 @@ import './KanbanBoard.css';
 interface KanbanBoardProps {
   columns: readonly KanbanColumnModel[];
   onOpenDeal: (deal: Deal) => void;
+  /** Сделка перенесена в другой столбец перетаскиванием. */
+  onDropDeal?: (dealId: string, status: string) => void;
   /** Свёрнутая часть «Завершено»: одновременно свёрнута не более одной. */
   collapsedPart?: string | null;
   onTogglePart?: (partId: string | null) => void;
@@ -18,6 +20,7 @@ interface KanbanBoardProps {
 export function KanbanBoard({
   columns,
   onOpenDeal,
+  onDropDeal,
   collapsedPart = null,
   onTogglePart,
 }: KanbanBoardProps) {
@@ -28,6 +31,7 @@ export function KanbanBoard({
           key={column.id}
           column={column}
           onOpenDeal={onOpenDeal}
+          onDropDeal={onDropDeal}
           collapsedPart={collapsedPart}
           onTogglePart={onTogglePart}
         />

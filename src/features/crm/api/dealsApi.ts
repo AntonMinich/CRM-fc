@@ -5,9 +5,13 @@
 
 import type {
   Deal,
+  DealDocument,
+  DealDocumentDto,
+  DealDocumentsPageDto,
   DealDto,
   DealHistoryEntry,
   DealHistoryPageDto,
+  DealLeaseContractResult,
   DealSchedule,
   DealScheduleDetails,
   DealScheduleDetailsDto,
@@ -178,19 +182,29 @@ export interface UpdateDealInput {
   lease_value: number | null;
 }
 
+/** Результат сохранения сделки: сама сделка и итог формирования договора. */
+export interface UpdateDealResult {
+  deal: Deal;
+  /** Заполнен при переходе на этап «Подготовка документов». */
+  contract: DealLeaseContractResult | null;
+}
+
 /** Сохранение изменений сделки; смена статуса переносит её в другой столбец. */
 export async function updateDeal(
   id: string,
   input: UpdateDealInput,
   signal?: AbortSignal,
-): Promise<Deal> {
-  const dto = await request<DealDto>(`/deals/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-    signal,
-  });
-  return toDeal(dto);
+): Promise<UpdateDealResult> {
+  const dto = await request<DealDto & { lease_contract?: DealLeaseContractResult | null }>(
+    `/deals/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+      signal,
+    },
+  );
+  return { deal: toDeal(dto), contract: dto.lease_contract ?? null };
 }
 
 /** Сделка по идентификатору: нужна полю «Предмет взаимодействия». */
@@ -290,6 +304,36 @@ export async function fetchDealScheduleDetails(
 export function dealSchedulePdfUrl(dealId: string, scheduleId: string, download = false): string {
   const path = `${API_BASE}/deals/${encodeURIComponent(dealId)}/schedules/${encodeURIComponent(scheduleId)}.pdf`;
   return download ? `${path}?download=1` : path;
+}
+
+/** Документ сделки в ответе сервера -> документ для интерфейса. */
+function toDealDocument(dto: DealDocumentDto): DealDocument {
+  return {
+    id: dto.id,
+    kind: dto.kind,
+    name: dto.name,
+    version: dto.version,
+    fileName: dto.file_name,
+    userFullName: dto.user_full_name,
+    createdAt: dto.created_at,
+  };
+}
+
+/** Документы сделки: от новых к старым, без содержимого файлов. */
+export async function fetchDealDocuments(
+  dealId: string,
+  signal?: AbortSignal,
+): Promise<DealDocument[]> {
+  const dto = await request<DealDocumentsPageDto>(
+    `/deals/${encodeURIComponent(dealId)}/documents`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toDealDocument);
+}
+
+/** Адрес скачивания документа сделки: файл отдаётся вложением. */
+export function dealDocumentPdfUrl(dealId: string, documentId: string): string {
+  return `${API_BASE}/deals/${encodeURIComponent(dealId)}/documents/${encodeURIComponent(documentId)}.pdf`;
 }
 
 /** Сколько записей истории запрашивается за раз. */

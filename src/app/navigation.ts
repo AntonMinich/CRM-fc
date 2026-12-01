@@ -16,8 +16,8 @@ export const SECTIONS: readonly Section[] = [
   { id: 'crm', path: '/crm', label: 'CRM', title: 'CRM' },
   { id: 'service-desk', path: '/service-desk', label: 'Service Desk', title: 'Service Desk' },
   { id: 'tasks', path: '/tasks', label: 'Мои задачи', title: 'Мои задачи' },
-  { id: 'notes', path: '/notes', label: 'Мои заметки', title: 'Мои заметки' },
   { id: 'committees', path: '/committees', label: 'Комитет', title: 'Комитет' },
+  { id: 'notes', path: '/notes', label: 'Мои заметки', title: 'Мои заметки' },
   { id: 'dictionaries', path: '/dictionaries', label: 'Справочники', title: 'Справочники' },
 ];
 

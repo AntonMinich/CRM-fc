@@ -624,10 +624,12 @@ export function TasksSection() {
 
       <TaskCardModal taskId={cardId} onClose={() => setCardId(null)} onChanged={reload} />
 
-      {/* Задача по комитету открывает карточку комитета. */}
+      {/* Задача по комитету открывает карточку комитета: после голосования список
+          обновляется, поэтому статус задачи на странице меняется без перезагрузки. */}
       <CommitteeCardModal
         committeeId={committeeCardId}
         onClose={() => setCommitteeCardId(null)}
+        onCommitteeChange={reload}
       />
 
       {/* Создание взаимодействия без перехода на страницу CRM. */}
