@@ -17,11 +17,16 @@ import './CommitteeCardModal.css';
 /** Зазор, при котором прокрутка считается «внизу»: новое сообщение видно. */
 const BOTTOM_GAP_PX = 40;
 
+/** Отступ первого непрочитанного сообщения от верха видимой области. */
+const UNREAD_TOP_GAP_PX = 8;
+
 interface CommitteeChatProps {
   committeeId: string;
   chat: CommitteeChatName;
   title: string;
   messages: CommitteeMessage[];
+  /** Идентификаторы непрочитанных сообщений: чат открывается на первом из них. */
+  unreadIds: string[];
   /** Текущий пользователь: его сообщения показываются справа. */
   currentUserId: string | null;
   canWrite: boolean;
@@ -38,6 +43,7 @@ export function CommitteeChat({
   chat,
   title,
   messages,
+  unreadIds,
   currentUserId,
   canWrite,
   busy,
@@ -51,11 +57,14 @@ export function CommitteeChat({
   const markedRef = useRef<Set<string>>(new Set());
   /** Прокрутка была внизу до появления нового сообщения. */
   const atBottomRef = useRef(true);
+  /** Первый показ чата: список встаёт на непрочитанное или на последнее сообщение. */
+  const initialScrollRef = useRef(false);
 
   /** Отмечает прочитанными сообщения, попавшие в зону отображения списка. */
   const markVisible = useCallback(async () => {
     const list = listRef.current;
-    if (!list) return;
+    // Скрытая панель чатов: размеров нет, отмечать нечего.
+    if (!list || list.clientHeight === 0) return;
     const listRect = list.getBoundingClientRect();
     const ids: string[] = [];
     for (const element of list.querySelectorAll<HTMLElement>('[data-message-id]')) {
@@ -75,16 +84,44 @@ export function CommitteeChat({
     }
   }, [chat, committeeId, onRead]);
 
-  // Открытие чата и отправка сообщения показывают последнее сообщение.
+  /** Первый показ чата: непрочитанное сообщение — первым, иначе последнее. */
+  const scrollToStart = useCallback(
+    (list: HTMLUListElement) => {
+      const firstUnreadId = unreadIds[0] ?? '';
+      const target =
+        firstUnreadId === ''
+          ? null
+          : list.querySelector<HTMLElement>(`[data-message-id="${firstUnreadId}"]`);
+      if (!target) {
+        list.scrollTop = list.scrollHeight;
+        return;
+      }
+      const listRect = list.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      list.scrollTop += targetRect.top - listRect.top - UNREAD_TOP_GAP_PX;
+      atBottomRef.current =
+        list.scrollHeight - list.scrollTop - list.clientHeight < BOTTOM_GAP_PX;
+    },
+    [unreadIds],
+  );
+
+  // Первый показ: к непрочитанному или последнему сообщению. Отправка своего
+  // сообщения и новые сообщения при прокрутке внизу показывают последнее.
+  // Пока панель чатов скрыта, размеров у списка нет — прокрутка ждёт показа.
   useEffect(() => {
     const list = listRef.current;
-    if (!list) return;
-    const last = messages[messages.length - 1];
-    const mine = last !== undefined && last.userId === currentUserId;
-    if (mine || atBottomRef.current) list.scrollTop = list.scrollHeight;
+    if (!list || list.clientHeight === 0) return;
+    if (!initialScrollRef.current) {
+      initialScrollRef.current = true;
+      scrollToStart(list);
+    } else {
+      const last = messages[messages.length - 1];
+      const mine = last !== undefined && last.userId === currentUserId;
+      if (mine || atBottomRef.current) list.scrollTop = list.scrollHeight;
+    }
     const frame = requestAnimationFrame(() => void markVisible());
     return () => cancelAnimationFrame(frame);
-  }, [messages, currentUserId, markVisible]);
+  }, [messages, currentUserId, markVisible, scrollToStart]);
 
   /** Прокрутка: обновляется признак «внизу» и отметки показанных сообщений. */
   const handleScroll = () => {

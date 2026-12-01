@@ -11,7 +11,7 @@ import { useDebouncedValue } from '../../../clients/hooks/useDebouncedValue';
 import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import type { ResponsibleUser } from '../../../clients/types';
 import { fetchCommittees, type CommitteeFilter } from '../../api/committeesApi';
-import type { CommitteeSummary } from '../../types';
+import type { CommitteeStatus, CommitteeSummary } from '../../types';
 import {
   COMMITTEE_STATUS_OPTIONS,
   committeeStatusTone,
@@ -148,14 +148,33 @@ export function CommitteePanel() {
   }, []);
 
   /**
-   * Непрочитанные сообщения изменились: отметка в списке комитетов обновляется
-   * сразу — без перезагрузки страницы.
+   * Изменения в карточке комитета: статус, итог и непросмотренные сообщения
+   * обновляются в списке сразу — без перезагрузки страницы.
    */
-  const handleUnreadChange = useCallback((committeeId: string, unread: number) => {
-    setItems((current) =>
-      current.map((item) => (item.id === committeeId ? { ...item, unreadMessages: unread } : item)),
-    );
-  }, []);
+  const handleCommitteeChange = useCallback(
+    (update: {
+      id: string;
+      status: CommitteeStatus;
+      statusLabel: string;
+      decidedAt: string | null;
+      unreadMessages: number;
+    }) => {
+      setItems((current) =>
+        current.map((item) =>
+          item.id === update.id
+            ? {
+                ...item,
+                status: update.status,
+                statusLabel: update.statusLabel,
+                decidedAt: update.decidedAt,
+                unreadMessages: update.unreadMessages,
+              }
+            : item,
+        ),
+      );
+    },
+    [],
+  );
 
   const hasFilter =
     search.trim() !== '' ||
@@ -357,7 +376,7 @@ export function CommitteePanel() {
       <CommitteeCardModal
         committeeId={openId}
         onClose={() => setOpenId(null)}
-        onUnreadChange={handleUnreadChange}
+        onCommitteeChange={handleCommitteeChange}
       />
     </div>
   );

@@ -491,6 +491,25 @@ export function committeeChatUnread(committeeId, chat, userId) {
   );
 }
 
+/** Идентификаторы непрочитанных сообщений чата: чат открывается на первом из них. */
+export function listCommitteeUnreadMessageIds(committeeId, chat, userId) {
+  if (!userId) return [];
+  return getDb()
+    .prepare(
+      `SELECT m.id
+         FROM committee_messages m
+        WHERE m.committee_id = ? AND m.chat = ? AND m.user_id <> ?
+          AND NOT EXISTS (
+                SELECT 1
+                  FROM committee_message_reads r
+                 WHERE r.message_id = m.id AND r.user_id = ?
+              )
+        ORDER BY m.created_at, m.rowid`,
+    )
+    .all(committeeId, chat, userId, userId)
+    .map((row) => row.id);
+}
+
 /**
  * Отметка сообщений прочитанными: только те, что попали в зону отображения.
  * Свои сообщения и сообщения другого чата не отмечаются.

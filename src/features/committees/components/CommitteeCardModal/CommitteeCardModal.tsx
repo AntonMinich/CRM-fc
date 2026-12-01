@@ -30,6 +30,7 @@ import type {
   CommitteeCondition,
   CommitteeDecision,
   CommitteeDetails,
+  CommitteeStatus,
 } from '../../types';
 import {
   COMMITTEE_CHAT_LABELS,
@@ -47,7 +48,13 @@ interface CommitteeCardModalProps {
   committeeId: string | null;
   onClose: () => void;
   /** Непрочитанные сообщения изменились: отметка в списке комитетов обновляется. */
-  onUnreadChange?: (committeeId: string, unread: number) => void;
+  onCommitteeChange?: (update: {
+    id: string;
+    status: CommitteeStatus;
+    statusLabel: string;
+    decidedAt: string | null;
+    unreadMessages: number;
+  }) => void;
 }
 
 /** Сумма снимка без кода валюты: валюта указана в подписи. */
@@ -58,7 +65,7 @@ function amount(value: number): string {
 export function CommitteeCardModal({
   committeeId,
   onClose,
-  onUnreadChange,
+  onCommitteeChange,
 }: CommitteeCardModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   /** Текущий пользователь: его сообщения в чатах показываются справа. */
@@ -224,10 +231,17 @@ export function CommitteeCardModal({
     );
   }, []);
 
-  // Изменение счётчиков сразу отражается в списке комитетов.
+  // Изменения комитета сразу отражаются в списке: статус, итог и счётчики новых.
   useEffect(() => {
-    if (committee) onUnreadChange?.(committee.id, unreadTotal);
-  }, [committee, unreadTotal, onUnreadChange]);
+    if (!committee) return;
+    onCommitteeChange?.({
+      id: committee.id,
+      status: committee.status,
+      statusLabel: committee.statusLabel,
+      decidedAt: committee.decidedAt,
+      unreadMessages: unreadTotal,
+    });
+  }, [committee, unreadTotal, onCommitteeChange]);
 
   return (
     <dialog
@@ -580,6 +594,7 @@ export function CommitteeCardModal({
                   chat={chat}
                   title={COMMITTEE_CHAT_LABELS[chat]}
                   messages={committee.messages[chat]}
+                  unreadIds={committee.unreadMessageIds[chat]}
                   currentUserId={user?.id ?? null}
                   canWrite={
                     chat === 'members'

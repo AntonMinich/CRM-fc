@@ -212,6 +212,7 @@ import {
   listCommittees,
   listCommitteeMembers,
   listCommitteeSubstitutions,
+  listCommitteeUnreadMessageIds,
   markCommitteeMessagesRead,
   updateCommitteeMember,
   updateCommitteeSubstitution,
@@ -1924,6 +1925,13 @@ function committeePayload(committee, actorUserId) {
         ? committeeChatUnread(committee.id, COMMITTEE_CHAT_MEMBERS, actorUserId)
         : 0,
       general: committeeChatUnread(committee.id, COMMITTEE_CHAT_GENERAL, actorUserId),
+    },
+    // Чат открывается на первом непрочитанном сообщении.
+    unread_message_ids: {
+      members: access.can_view_members_chat
+        ? listCommitteeUnreadMessageIds(committee.id, COMMITTEE_CHAT_MEMBERS, actorUserId)
+        : [],
+      general: listCommitteeUnreadMessageIds(committee.id, COMMITTEE_CHAT_GENERAL, actorUserId),
     },
     access,
     // Свой голос участника: форма голосования предзаполняется им.

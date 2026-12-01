@@ -861,6 +861,13 @@ try {
   // присылает показанные сообщения, остальные остаются непрочитанными.
   const generalMessages = beforeRead.payload?.messages?.general ?? [];
   const generalId = generalMessages[generalMessages.length - 1]?.id;
+  check(
+    (beforeRead.payload?.unread_message_ids?.general ?? []).length === 1 &&
+      beforeRead.payload?.unread_message_ids?.general?.[0] === generalId &&
+      (beforeRead.payload?.unread_message_ids?.members ?? []).length === 1,
+    'Карточка отдаёт первое непрочитанное сообщение',
+    `общий: ${(beforeRead.payload?.unread_message_ids?.general ?? []).length}, участников: ${(beforeRead.payload?.unread_message_ids?.members ?? []).length}`,
+  );
   const partialRead = await api(VOTER_3, 'POST', `/api/committees/${initiatorId}/messages/read`, {
     chat: 'general',
     message_ids: [generalId],

@@ -355,6 +355,8 @@ interface CommitteeDetailsDto extends CommitteeSummaryDto {
   messages: Record<string, CommitteeMessageDto[]>;
   /** Непрочитанные сообщения чатов: считаются по пользователю. */
   unread?: { members?: number; general?: number };
+  /** Идентификаторы непрочитанных сообщений: чат открывается на первом из них. */
+  unread_message_ids?: { members?: string[]; general?: string[] };
   access: CommitteeAccessDto;
   my_vote: CommitteeVoteDto | null;
 }
@@ -384,6 +386,10 @@ function toDetails(dto: CommitteeDetailsDto): CommitteeDetails {
     unread: {
       members: dto.unread?.members ?? 0,
       general: dto.unread?.general ?? 0,
+    },
+    unreadMessageIds: {
+      members: dto.unread_message_ids?.members ?? [],
+      general: dto.unread_message_ids?.general ?? [],
     },
     access: toAccess(dto.access),
     myVote: dto.my_vote ? toVote(dto.my_vote) : null,

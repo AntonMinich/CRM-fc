@@ -137,6 +137,12 @@ export interface CommitteeUnread {
   general: number;
 }
 
+/** Идентификаторы непрочитанных сообщений: чат открывается на первом из них. */
+export interface CommitteeUnreadMessageIds {
+  members: string[];
+  general: string[];
+}
+
 /** Данные клиента в снимке комитета. */
 export interface CommitteeSnapshotClient {
   id: string;
@@ -188,6 +194,8 @@ export interface CommitteeDetails extends CommitteeSummary {
   messages: Record<CommitteeChat, CommitteeMessage[]>;
   /** Непрочитанные сообщения: показываются у вкладки «Чаты». */
   unread: CommitteeUnread;
+  /** Чат открывается на первом непрочитанном сообщении. */
+  unreadMessageIds: CommitteeUnreadMessageIds;
   access: CommitteeAccess;
   /** Голос текущего пользователя: форма голосования предзаполняется им. */
   myVote: CommitteeVote | null;
