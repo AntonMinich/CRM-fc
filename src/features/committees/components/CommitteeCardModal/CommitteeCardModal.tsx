@@ -21,10 +21,16 @@ import '../../../clients/components/ClientForm/ClientForm.css';
 import {
   CommitteeApiError,
   fetchCommittee,
+  markCommitteeChatRead,
   saveCommitteeVote,
   sendCommitteeMessage,
 } from '../../api/committeesApi';
-import type { CommitteeChat, CommitteeCondition, CommitteeDecision, CommitteeDetails } from '../../types';
+import type {
+  CommitteeChat,
+  CommitteeCondition,
+  CommitteeDecision,
+  CommitteeDetails,
+} from '../../types';
 import {
   COMMITTEE_CHAT_LABELS,
   COMMITTEE_CONDITION_OPTIONS,
@@ -202,6 +208,25 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
       ? `${committee.statusLabel}${conditionsText === '' ? '' : ` (${conditionsText})`}`
       : '—';
 
+  /** Новые сообщения в видимых чатах: показываются у вкладки «Чаты». */
+  const unreadTotal = (committee?.unread.members ?? 0) + (committee?.unread.general ?? 0);
+
+  /** Открытие вкладки «Чаты»: видимые чаты отмечаются прочитанными. */
+  const markChatsRead = async () => {
+    if (!committee) return;
+    const chats: CommitteeChat[] = committee.access.canViewMembersChat
+      ? ['members', 'general']
+      : ['general'];
+    try {
+      await Promise.all(chats.map((chat) => markCommitteeChatRead(committee.id, chat)));
+      setCommittee((current) =>
+        current ? { ...current, unread: { members: 0, general: 0 } } : current,
+      );
+    } catch {
+      /* счётчик обновится при следующем открытии карточки */
+    }
+  };
+
   return (
     <dialog
       ref={dialogRef}
@@ -256,9 +281,16 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
                 aria-selected={activeTab === tab.id}
                 aria-controls={`committee-panel-${tab.id}`}
                 tabIndex={activeTab === tab.id ? 0 : -1}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  // Открытие чатов отмечает сообщения прочитанными у пользователя.
+                  if (tab.id === 'chats') void markChatsRead();
+                }}
               >
                 {tab.label}
+                {tab.id === 'chats' && unreadTotal > 0 ? (
+                  <span className="client-tab__count"> ({unreadTotal})</span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -291,8 +323,20 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
                   ['Клиент', client?.fullName ?? '—'],
                   ['Телефон', client?.phone ?? '—'],
                   ['E-mail', client?.email ?? '—'],
-                  ['Инициатор', committee.snapshot.initiator?.fullName || '—'],
-                  ['Создан', formatCommitteeMoment(committee.createdAt)],
+                  // Ответственный за сделку и инициатор комитета — разные роли.
+                  [
+                    'Ответственный за сделку',
+                    committee.snapshot.deal?.managerFullName ||
+                      committee.snapshot.initiator?.fullName ||
+                      '—',
+                  ],
+                  ['Инициатор комитета', committee.initiatorFullName || '—'],
+                  [
+                    'Создание сделки',
+                    committee.snapshot.deal?.createdAt
+                      ? formatCommitteeMoment(committee.snapshot.deal.createdAt)
+                      : '—',
+                  ],
                   ...(client?.address ?? []).map((item) => [item.label, item.value] as const),
                 ].map(([label, value]) => (
                   <div className="committee-card__row" key={label}>
@@ -525,9 +569,13 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
             aria-labelledby="committee-tab-chats"
             hidden={activeTab !== 'chats'}
           >
-            {/* Чаты размещены справа налево: общий чат слева, чат участников справа. */}
+            {/* Чаты размещены справа налево: общий чат слева, чат участников справа.
+                Инициатор комитета видит только общий чат. */}
             <div className="committee-card__chats client-field--span-6">
-              {(['general', 'members'] as const).map((chat) => {
+              {(committee.access.canViewMembersChat
+                ? (['general', 'members'] as const)
+                : (['general'] as const)
+              ).map((chat) => {
                 const canWrite =
                   chat === 'members'
                     ? committee.access.canWriteMembersChat

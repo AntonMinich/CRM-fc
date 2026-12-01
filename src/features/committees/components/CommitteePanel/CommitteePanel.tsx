@@ -318,6 +318,15 @@ export function CommitteePanel() {
                     >
                       {item.title}
                     </button>
+                    {/* Непросмотренные сообщения чатов: отметка в списке. */}
+                    {item.unreadMessages > 0 ? (
+                      <span
+                        className="committee-unread"
+                        title={`Непросмотренные сообщения: ${item.unreadMessages}`}
+                      >
+                        {item.unreadMessages}
+                      </span>
+                    ) : null}
                   </td>
                   <td>{item.dealTitle}</td>
                   <td>{item.clientFullName}</td>

@@ -338,8 +338,17 @@ export function createCommitteeForDeal(deal, { userId = null, atIso = null } = {
 
   const createdAt = atIso ?? new Date().toISOString();
   const voters = votingCommitteeMembers(createdAt);
+  // Инициатор комитета — тот, кто запустил комитет; ответственный за сделку
+  // сохраняется отдельно, поэтому в карточке видны оба.
+  const initiatorUserId = userId ?? deal.manager_user_id ?? null;
   const snapshot = {
     client: clientSnapshot(deal.client_id),
+    deal: {
+      title: deal.title,
+      created_at: deal.created_at ?? null,
+      manager_user_id: deal.manager_user_id ?? null,
+      manager_full_name: deal.manager_full_name ?? '',
+    },
     schedule: {
       id: schedule.id,
       number: schedule.number,
@@ -352,7 +361,7 @@ export function createCommitteeForDeal(deal, { userId = null, atIso = null } = {
       advance_date: schedule.advance_date,
       user_full_name: schedule.user_full_name,
     },
-    initiator: { user_id: deal.manager_user_id, full_name: deal.manager_full_name },
+    initiator: { user_id: initiatorUserId, full_name: fullNameOf(initiatorUserId) },
     voters: voters.map((member) => ({ user_id: member.user_id, full_name: member.full_name })),
   };
 
@@ -373,7 +382,7 @@ export function createCommitteeForDeal(deal, { userId = null, atIso = null } = {
       deal.id,
       title,
       COMMITTEE_STATUS_PENDING,
-      deal.manager_user_id ?? null,
+      initiatorUserId,
       JSON.stringify(snapshot),
       createdAt,
     );
@@ -449,6 +458,51 @@ function committeeSubstituteIds(replacedUserId) {
     .prepare('SELECT DISTINCT substitute_user_id AS id FROM committee_substitutions WHERE replaced_user_id = ?')
     .all(replacedUserId)
     .map((row) => row.id);
+}
+
+/** Все непрочитанные сообщения комитета: для отметки в списке. */
+export function committeeUnreadTotal(committeeId, userId) {
+  return (
+    committeeChatUnread(committeeId, COMMITTEE_CHAT_MEMBERS, userId) +
+    committeeChatUnread(committeeId, COMMITTEE_CHAT_GENERAL, userId)
+  );
+}
+
+/**
+ * Непрочитанные сообщения чата: чужие сообщения после отметки просмотра.
+ * Отметка хранится по пользователю, поэтому у каждого свой счётчик.
+ */
+export function committeeChatUnread(committeeId, chat, userId) {
+  if (!userId) return 0;
+  const db = getDb();
+  const row = db
+    .prepare(
+      'SELECT read_at FROM committee_chat_reads WHERE committee_id = ? AND chat = ? AND user_id = ?',
+    )
+    .get(committeeId, chat, userId);
+  const readAt = row?.read_at ?? '';
+  return (
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n
+           FROM committee_messages
+          WHERE committee_id = ? AND chat = ? AND user_id <> ? AND created_at > ?`,
+      )
+      .get(committeeId, chat, userId, readAt)?.n ?? 0
+  );
+}
+
+/** Отметка чата прочитанным: время просмотра сохраняется для пользователя. */
+export function markCommitteeChatRead(committeeId, chat, userId) {
+  if (!userId) return false;
+  getDb()
+    .prepare(
+      `INSERT INTO committee_chat_reads (committee_id, chat, user_id, read_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT (committee_id, chat, user_id) DO UPDATE SET read_at = excluded.read_at`,
+    )
+    .run(committeeId, chat, userId, new Date().toISOString());
+  return true;
 }
 
 /** Журнал комитета: от новых к старым. */
@@ -563,19 +617,17 @@ function committeeDate(committee) {
 
 /**
  * Список комитетов: отбор по дате создания, инициатору и статусу, поиск по
- * наименованию, сделке и клиенту. Отборы применяются вместе.
+ * наименованию, сделке и клиенту. Показываются только комитеты, в которых
+ * пользователь участвует: согласующие лица (в том числе замещающие) и инициатор.
  */
-export function listCommittees({
-  search = '',
-  dateFrom = '',
-  dateTo = '',
-  initiator = [],
-  status = '',
-} = {}) {
+export function listCommittees(
+  { search = '', dateFrom = '', dateTo = '', initiator = [], status = '' } = {},
+  { userId = null } = {},
+) {
   const committees = getDb()
     .prepare(`${COMMITTEE_SELECT} ORDER BY c.created_at DESC, c.id DESC`)
     .all()
-    .map(toCommitteeResponse);
+    .map((row) => ({ ...toCommitteeResponse(row), snapshot: parseSnapshot(row.snapshot_json) }));
 
   const tokens =
     typeof search === 'string' && search.trim() !== ''
@@ -583,21 +635,31 @@ export function listCommittees({
       : [];
   const wantedStatus = COMMITTEE_STATUSES.includes(status) ? status : '';
 
-  return committees.filter((committee) => {
-    if (initiator.length > 0 && !initiator.includes(committee.initiator_user_id)) return false;
-    if (wantedStatus !== '' && committee.status !== wantedStatus) return false;
-    const date = committeeDate(committee);
-    if (date !== '' && dateFrom !== '' && date < dateFrom) return false;
-    if (date !== '' && dateTo !== '' && date > dateTo) return false;
-    if (tokens.length > 0) {
-      const haystack = [committee.title, committee.deal_title, committee.client_full_name]
-        .filter(Boolean)
-        .join(' ')
-        .toLocaleLowerCase('ru');
-      if (!tokens.every((token) => haystack.includes(token))) return false;
-    }
-    return true;
-  });
+  return (
+    committees
+      // Доступ к комитету — только у его участников.
+      .filter((committee) => committeeAccess(committee, userId).is_participant)
+      .filter((committee) => {
+        if (initiator.length > 0 && !initiator.includes(committee.initiator_user_id)) return false;
+        if (wantedStatus !== '' && committee.status !== wantedStatus) return false;
+        const date = committeeDate(committee);
+        if (date !== '' && dateFrom !== '' && date < dateFrom) return false;
+        if (date !== '' && dateTo !== '' && date > dateTo) return false;
+        if (tokens.length > 0) {
+          const haystack = [committee.title, committee.deal_title, committee.client_full_name]
+            .filter(Boolean)
+            .join(' ')
+            .toLocaleLowerCase('ru');
+          if (!tokens.every((token) => haystack.includes(token))) return false;
+        }
+        return true;
+      })
+      .map(({ snapshot, ...committee }) => ({
+        ...committee,
+        // Непрочитанные сообщения: отметка в таблице комитетов.
+        unread_messages: committeeUnreadTotal(committee.id, userId),
+      }))
+  );
 }
 
 /**
@@ -645,17 +707,35 @@ export function getCommitteeById(id) {
 export function committeeAccess(committee, userId) {
   const voters = effectiveCommitteeVoters(committee);
   const isVoter = Boolean(userId) && voters.some((voter) => voter.user_id === userId);
-  const isInitiator =
-    Boolean(userId) &&
-    (committee?.initiator_user_id === userId || committee?.manager_user_id === userId);
+  const isInitiator = Boolean(userId) && committee?.initiator_user_id === userId;
+  // Замещающий участника тоже участник комитета: он видит карточку и чат
+  // участников, даже если срок замены ещё не начался.
+  const isSubstitute = Boolean(userId) && committeeSubstitutes(committee).has(userId);
+  // Участники комитета: согласующие лица (в том числе замещающие) и инициатор.
+  const isParticipant = isVoter || isInitiator || isSubstitute;
   const pending = committee?.status === COMMITTEE_STATUS_PENDING;
   return {
     is_voter: isVoter,
     is_initiator: isInitiator,
+    is_participant: isParticipant,
+    /** Доступ к карточке комитета: только у его участников. */
+    can_view: isParticipant,
+    /** Чат участников: у инициатора его нет. */
+    can_view_members_chat: isVoter || isSubstitute,
     can_vote: pending && isVoter,
     can_write_members_chat: pending && isVoter,
-    can_write_general_chat: pending && (isVoter || isInitiator),
+    can_write_general_chat: pending && isParticipant,
   };
+}
+
+/** Замещающие участников комитета: по любым срокам замен этого состава. */
+function committeeSubstitutes(committee) {
+  const voters = Array.isArray(committee?.snapshot?.voters) ? committee.snapshot.voters : [];
+  const substitutes = new Set();
+  for (const voter of voters) {
+    for (const id of committeeSubstituteIds(voter.user_id)) substitutes.add(id);
+  }
+  return substitutes;
 }
 
 /** Значение справочника «Причины проигрыша» с текстом «Комитет». */
@@ -911,16 +991,26 @@ function applyCommitteeResultToDeal(committee, result, { userId, decidedAt }) {
   const bodyText = conditions.length
     ? `${committee.title} · Условия: ${conditions.map((item) => COMMITTEE_CONDITION_LABELS[item] ?? item).join(', ')}`
     : committee.title;
-  createNotification({
-    userId: initiator,
-    type: 'committee',
-    title: `Комитет: ${COMMITTEE_STATUS_LABELS[result] ?? result}`,
-    body: bodyText,
-    entityType: 'committee',
-    entityId: committee.id,
-    link: `/committees?open=${encodeURIComponent(committee.id)}`,
-    sourceKey: `committee-result:${committee.id}`,
-  });
+  // Результат рассмотрения получают инициатор комитета и лица, принимающие
+  // решение. Ключ источника — на каждого получателя: прочтение одним
+  // пользователем не влияет на уведомление другого.
+  const recipients = new Set();
+  if (initiator) recipients.add(initiator);
+  for (const voter of committee.snapshot?.voters ?? []) recipients.add(voter.user_id);
+  for (const voter of effectiveCommitteeVoters(committee)) recipients.add(voter.user_id);
+
+  for (const recipient of recipients) {
+    createNotification({
+      userId: recipient,
+      type: 'committee',
+      title: `Комитет: ${COMMITTEE_STATUS_LABELS[result] ?? result}`,
+      body: bodyText,
+      entityType: 'committee',
+      entityId: committee.id,
+      link: `/committees?open=${encodeURIComponent(committee.id)}`,
+      sourceKey: `committee-result:${committee.id}:${recipient}`,
+    });
+  }
 }
 
 /** Записи журнала справочника «Комитет»: участники и замены. */
@@ -1208,6 +1298,7 @@ export function createCommitteeSubstitution(
     db.exec('ROLLBACK');
     throw error;
   }
+  notifySubstituteInCommittees(replacedUserId, substituteUserId, { actorUserId });
   return getCommitteeSubstitutionById(id);
 }
 
@@ -1266,6 +1357,10 @@ export function updateCommitteeSubstitution(
     db.exec('ROLLBACK');
     throw error;
   }
+  // Заменяющий изменился: новому участнику нужны задача и уведомление.
+  if (before.substitute_user_id !== substituteUserId) {
+    notifySubstituteInCommittees(before.replaced_user_id, substituteUserId, { actorUserId });
+  }
   return { status: 'ok', substitution: getCommitteeSubstitutionById(id) };
 }
 
@@ -1299,6 +1394,62 @@ export function deleteCommitteeSubstitution(id, { actorUserId = null } = {}) {
     throw error;
   }
   return { status: 'ok' };
+}
+
+/**
+ * Замена в уже созданных комитетах: замещающему ставится задача и приходит
+ * уведомление о необходимости принять решение. Срок задачи остаётся прежним —
+ * он берётся у задачи места (иначе 15 минут от создания комитета).
+ */
+function notifySubstituteInCommittees(replacedUserId, substituteUserId, { actorUserId = null } = {}) {
+  const db = getDb();
+  const committees = db.prepare('SELECT id, title, created_at, snapshot_json FROM committees').all();
+
+  for (const row of committees) {
+    const snapshot = parseSnapshot(row.snapshot_json);
+    const seat = (snapshot.voters ?? []).find((voter) => voter.user_id === replacedUserId);
+    if (!seat) continue;
+
+    const seatTask = db
+      .prepare(
+        `SELECT due_at
+           FROM tasks
+          WHERE committee_id = ? AND responsible_user_id = ?
+          ORDER BY created_at
+          LIMIT 1`,
+      )
+      .get(row.id, replacedUserId);
+    const dueAt =
+      seatTask?.due_at ??
+      new Date(Date.parse(row.created_at) + COMMITTEE_TASK_LEAD_MS).toISOString();
+
+    const already = db
+      .prepare('SELECT 1 AS found FROM tasks WHERE committee_id = ? AND responsible_user_id = ?')
+      .get(row.id, substituteUserId);
+    if (!already) {
+      createTask(
+        {
+          title: `Принять решение: ${row.title}`,
+          description: 'Замена участника комитета: примите решение.',
+          due_at: dueAt,
+          responsible_user_id: substituteUserId,
+          committee_id: row.id,
+        },
+        actorUserId,
+      );
+    }
+
+    createNotification({
+      userId: substituteUserId,
+      type: 'committee',
+      title: 'Комитет: вы замещаете участника',
+      body: `${row.title}: примите решение`,
+      entityType: 'committee',
+      entityId: row.id,
+      link: `/committees?open=${encodeURIComponent(row.id)}`,
+      sourceKey: `committee-substitute:${row.id}:${substituteUserId}`,
+    });
+  }
 }
 
 

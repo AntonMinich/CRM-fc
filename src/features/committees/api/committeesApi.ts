@@ -149,6 +149,8 @@ interface CommitteeSummaryDto {
   initiator_full_name: string;
   created_at: string;
   decided_at: string | null;
+  /** Непрочитанные сообщения чатов: считаются по пользователю. */
+  unread_messages?: number;
 }
 
 function toSummary(dto: CommitteeSummaryDto): CommitteeSummary {
@@ -164,6 +166,7 @@ function toSummary(dto: CommitteeSummaryDto): CommitteeSummary {
     initiatorFullName: dto.initiator_full_name,
     createdAt: dto.created_at,
     decidedAt: dto.decided_at ?? null,
+    unreadMessages: dto.unread_messages ?? 0,
   };
 }
 
@@ -234,6 +237,9 @@ function toHistory(dto: CommitteeHistoryDto): CommitteeHistoryEntry {
 interface CommitteeAccessDto {
   is_voter: boolean;
   is_initiator: boolean;
+  is_participant: boolean;
+  can_view: boolean;
+  can_view_members_chat: boolean;
   can_vote: boolean;
   can_write_members_chat: boolean;
   can_write_general_chat: boolean;
@@ -243,6 +249,9 @@ function toAccess(dto: CommitteeAccessDto): CommitteeAccess {
   return {
     isVoter: dto.is_voter === true,
     isInitiator: dto.is_initiator === true,
+    isParticipant: dto.is_participant === true,
+    canView: dto.can_view === true,
+    canViewMembersChat: dto.can_view_members_chat === true,
     canVote: dto.can_vote === true,
     canWriteMembersChat: dto.can_write_members_chat === true,
     canWriteGeneralChat: dto.can_write_general_chat === true,
@@ -257,6 +266,12 @@ interface CommitteeSnapshotDto {
     email?: string | null;
     comment?: string | null;
     address?: { label: string; value: string }[];
+  } | null;
+  deal?: {
+    title: string;
+    created_at: string | null;
+    manager_user_id: string | null;
+    manager_full_name: string;
   } | null;
   schedule?: {
     id: string;
@@ -286,6 +301,14 @@ function toSnapshot(dto: CommitteeSnapshotDto | null | undefined): CommitteeSnap
           email: source.client.email ?? null,
           comment: source.client.comment ?? null,
           address: source.client.address ?? [],
+        }
+      : null,
+    deal: source.deal
+      ? {
+          title: source.deal.title,
+          createdAt: source.deal.created_at ?? null,
+          managerUserId: source.deal.manager_user_id ?? null,
+          managerFullName: source.deal.manager_full_name ?? '',
         }
       : null,
     schedule: source.schedule
@@ -330,6 +353,8 @@ interface CommitteeDetailsDto extends CommitteeSummaryDto {
   result_conditions: string[];
   history: CommitteeHistoryDto[];
   messages: Record<string, CommitteeMessageDto[]>;
+  /** Непрочитанные сообщения чатов: считаются по пользователю. */
+  unread?: { members?: number; general?: number };
   access: CommitteeAccessDto;
   my_vote: CommitteeVoteDto | null;
 }
@@ -355,6 +380,10 @@ function toDetails(dto: CommitteeDetailsDto): CommitteeDetails {
     messages: {
       members: (dto.messages?.members ?? []).map(toMessage),
       general: (dto.messages?.general ?? []).map(toMessage),
+    },
+    unread: {
+      members: dto.unread?.members ?? 0,
+      general: dto.unread?.general ?? 0,
     },
     access: toAccess(dto.access),
     myVote: dto.my_vote ? toVote(dto.my_vote) : null,
@@ -440,6 +469,27 @@ export async function deleteCommitteeSubstitution(
 export async function fetchCommitteeLog(signal?: AbortSignal): Promise<CommitteeLogEntry[]> {
   const dto = await request<{ items: CommitteeLogDto[] }>('/committee/log', { signal });
   return (dto.items ?? []).map(toLogEntry);
+}
+
+/**
+ * Отметка чата прочитанным: счётчик новых сообщений обнуляется у пользователя,
+ * у остальных участников он остаётся своим.
+ */
+export async function markCommitteeChatRead(
+  id: string,
+  chat: CommitteeChat,
+  signal?: AbortSignal,
+): Promise<number> {
+  const dto = await request<{ unread?: number }>(
+    `/committees/${encodeURIComponent(id)}/messages/read`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat }),
+      signal,
+    },
+  );
+  return typeof dto.unread === 'number' ? dto.unread : 0;
 }
 
 /** Добавление участника: период участия необязателен. */

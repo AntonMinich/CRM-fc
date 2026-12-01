@@ -271,7 +271,8 @@ try {
       committee?.title === 'Комитет - Лизинг станка' &&
       committee?.status === 'pending' &&
       committee?.status_label === 'На рассмотрении' &&
-      committee?.initiator_user_id === morozovId &&
+      // Инициатор комитета — тот, кто запустил комитет (вошедший пользователь).
+      committee?.initiator_user_id === minichId &&
       committee?.client_full_name === 'Комитетов Иван',
     'Переход на этап создаёт запись комитета с инициатором и клиентом',
     `${committee?.title} / ${committee?.status_label} / ${committee?.client_full_name}`,
@@ -287,7 +288,8 @@ try {
       snapshot.schedule?.number === 1 &&
       snapshot.schedule?.value_with_vat === 15000 &&
       snapshot.schedule?.lease_term_months === 36 &&
-      snapshot.initiator?.user_id === morozovId,
+      snapshot.initiator?.user_id === minichId &&
+      snapshot.deal?.manager_user_id === morozovId,
     'В снимке комитета — данные клиента и действующий график',
     `график № ${snapshot.schedule?.number}, клиент ${snapshot.client?.full_name}`,
   );
@@ -301,13 +303,24 @@ try {
   );
 
   const outsiderCard = await api(OUTSIDER, 'GET', `/api/committees/${committee.id}`);
-  const initiatorCard = await api(INITIATOR, 'GET', `/api/committees/${committee.id}`);
+  const managerCard = await api(INITIATOR, 'GET', `/api/committees/${committee.id}`);
   check(
     card.payload?.access?.can_vote === true &&
-      outsiderCard.payload?.access?.can_vote === false &&
-      initiatorCard.payload?.access?.can_vote === false,
-    'Голосовать может только участник комитета',
-    `${card.payload?.access?.can_vote}/${outsiderCard.payload?.access?.can_vote}/${initiatorCard.payload?.access?.can_vote}`,
+      card.payload?.access?.can_view_members_chat === true &&
+      // Посторонний и ответственный за сделку (не участники) карточку не видят.
+      outsiderCard.status === 403 &&
+      managerCard.status === 403,
+    'Доступ к комитету открыт только его участникам',
+    `${card.payload?.access?.can_vote}/${outsiderCard.status}/${managerCard.status}`,
+  );
+
+  const outsiderList = await api(OUTSIDER, 'GET', '/api/committees');
+  const managerList = await api(INITIATOR, 'GET', '/api/committees');
+  check(
+    (outsiderList.payload?.items ?? []).length === 0 &&
+      (managerList.payload?.items ?? []).length === 0,
+    'В списке комитетов видны только свои комитеты',
+    `${(outsiderList.payload?.items ?? []).length}/${(managerList.payload?.items ?? []).length}`,
   );
 
   // --- Задача участнику и уведомление о создании ----------------------------
@@ -366,8 +379,8 @@ try {
     body: 'Прошу учесть условия',
   });
   check(
-    initiatorMembers.status === 403 && initiatorGeneral.status === 201,
-    'Инициатор пишет только в общий чат',
+    initiatorMembers.status === 403 && initiatorGeneral.status === 403,
+    'Посторонний в чаты не пишет',
     `${initiatorMembers.status}/${initiatorGeneral.status}`,
   );
 
@@ -465,7 +478,7 @@ try {
     `${afterDecisionVote.status}/${afterDecisionMessage.status}`,
   );
 
-  const notice = await api(INITIATOR, 'GET', '/api/notifications?filter=all&limit=20&offset=0');
+  const notice = await api(ADMIN, 'GET', '/api/notifications?filter=all&limit=20&offset=0');
   const committeeNotice = (notice.payload?.items ?? []).find((item) => item.type === 'committee');
   check(
     Boolean(committeeNotice) &&
@@ -474,6 +487,20 @@ try {
       (committeeNotice.body ?? '').includes('Комитет - Лизинг станка'),
     'Инициатору приходит уведомление о результате со ссылкой на карточку',
     `${committeeNotice?.title} / ${committeeNotice?.link}`,
+  );
+
+  // Результат рассмотрения получают инициатор комитета и лица, принимающие решение.
+  const resultRecipients = withDb((db) =>
+    db
+      .prepare('SELECT user_id FROM notifications WHERE title = ? AND created_at >= ?')
+      .all('Комитет: Одобрено', committee.created_at),
+  );
+  check(
+    [minichId, nikitinId, nazarovId, dikanId].every((id) =>
+      resultRecipients.some((item) => item.user_id === id),
+    ),
+    'Результат рассмотрения получают инициатор и лица, принимающие решение',
+    `${resultRecipients.length} получателей`,
   );
 
   /** Возврат сделки на этап «Комитет»: создаётся новая запись комитета. */
@@ -614,6 +641,31 @@ try {
     `${substitution.status} активна ${substitution.payload?.is_active}`,
   );
 
+  // Замещающему ставится задача с прежним сроком и приходит уведомление.
+  const seatTask = withDb((db) =>
+    db
+      .prepare('SELECT due_at FROM tasks WHERE committee_id = ? AND responsible_user_id = ?')
+      .get(fifthId, dikanId),
+  );
+  const substituteTask = withDb((db) =>
+    db
+      .prepare('SELECT due_at FROM tasks WHERE committee_id = ? AND responsible_user_id = ?')
+      .get(fifthId, nikitinId),
+  );
+  const substituteNotice = withDb((db) =>
+    db
+      .prepare(
+        "SELECT 1 AS found FROM notifications WHERE title = 'Комитет: вы замещаете участника' AND user_id = ?",
+      )
+      .get(nikitinId),
+  );
+  check(
+    Boolean(seatTask) && Boolean(substituteTask) && seatTask.due_at === substituteTask.due_at,
+    'Замещающему создаётся задача с прежним сроком',
+    `${substituteTask?.due_at}`,
+  );
+  check(Boolean(substituteNotice), 'Замещающему приходит уведомление о замене');
+
   const notMember = await api(ADMIN, 'POST', '/api/committee/substitutions', {
     replaced_user_id: 'usr-check-committee-outsider',
     substitute_user_id: nikitinId,
@@ -721,10 +773,115 @@ try {
     actions.slice(0, 6).join('/'),
   );
 
+  // --- Инициатор комитета: доступ без чата участников ------------------------
+  // Состав меняется: комитет запускает вошедший пользователь, которого нет
+  // в списке участников, — он инициатор комитета.
+  const membersBeforeInitiator = await api(ADMIN, 'GET', '/api/committee/members');
+  for (const member of membersBeforeInitiator.payload?.items ?? []) {
+    await api(ADMIN, 'DELETE', `/api/committee/members/${member.id}`);
+  }
+  await api(ADMIN, 'POST', '/api/committee/members', { user_id: nikitinId });
+  await api(ADMIN, 'POST', '/api/committee/members', { user_id: nazarovId });
+  const initiatorCommittee = await reopenCommittee();
+  const initiatorId = initiatorCommittee.current.id;
+
+  const initiatorCard = await api(ADMIN, 'GET', `/api/committees/${initiatorId}`);
+  check(
+    initiatorCard.payload?.access?.is_initiator === true &&
+      initiatorCard.payload?.access?.can_view === true &&
+      initiatorCard.payload?.access?.can_view_members_chat === false &&
+      (initiatorCard.payload?.messages?.members ?? []).length === 0,
+    'Инициатор комитета не видит чат участников',
+    `чат участников: ${initiatorCard.payload?.access?.can_view_members_chat}`,
+  );
+
+  const initiatorMembersChat = await api(ADMIN, 'POST', `/api/committees/${initiatorId}/messages`, {
+    chat: 'members',
+    body: 'Лишнее сообщение',
+  });
+  const initiatorGeneralChat = await api(ADMIN, 'POST', `/api/committees/${initiatorId}/messages`, {
+    chat: 'general',
+    body: 'Прошу принять решение',
+  });
+  check(
+    initiatorMembersChat.status === 403 && initiatorGeneralChat.status === 201,
+    'Инициатор пишет только в общий чат',
+    `${initiatorMembersChat.status}/${initiatorGeneralChat.status}`,
+  );
+
+  const voterCard = await api(VOTER_2, 'GET', `/api/committees/${initiatorId}`);
+  check(
+    voterCard.payload?.access?.can_view_members_chat === true &&
+      voterCard.payload?.access?.can_vote === true,
+    'Участник видит чат участников и может голосовать',
+  );
+
+  // --- Непросмотренные сообщения ---------------------------------------------
+  await api(VOTER_2, 'POST', `/api/committees/${initiatorId}/messages`, {
+    chat: 'members',
+    body: 'Голосую за',
+  });
+  const beforeRead = await api(VOTER_3, 'GET', `/api/committees/${initiatorId}`);
+  const authorCard = await api(VOTER_2, 'GET', `/api/committees/${initiatorId}`);
+  check(
+    beforeRead.payload?.unread?.members === 1 &&
+      beforeRead.payload?.unread?.general === 1 &&
+      authorCard.payload?.unread?.members === 0,
+    'Новые сообщения считаются у каждого пользователя',
+    `${beforeRead.payload?.unread?.members}/${beforeRead.payload?.unread?.general}/${authorCard.payload?.unread?.members}`,
+  );
+
+  await api(VOTER_3, 'POST', `/api/committees/${initiatorId}/messages/read`, { chat: 'general' });
+  const afterRead = await api(VOTER_3, 'GET', `/api/committees/${initiatorId}`);
+  const otherCard = await api(VOTER_2, 'GET', `/api/committees/${initiatorId}`);
+  check(
+    afterRead.payload?.unread?.general === 0 && otherCard.payload?.unread?.general === 1,
+    'Прочтение одним участником не влияет на других',
+    `${afterRead.payload?.unread?.general}/${otherCard.payload?.unread?.general}`,
+  );
+
+  const listBeforeRead = await api(VOTER_3, 'GET', '/api/committees');
+  const rowBeforeRead = (listBeforeRead.payload?.items ?? []).find((item) => item.id === initiatorId);
+  await api(VOTER_3, 'POST', `/api/committees/${initiatorId}/messages/read`, { chat: 'members' });
+  const listAfterRead = await api(VOTER_3, 'GET', '/api/committees');
+  const rowAfterRead = (listAfterRead.payload?.items ?? []).find((item) => item.id === initiatorId);
+  check(
+    rowBeforeRead?.unread_messages === 1 && rowAfterRead?.unread_messages === 0,
+    'Отметка о непросмотренных сообщениях в таблице комитетов',
+    `${rowBeforeRead?.unread_messages} → ${rowAfterRead?.unread_messages}`,
+  );
+
+  // --- Уведомления: у каждого пользователя свои ------------------------------
+  const noticesPerUser = withDb((db) =>
+    Object.fromEntries(
+      db
+        .prepare('SELECT user_id, COUNT(*) AS n FROM notifications GROUP BY user_id')
+        .all()
+        .map((row) => [row.user_id, row.n]),
+    ),
+  );
+  const nazarovNotices = await api(VOTER_3, 'GET', '/api/notifications?filter=all&limit=50&offset=0');
+  check(
+    (nazarovNotices.payload?.total ?? -1) === (noticesPerUser[nazarovId] ?? 0),
+    'Каждый пользователь видит только свои уведомления',
+    `${nazarovNotices.payload?.total}/${noticesPerUser[nazarovId] ?? 0}`,
+  );
+
+  const firstNotice = (nazarovNotices.payload?.items ?? [])[0];
+  await api(VOTER_3, 'POST', `/api/notifications/${firstNotice.id}/read`);
+  const nazarovUnread = await api(VOTER_3, 'GET', '/api/notifications?filter=unread&limit=50&offset=0');
+  const minichNotices = await api(ADMIN, 'GET', '/api/notifications?filter=all&limit=50&offset=0');
+  check(
+    !(nazarovUnread.payload?.items ?? []).some((item) => item.id === firstNotice.id) &&
+      !(minichNotices.payload?.items ?? []).some((item) => item.id === firstNotice.id),
+    'Прочтение уведомления действует только у получателя',
+    `${firstNotice?.title}`,
+  );
+
   // --- Отборы списка комитетов ---------------------------------------------
   const today = new Date().toISOString().slice(0, 10);
   const byStatus = await api(ADMIN, 'GET', '/api/committees?status=rejected');
-  const byInitiator = await api(ADMIN, 'GET', `/api/committees?initiator=${morozovId}`);
+  const byInitiator = await api(ADMIN, 'GET', `/api/committees?initiator=${minichId}`);
   const byOtherInitiator = await api(
     ADMIN,
     'GET',
@@ -739,18 +896,18 @@ try {
     `элементов ${(byStatus.payload?.items ?? []).length}`,
   );
   check(
-    (byInitiator.payload?.items ?? []).length === 5 &&
+    (byInitiator.payload?.items ?? []).length === 6 &&
       (byOtherInitiator.payload?.items ?? []).length === 0,
     'Отбор по инициатору',
     `${(byInitiator.payload?.items ?? []).length}/${(byOtherInitiator.payload?.items ?? []).length}`,
   );
   check(
-    (byDate.payload?.items ?? []).length === 5,
+    (byDate.payload?.items ?? []).length === 6,
     'Отбор по дате создания',
     `элементов ${(byDate.payload?.items ?? []).length}`,
   );
   check(
-    (bySearch.payload?.items ?? []).length === 5,
+    (bySearch.payload?.items ?? []).length === 6,
     'Поиск по клиенту в списке комитетов',
     `элементов ${(bySearch.payload?.items ?? []).length}`,
   );

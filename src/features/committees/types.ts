@@ -39,6 +39,8 @@ export interface CommitteeSummary {
   initiatorFullName: string;
   createdAt: string;
   decidedAt: string | null;
+  /** Непрочитанные сообщения чатов: отметка в таблице комитетов. */
+  unreadMessages: number;
 }
 
 /** Голос участника. */
@@ -118,9 +120,21 @@ export interface CommitteeHistoryEntry {
 export interface CommitteeAccess {
   isVoter: boolean;
   isInitiator: boolean;
+  /** Участник комитета: согласующее лицо (в том числе замещающее) или инициатор. */
+  isParticipant: boolean;
+  /** Доступ к карточке: только у участников комитета. */
+  canView: boolean;
+  /** Чат участников: у инициатора комитета его нет. */
+  canViewMembersChat: boolean;
   canVote: boolean;
   canWriteMembersChat: boolean;
   canWriteGeneralChat: boolean;
+}
+
+/** Непрочитанные сообщения чатов комитета: у каждого пользователя свои. */
+export interface CommitteeUnread {
+  members: number;
+  general: number;
 }
 
 /** Данные клиента в снимке комитета. */
@@ -147,9 +161,18 @@ export interface CommitteeSnapshotSchedule {
   userFullName: string;
 }
 
+/** Данные сделки в снимке комитета. */
+export interface CommitteeSnapshotDeal {
+  title: string;
+  createdAt: string | null;
+  managerUserId: string | null;
+  managerFullName: string;
+}
+
 /** Снимок данных сделки на момент создания комитета. */
 export interface CommitteeSnapshot {
   client: CommitteeSnapshotClient | null;
+  deal: CommitteeSnapshotDeal | null;
   schedule: CommitteeSnapshotSchedule | null;
   initiator: { userId: string; fullName: string } | null;
   voters: { userId: string; fullName: string }[];
@@ -163,6 +186,8 @@ export interface CommitteeDetails extends CommitteeSummary {
   resultConditions: CommitteeCondition[];
   history: CommitteeHistoryEntry[];
   messages: Record<CommitteeChat, CommitteeMessage[]>;
+  /** Непрочитанные сообщения: показываются у вкладки «Чаты». */
+  unread: CommitteeUnread;
   access: CommitteeAccess;
   /** Голос текущего пользователя: форма голосования предзаполняется им. */
   myVote: CommitteeVote | null;

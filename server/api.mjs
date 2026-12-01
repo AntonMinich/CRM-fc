@@ -195,6 +195,7 @@ import {
   activeDealSchedule,
   castCommitteeVote,
   committeeAccess,
+  committeeChatUnread,
   createCommitteeForDeal,
   createCommitteeMember,
   createCommitteeMessage,
@@ -210,8 +211,12 @@ import {
   listCommittees,
   listCommitteeMembers,
   listCommitteeSubstitutions,
+  markCommitteeChatRead,
   updateCommitteeMember,
   updateCommitteeSubstitution,
+  COMMITTEE_CHAT_GENERAL,
+  COMMITTEE_CHAT_MEMBERS,
+  COMMITTEE_CHATS,
 } from './committeesRepository.mjs';
 import {
   validateCommitteeMemberPayload,
@@ -291,6 +296,7 @@ const COMMITTEE_LOG_PATTERN = /^\/api\/committee\/log$/;
 const COMMITTEE_ITEM_PATTERN = /^\/api\/committees\/([^/]+)$/;
 const COMMITTEE_VOTE_PATTERN = /^\/api\/committees\/([^/]+)\/vote$/;
 const COMMITTEE_MESSAGES_PATTERN = /^\/api\/committees\/([^/]+)\/messages$/;
+const COMMITTEE_MESSAGES_READ_PATTERN = /^\/api\/committees\/([^/]+)\/messages\/read$/;
 
 
 /** Ошибка с HTTP-статусом, ошибками полей и дополнительными данными ответа. */
@@ -1098,13 +1104,17 @@ function notifyInteractionReminder(interaction) {
   });
 }
 
-/** Список уведомлений текущего пользователя: «все» или «непрочитанные». */
-function handleListNotifications(url, res) {
+/**
+ * Список уведомлений получателя: «все» или «непрочитанные».
+ * Уведомления принадлежат вошедшему пользователю: чужие он не видит.
+ */
+function handleListNotifications(url, res, actorUserId) {
   const params = url.searchParams;
   sendJson(
     res,
     200,
     listNotifications({
+      userId: actorUserId,
       filter: params.get('filter') === 'unread' ? 'unread' : 'all',
       limit: Number.parseInt(params.get('limit') ?? '20', 10),
       offset: Number.parseInt(params.get('offset') ?? '0', 10),
@@ -1112,21 +1122,21 @@ function handleListNotifications(url, res) {
   );
 }
 
-/** Счётчик непрочитанных уведомлений. */
-function handleNotificationsUnread(res) {
-  sendJson(res, 200, { unread: countUnreadNotifications() });
+/** Счётчик непрочитанных уведомлений получателя. */
+function handleNotificationsUnread(res, actorUserId) {
+  sendJson(res, 200, { unread: countUnreadNotifications(actorUserId) });
 }
 
 /** Отметка одного уведомления прочитанным (идемпотентно). */
-function handleNotificationRead(res, id) {
-  const result = markNotificationRead(id);
+function handleNotificationRead(res, id, actorUserId) {
+  const result = markNotificationRead(id, actorUserId);
   if (result.status === 'not_found') throw new HttpError(404, 'Уведомление не найдено');
   sendJson(res, 200, result.notification);
 }
 
-/** Отметка всех уведомлений прочитанными. */
-function handleNotificationsReadAll(res) {
-  sendJson(res, 200, markAllNotificationsRead());
+/** Отметка всех уведомлений прочитанными: только у получателя. */
+function handleNotificationsReadAll(res, actorUserId) {
+  sendJson(res, 200, markAllNotificationsRead(actorUserId));
 }
 
 /** Срок задачи для текста уведомления: дд.мм.гггг чч:мм. */
@@ -1850,28 +1860,74 @@ function readInitiatorIds(url) {
 }
 
 /** Список комитетов: отбор по дате, инициатору и статусу, поиск по тексту. */
-function handleListCommittees(url, res) {
+function handleListCommittees(url, res, actorUserId) {
   sendJson(res, 200, {
-    items: listCommittees({
-      search: url.searchParams.get('search') ?? '',
-      dateFrom: (url.searchParams.get('dateFrom') ?? '').trim(),
-      dateTo: (url.searchParams.get('dateTo') ?? '').trim(),
-      initiator: readInitiatorIds(url),
-      status: (url.searchParams.get('status') ?? '').trim(),
-    }),
+    items: listCommittees(
+      {
+        search: url.searchParams.get('search') ?? '',
+        dateFrom: (url.searchParams.get('dateFrom') ?? '').trim(),
+        dateTo: (url.searchParams.get('dateTo') ?? '').trim(),
+        initiator: readInitiatorIds(url),
+        status: (url.searchParams.get('status') ?? '').trim(),
+      },
+      { userId: actorUserId },
+    ),
   });
 }
 
-/** Карточка комитета: снимок, голоса, чаты, журнал и права текущего пользователя. */
+/**
+ * Карточка комитета для ответа: чат участников скрыт от инициатора, счётчики
+ * новых сообщений считаются по пользователю.
+ */
+function committeePayload(committee, actorUserId) {
+  const access = committeeAccess(committee, actorUserId);
+  return {
+    ...committee,
+    messages: {
+      members: access.can_view_members_chat ? committee.messages.members : [],
+      general: committee.messages.general,
+    },
+    unread: {
+      members: access.can_view_members_chat
+        ? committeeChatUnread(committee.id, COMMITTEE_CHAT_MEMBERS, actorUserId)
+        : 0,
+      general: committeeChatUnread(committee.id, COMMITTEE_CHAT_GENERAL, actorUserId),
+    },
+    access,
+    // Свой голос участника: форма голосования предзаполняется им.
+    my_vote: committee.votes.find((vote) => vote.user_id === actorUserId) ?? null,
+  };
+}
+
+/** Карточка комитета: доступ открыт только участникам комитета. */
 function handleGetCommittee(res, id, actorUserId) {
   const committee = getCommitteeById(id);
   if (!committee) throw new HttpError(404, 'Комитет не найден');
-  sendJson(res, 200, {
-    ...committee,
-    access: committeeAccess(committee, actorUserId),
-    // Свой голос участника: форма голосования предзаполняется им.
-    my_vote: committee.votes.find((vote) => vote.user_id === actorUserId) ?? null,
-  });
+  if (!committeeAccess(committee, actorUserId).can_view) {
+    throw new HttpError(403, 'Комитет доступен только его участникам');
+  }
+  sendJson(res, 200, committeePayload(committee, actorUserId));
+}
+
+/** Отметка чата прочитанным: у каждого пользователя свой счётчик новых. */
+async function handleCommitteeChatRead(req, res, id, actorUserId) {
+  const committee = getCommitteeById(id);
+  if (!committee) throw new HttpError(404, 'Комитет не найден');
+
+  const body = await readJsonBody(req);
+  const chat = typeof body.chat === 'string' ? body.chat.trim() : '';
+  if (!COMMITTEE_CHATS.includes(chat)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { chat: 'Неизвестный чат' });
+  }
+
+  const access = committeeAccess(committee, actorUserId);
+  if (!access.can_view) throw new HttpError(403, 'Комитет доступен только его участникам');
+  if (chat === COMMITTEE_CHAT_MEMBERS && !access.can_view_members_chat) {
+    throw new HttpError(403, 'Чат участников комитета недоступен');
+  }
+
+  markCommitteeChatRead(id, chat, actorUserId);
+  sendJson(res, 200, { chat, unread: committeeChatUnread(id, chat, actorUserId) });
 }
 
 /** Голос участника: только участники комитета и только до принятого итога. */
@@ -1891,11 +1947,7 @@ async function handleCommitteeVote(req, res, id, actorUserId) {
     throw new HttpError(403, 'Голосовать могут только участники комитета');
   }
   if (result.status === 'decided') throw new HttpError(409, 'Итог комитета уже принят');
-  sendJson(res, 200, {
-    ...result.committee,
-    access: committeeAccess(result.committee, actorUserId),
-    my_vote: result.committee.votes.find((vote) => vote.user_id === actorUserId) ?? null,
-  });
+  sendJson(res, 200, committeePayload(result.committee, actorUserId));
 }
 
 /** Сообщение чата: в чат участников пишут только участники, в общий — ещё инициатор. */
@@ -2196,7 +2248,19 @@ export async function handleApiRequest(req, res, url) {
     }
 
     if (pathname === '/api/committees' && req.method === 'GET') {
-      handleListCommittees(url, res);
+      handleListCommittees(url, res, sessionUser.id);
+      return true;
+    }
+
+    // Отметка чата прочитанным регистрируется до шаблона сообщений.
+    const committeeReadMatch = COMMITTEE_MESSAGES_READ_PATTERN.exec(pathname);
+    if (committeeReadMatch && req.method === 'POST') {
+      await handleCommitteeChatRead(
+        req,
+        res,
+        decodeURIComponent(committeeReadMatch[1]),
+        sessionUser.id,
+      );
       return true;
     }
 
@@ -2303,23 +2367,23 @@ export async function handleApiRequest(req, res, url) {
 
     // Уведомления колокольчика в шапке: только текущий пользователь.
     if (pathname === '/api/notifications' && req.method === 'GET') {
-      handleListNotifications(url, res);
+      handleListNotifications(url, res, sessionUser.id);
       return true;
     }
 
     if (pathname === '/api/notifications/unread-count' && req.method === 'GET') {
-      handleNotificationsUnread(res);
+      handleNotificationsUnread(res, sessionUser.id);
       return true;
     }
 
     if (pathname === '/api/notifications/read-all' && req.method === 'POST') {
-      handleNotificationsReadAll(res);
+      handleNotificationsReadAll(res, sessionUser.id);
       return true;
     }
 
     const notificationReadMatch = NOTIFICATION_READ_PATTERN.exec(pathname);
     if (notificationReadMatch && req.method === 'POST') {
-      handleNotificationRead(res, decodeURIComponent(notificationReadMatch[1]));
+      handleNotificationRead(res, decodeURIComponent(notificationReadMatch[1]), sessionUser.id);
       return true;
     }
 
