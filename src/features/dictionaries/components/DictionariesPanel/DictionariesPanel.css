@@ -5,8 +5,6 @@
   position: relative;
   z-index: 1;
   display: flex;
-  /* Блок «Комитет» занимает всю ширину и переносится под остальные блоки. */
-  flex-wrap: wrap;
   gap: 24px;
   align-items: flex-start;
   padding: var(--crm-toolbar-padding-top) var(--crm-toolbar-padding-x)

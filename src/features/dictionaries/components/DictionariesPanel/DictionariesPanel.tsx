@@ -23,6 +23,18 @@ import './DictionariesPanel.css';
 
 type Status = 'loading' | 'ready' | 'error';
 
+/**
+ * «Комитет» — справочник участников голосования: значения приходят не из базы,
+ * а из модуля «Комитет», поэтому запись добавляется к списку на клиенте и
+ * показывается последней, после «Каналов» и «Причин проигрыша».
+ */
+const COMMITTEE_CODE = 'committee';
+const COMMITTEE_DICTIONARY: Dictionary = {
+  id: 'committee',
+  code: COMMITTEE_CODE,
+  title: 'Комитет',
+};
+
 export function DictionariesPanel() {
   const [dictionaries, setDictionaries] = useState<Dictionary[]>([]);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
@@ -42,8 +54,10 @@ export function DictionariesPanel() {
     void fetchDictionaries(controller.signal)
       .then((list) => {
         if (controller.signal.aborted) return;
-        setDictionaries(list);
-        setSelectedCode((previous) => previous ?? list[0]?.code ?? null);
+        // «Комитет» идёт последним: у него свой редактор участников.
+        const items = [...list, COMMITTEE_DICTIONARY];
+        setDictionaries(items);
+        setSelectedCode((previous) => previous ?? items[0]?.code ?? null);
         setListStatus('ready');
       })
       .catch(() => {
@@ -66,12 +80,18 @@ export function DictionariesPanel() {
     }
   }, []);
 
-  // Значения выбранного справочника.
+  // Значения выбранного справочника: у «Комитета» свой редактор участников,
+  // поэтому значения у него не запрашиваются.
   useEffect(() => {
     if (!selectedCode) return;
-    const controller = new AbortController();
     setEditingId(null);
     setError(null);
+    if (selectedCode === COMMITTEE_CODE) {
+      setValues([]);
+      setValuesStatus('ready');
+      return;
+    }
+    const controller = new AbortController();
     void reloadValues(selectedCode, controller.signal);
     return () => controller.abort();
   }, [selectedCode, reloadValues]);
@@ -118,6 +138,8 @@ export function DictionariesPanel() {
   };
 
   const selected = dictionaries.find((item) => item.code === selectedCode) ?? null;
+  /** Выбран «Комитет»: справа показывается редактор участников, а не значения. */
+  const isCommittee = selectedCode === COMMITTEE_CODE;
 
   return (
     <div className="dictionaries">
@@ -147,11 +169,21 @@ export function DictionariesPanel() {
 
       <section
         className="dictionaries__values"
-        aria-label={selected ? `Значения: ${selected.title}` : 'Значения справочника'}
+        aria-label={
+          isCommittee
+            ? 'Участники комитета'
+            : selected
+              ? `Значения: ${selected.title}`
+              : 'Значения справочника'
+        }
       >
         {selected ? <h2 className="dictionaries__heading">{selected.title}</h2> : null}
 
-        <div className="dictionaries__add">
+        {isCommittee ? (
+          <CommitteeMembersPanel />
+        ) : (
+          <>
+            <div className="dictionaries__add">
           <input
             className="dictionaries__input"
             value={newValue}
@@ -248,10 +280,9 @@ export function DictionariesPanel() {
             </li>
           ))}
         </ul>
+          </>
+        )}
       </section>
-
-      {/* Участники комитета: блок в оформлении остальных блоков страницы. */}
-      <CommitteeMembersPanel />
     </div>
   );
 }

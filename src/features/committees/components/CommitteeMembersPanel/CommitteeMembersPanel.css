@@ -1,13 +1,8 @@
-/* Блок «Комитет» раздела «Справочники»: рамка как у блоков «Справочники» и
-   «Каналы» (та же поверхность, граница и скругление), поэтому блок занимает
-   всю ширину строки и переносится под остальные блоки. */
+/* Участники комитета: содержимое рабочей зоны справочника «Комитет».
+   Рамку блока даёт .dictionaries__values, поэтому здесь только раскладка. */
 .committee-members {
-  flex: 1 1 100%;
-  min-width: 0;
-  padding: var(--table-cell-padding-y) var(--table-cell-padding-x);
-  border: 1px solid var(--clients-surface-border);
-  border-radius: 12px;
-  background-color: var(--clients-surface);
+  display: grid;
+  gap: 12px;
 }
 
 .committee-members__add {

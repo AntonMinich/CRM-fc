@@ -144,13 +144,7 @@ export function CommitteeMembersPanel() {
   };
 
   return (
-    <section className="committee-members" aria-label="Комитет">
-      <h2 className="dictionaries__heading">Комитет</h2>
-      <p className="dictionaries__state">
-        Участники голосования: при переходе сделки на этап «Комитет» состав фиксируется в его
-        карточке. Период участия необязателен — пустые границы не ограничивают.
-      </p>
-
+    <div className="committee-members">
       <div className="committee-members__add">
         <select
           className="dictionaries__input committee-members__select"
@@ -250,7 +244,7 @@ export function CommitteeMembersPanel() {
           );
         })}
       </ul>
-    </section>
+    </div>
   );
 }
 
