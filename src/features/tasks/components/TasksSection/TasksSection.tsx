@@ -77,6 +77,11 @@ function AgendaTypeTag({ kind }: { kind: AgendaKind }) {
   );
 }
 
+/** Тег «Комитет»: задача поставлена при создании комитета. */
+function AgendaCommitteeTag() {
+  return <span className="task-card__type task-card__type--committee">Комитет</span>;
+}
+
 export function TasksSection() {
   const [view, setView] = useState<TasksView>(readTasksView);
   const [search, setSearch] = useState('');
@@ -455,7 +460,11 @@ export function TasksSection() {
                     <span className="interaction-title">{item.title}</span>
                   </td>
                   <td>
-                    <AgendaTypeTag kind={item.kind} />
+                    <span className="tasks-table__kind">
+                      <AgendaTypeTag kind={item.kind} />
+                      {/* Задача по комитету: тег показывается под меткой типа. */}
+                      {item.committeeId ? <AgendaCommitteeTag /> : null}
+                    </span>
                   </td>
                   <td>{item.counterpartyName ?? '—'}</td>
                   <td>
@@ -537,6 +546,8 @@ export function TasksSection() {
                     >
                       <span className="task-card__tags">
                         <AgendaTypeTag kind={item.kind} />
+                        {/* Тег «Комитет» — рядом с меткой типа. */}
+                        {item.committeeId ? <AgendaCommitteeTag /> : null}
                         {/* «С просрочкой» — в одной строке с меткой типа. */}
                         {item.late ? <TaskLateTag minutes={item.lateMinutes} /> : null}
                       </span>

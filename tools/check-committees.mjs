@@ -99,6 +99,16 @@ function makeCurrentUser(userId) {
 const hours = (count) => count * 60 * 60 * 1000;
 const iso = (offset) => new Date(Date.now() + offset).toISOString();
 
+/** Чтение рабочей базы проверки: нужны записи, недоступные текущему пользователю. */
+function withDb(run) {
+  const db = new DatabaseSync(DB_FILE);
+  try {
+    return run(db);
+  } finally {
+    db.close();
+  }
+}
+
 try {
   insertOutsiderUser();
 
@@ -298,6 +308,38 @@ try {
       initiatorCard.payload?.access?.can_vote === false,
     'Голосовать может только участник комитета',
     `${card.payload?.access?.can_vote}/${outsiderCard.payload?.access?.can_vote}/${initiatorCard.payload?.access?.can_vote}`,
+  );
+
+  // --- Задача участнику и уведомление о создании ----------------------------
+  const voterTasks = await api(ADMIN, 'GET', `/api/tasks?responsible=${minichId}`);
+  const committeeTask = (voterTasks.payload?.items ?? []).find(
+    (task) => task.committee_id === committee.id,
+  );
+  const taskLeadMinutes = committeeTask
+    ? Math.round((Date.parse(committeeTask.due_at) - Date.parse(committee.created_at)) / 60000)
+    : null;
+  check(
+    Boolean(committeeTask) &&
+      committeeTask.title === 'Принять решение: Комитет - Лизинг станка' &&
+      committeeTask.responsible_user_id === minichId &&
+      taskLeadMinutes === 15,
+    'При создании комитета участнику ставится задача со сроком 15 минут',
+    `${committeeTask?.title} · срок ${taskLeadMinutes} мин`,
+  );
+
+  const createdNotices = withDb((db) =>
+    db
+      .prepare(
+        "SELECT user_id, link FROM notifications WHERE title = 'Комитет создан: примите решение'",
+      )
+      .all(),
+  );
+  check(
+    createdNotices.length === 4 &&
+      createdNotices.every((item) => item.link === `/committees?open=${committee.id}`) &&
+      createdNotices.some((item) => item.user_id === minichId),
+    'Участникам приходит уведомление о создании комитета',
+    `${createdNotices.length} уведомлений`,
   );
 
   // --- Чаты: доступ по ролям -----------------------------------------------

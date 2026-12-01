@@ -23,6 +23,7 @@ import { formatHistoryDateTime } from './dealHistoryRepository.mjs';
 import { listDealSchedules } from './dealSchedulesRepository.mjs';
 import { createNotification } from './notificationsRepository.mjs';
 import { buildFullName, getClientById } from './repository.mjs';
+import { createTask } from './tasksRepository.mjs';
 import { ADDRESS_COLUMNS } from './validation.mjs';
 
 export { DEAL_COMMITTEE_TITLE, dealCommitteeStage };
@@ -91,6 +92,9 @@ export const COMMITTEE_REJECTS_FOR_DECISION = 2;
 
 /** Сообщение чата: ограничение длины. */
 export const COMMITTEE_MESSAGE_LIMIT = 1000;
+
+/** Срок задачи участника комитета: 15 минут от создания записи. */
+export const COMMITTEE_TASK_LEAD_MS = 15 * 60 * 1000;
 
 /** Подписи адресных полей клиента для снимка: ключи совпадают с колонками базы. */
 const ADDRESS_LABELS = {
@@ -354,6 +358,10 @@ export function createCommitteeForDeal(deal, { userId = null, atIso = null } = {
 
   const db = getDb();
   const id = randomUUID();
+  const title = `${DEAL_COMMITTEE_TITLE} - ${deal.title}`;
+  const clientName = snapshot.client?.full_name ?? '';
+  const taskDueAt = new Date(Date.parse(createdAt) + COMMITTEE_TASK_LEAD_MS).toISOString();
+
   db.exec('BEGIN');
   try {
     db.prepare(
@@ -363,7 +371,7 @@ export function createCommitteeForDeal(deal, { userId = null, atIso = null } = {
     ).run(
       id,
       deal.id,
-      `${DEAL_COMMITTEE_TITLE} - ${deal.title}`,
+      title,
       COMMITTEE_STATUS_PENDING,
       deal.manager_user_id ?? null,
       JSON.stringify(snapshot),
@@ -379,6 +387,32 @@ export function createCommitteeForDeal(deal, { userId = null, atIso = null } = {
       },
       createdAt,
     );
+
+    // Участнику ставится задача «Принять решение» и приходит уведомление
+    // о создании комитета: решение нужно принять в срок задачи.
+    for (const voter of voters) {
+      createTask(
+        {
+          title: `Принять решение: ${title}`,
+          description: clientName === '' ? null : `Сделка: ${deal.title}. Клиент: ${clientName}.`,
+          due_at: taskDueAt,
+          responsible_user_id: voter.user_id,
+          committee_id: id,
+        },
+        userId,
+      );
+      createNotification({
+        userId: voter.user_id,
+        type: 'committee',
+        title: 'Комитет создан: примите решение',
+        body: title,
+        entityType: 'committee',
+        entityId: id,
+        link: `/committees?open=${encodeURIComponent(id)}`,
+        sourceKey: `committee-created:${id}:${voter.user_id}`,
+      });
+    }
+
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');

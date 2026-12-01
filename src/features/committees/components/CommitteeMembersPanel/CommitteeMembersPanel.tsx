@@ -217,6 +217,13 @@ export function CommitteeMembersPanel() {
   const selectedAvailable = availableUsers.some((user) => user.id === selectedUserId)
     ? selectedUserId
     : '';
+  /** Заменяющего выбирают из свободных пользователей: кто ещё не в составе.
+      Уже сохранённый заменяющий остаётся в списке при правке замены. */
+  const substituteCandidates = users.filter(
+    (user) =>
+      user.id === form?.substituteUserId ||
+      !members.some((member) => member.userId === user.id),
+  );
 
   return (
     <div className="committee-members">
@@ -367,13 +374,11 @@ export function CommitteeMembersPanel() {
                           disabled={busy}
                         >
                           <option value="">Выберите заменяющего</option>
-                          {users
-                            .filter((user) => user.id !== member.userId)
-                            .map((user) => (
-                              <option key={user.id} value={user.id}>
-                                {user.fullName}
-                              </option>
-                            ))}
+                          {substituteCandidates.map((user) => (
+                            <option key={user.id} value={user.id}>
+                              {user.fullName}
+                            </option>
+                          ))}
                         </select>
                         <FieldErrorTip message={formErrors.substitute_user_id ?? null} />
                       </span>

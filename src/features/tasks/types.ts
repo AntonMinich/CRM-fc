@@ -34,6 +34,8 @@ export interface TaskDto {
   interaction_id: string | null;
   client_id: string | null;
   supplier_id: string | null;
+  /** Комитет, по которому поставлена задача: null у обычных задач. */
+  committee_id: string | null;
   counterparty_type: 'client' | 'supplier' | null;
   counterparty_id: string | null;
   counterparty_name: string | null;
@@ -78,6 +80,8 @@ export interface Task {
   /** Длительность просрочки в минутах; 0 — просрочки нет. */
   lateMinutes: number;
   interactionId: string | null;
+  /** Комитет, по которому поставлена задача: даёт тег «Комитет». */
+  committeeId: string | null;
   counterpartyType: 'client' | 'supplier' | null;
   counterpartyId: string | null;
   counterpartyName: string | null;
@@ -104,6 +108,8 @@ export interface AgendaItem {
   counterpartyType: 'client' | 'supplier' | null;
   counterpartyId: string | null;
   interactionId: string | null;
+  /** Комитет, по которому поставлена задача: даёт тег «Комитет». */
+  committeeId: string | null;
   isDone: boolean;
 }
 

@@ -1249,6 +1249,7 @@ function validateTaskPayload(body) {
       interaction_id: asText(body.interaction_id).trim() || null,
       client_id: asText(body.client_id).trim() || null,
       supplier_id: asText(body.supplier_id).trim() || null,
+      committee_id: asText(body.committee_id).trim() || null,
     },
   };
 }
@@ -1262,6 +1263,9 @@ async function handleCreateTask(req, res) {
   }
 
   const data = { ...validation.data };
+  if (data.committee_id && !getCommitteeById(data.committee_id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { committee_id: 'Комитет не найден' });
+  }
   if (data.interaction_id) {
     const found = getInteractionById(data.interaction_id);
     if (!found) {

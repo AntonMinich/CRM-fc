@@ -82,6 +82,7 @@ function toTask(dto: TaskDto): Task {
     late: dto.late === true,
     lateMinutes: typeof dto.late_minutes === 'number' ? dto.late_minutes : 0,
     interactionId: dto.interaction_id ?? null,
+    committeeId: dto.committee_id ?? null,
     counterpartyType: dto.counterparty_type ?? null,
     counterpartyId: dto.counterparty_id ?? null,
     counterpartyName: dto.counterparty_name ?? null,
@@ -108,6 +109,7 @@ function toAgendaItem(dto: AgendaItemDto): AgendaItem {
     counterpartyType: dto.counterparty_type ?? null,
     counterpartyId: dto.counterparty_id ?? null,
     interactionId: dto.interaction_id ?? null,
+    committeeId: dto.committee_id ?? null,
     isDone: dto.status_view === 'done',
   };
 }

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
+import { useAuth } from '../../../auth/AuthContext';
 import {
   dealSchedulePdfUrl,
   fetchDealScheduleDetails,
@@ -48,6 +49,8 @@ function amount(value: number): string {
 
 export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  /** Текущий пользователь: его сообщения в чатах показываются справа. */
+  const { user } = useAuth();
   const [status, setStatus] = useState<Status>('loading');
   const [committee, setCommittee] = useState<CommitteeDetails | null>(null);
   const [activeTab, setActiveTab] = useState<'card' | 'history' | 'chats'>('card');
@@ -522,58 +525,74 @@ export function CommitteeCardModal({ committeeId, onClose }: CommitteeCardModalP
             aria-labelledby="committee-tab-chats"
             hidden={activeTab !== 'chats'}
           >
-            {(['members', 'general'] as const).map((chat) => {
-              const canWrite =
-                chat === 'members'
-                  ? committee.access.canWriteMembersChat
-                  : committee.access.canWriteGeneralChat;
-              const messages = committee.messages[chat];
-              return (
-                <section className="committee-card__chat client-field--span-6" key={chat}>
-                  <h3 className="committee-card__heading">{COMMITTEE_CHAT_LABELS[chat]}</h3>
-                  <ul className="committee-card__messages">
-                    {messages.map((message) => (
-                      <li className="committee-card__message" key={message.id}>
-                        <span className="committee-card__message-head">
-                          {message.authorFullName} · {formatCommitteeMoment(message.createdAt)}
-                        </span>
-                        <span className="committee-card__message-text">{message.body}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  {messages.length === 0 ? (
-                    <p className="committee-card__note">Сообщений пока нет</p>
-                  ) : null}
-                  <div className="committee-card__message-form">
-                    <textarea
-                      className="client-field__input client-field__textarea client-field__textarea--compact"
-                      value={drafts[chat]}
-                      onChange={(event) => {
-                        setDrafts((current) => ({ ...current, [chat]: event.target.value }));
-                        setChatError(null);
-                      }}
-                      rows={2}
-                      maxLength={1000}
-                      placeholder={
-                        canWrite
-                          ? 'Сообщение'
-                          : 'После итога переписка доступна только для чтения'
-                      }
-                      aria-label={`Сообщение: ${COMMITTEE_CHAT_LABELS[chat]}`}
-                      disabled={!canWrite || chatBusy !== null}
-                    />
-                    <button
-                      type="button"
-                      className="client-button client-button--secondary"
-                      onClick={() => void handleSend(chat)}
-                      disabled={!canWrite || chatBusy !== null}
-                    >
-                      {chatBusy === chat ? 'Отправка…' : 'Отправить'}
-                    </button>
-                  </div>
-                </section>
-              );
-            })}
+            {/* Чаты размещены справа налево: общий чат слева, чат участников справа. */}
+            <div className="committee-card__chats client-field--span-6">
+              {(['general', 'members'] as const).map((chat) => {
+                const canWrite =
+                  chat === 'members'
+                    ? committee.access.canWriteMembersChat
+                    : committee.access.canWriteGeneralChat;
+                const messages = committee.messages[chat];
+                return (
+                  <section className="committee-card__chat" key={chat}>
+                    <h3 className="committee-card__heading">{COMMITTEE_CHAT_LABELS[chat]}</h3>
+                    <ul className="committee-card__messages">
+                      {messages.map((message) => (
+                        <li
+                          className={`committee-card__message${
+                            message.userId === user?.id ? ' committee-card__message--own' : ''
+                          }`}
+                          key={message.id}
+                        >
+                          <span className="committee-card__message-head">
+                            {message.authorFullName} · {formatCommitteeMoment(message.createdAt)}
+                          </span>
+                          <span className="committee-card__message-text">{message.body}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {messages.length === 0 ? (
+                      <p className="committee-card__note">Сообщений пока нет</p>
+                    ) : null}
+                    <div className="committee-card__message-form">
+                      <textarea
+                        className="client-field__input client-field__textarea client-field__textarea--compact"
+                        value={drafts[chat]}
+                        onChange={(event) => {
+                          setDrafts((current) => ({ ...current, [chat]: event.target.value }));
+                          setChatError(null);
+                        }}
+                        onKeyDown={(event) => {
+                          // Enter отправляет сообщение, Shift+Enter переносит строку.
+                          if (event.key === 'Enter' && !event.shiftKey) {
+                            event.preventDefault();
+                            void handleSend(chat);
+                          }
+                        }}
+                        rows={2}
+                        maxLength={1000}
+                        placeholder={
+                          canWrite
+                            ? 'Сообщение: Enter — отправить, Shift+Enter — новая строка'
+                            : 'После итога переписка доступна только для чтения'
+                        }
+                        aria-label={`Сообщение: ${COMMITTEE_CHAT_LABELS[chat]}`}
+                        disabled={!canWrite || chatBusy !== null}
+                      />
+                      <button
+                        type="button"
+                        className="client-button client-button--secondary"
+                        onClick={() => void handleSend(chat)}
+                        disabled={!canWrite || chatBusy !== null}
+                      >
+                        {chatBusy === chat ? 'Отправка…' : 'Отправить'}
+                      </button>
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+
 
             {chatError ? (
               <p className="client-form__error client-field--span-6" role="alert">

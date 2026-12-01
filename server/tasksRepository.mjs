@@ -139,6 +139,8 @@ export function toTaskResponse(row, now = Date.now()) {
     interaction_id: row.interaction_id ?? null,
     client_id: row.client_id ?? null,
     supplier_id: row.supplier_id ?? null,
+    /** Комитет, по которому поставлена задача: даёт тег «Комитет». */
+    committee_id: row.committee_id ?? null,
     counterparty_type: row.client_id ? 'client' : row.supplier_id ? 'supplier' : null,
     counterparty_id: row.client_id ?? row.supplier_id ?? null,
     counterparty_name: row.client_id
@@ -163,8 +165,8 @@ export function createTask(data, currentUserId) {
   db.prepare(
     `INSERT INTO tasks
        (id, title, description, due_at, responsible_user_id, status, interaction_id,
-        client_id, supplier_id, created_by_user_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`,
+        client_id, supplier_id, committee_id, created_by_user_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     data.title,
@@ -174,6 +176,7 @@ export function createTask(data, currentUserId) {
     data.interaction_id ?? null,
     data.client_id ?? null,
     data.supplier_id ?? null,
+    data.committee_id ?? null,
     currentUserId,
     now,
     now,

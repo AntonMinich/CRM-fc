@@ -205,6 +205,21 @@
   background-color: var(--clients-surface);
 }
 
+/* Два чата карточки: общий слева, чат участников справа. */
+.committee-card__chats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+/* Переписка: прокручивается только список сообщений, форма отправки остаётся. */
+.committee-card__messages {
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
 .committee-card__message {
   display: grid;
   gap: 4px;
@@ -212,6 +227,13 @@
   border: 1px solid var(--border);
   border-radius: var(--field-radius);
   background-color: var(--surface);
+  /* Свои сообщения — справа, сообщения остальных — слева. */
+  max-width: 85%;
+  justify-self: start;
+}
+
+.committee-card__message--own {
+  justify-self: end;
 }
 
 .committee-card__message-head {
@@ -239,7 +261,8 @@
 
 @media (max-width: 650px) {
   .committee-card__snapshot,
-  .committee-card__voting-row--split {
+  .committee-card__voting-row--split,
+  .committee-card__chats {
     grid-template-columns: minmax(0, 1fr);
   }
 
