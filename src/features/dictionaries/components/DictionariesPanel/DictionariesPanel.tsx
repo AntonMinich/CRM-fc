@@ -168,7 +168,7 @@ export function DictionariesPanel() {
           />
           <button
             type="button"
-            className="dictionaries__button"
+            className="dictionaries__button dictionaries__button--ghost"
             onClick={handleAdd}
             disabled={busy || newValue.trim() === ''}
           >
