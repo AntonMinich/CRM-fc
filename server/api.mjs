@@ -141,6 +141,7 @@ import {
   listAgendaColumn,
   listAgendaKanban,
   listTasks,
+  TASKS_SUPERVISOR_USER_ID,
   updateTask,
 } from './tasksRepository.mjs';
 import {
@@ -1199,9 +1200,18 @@ function readTaskFilters(params) {
   };
 }
 
+/**
+ * Ограничение фильтров задач: руководитель раздела видит все задачи, остальные
+ * пользователи — только свои, поэтому отбор по ответственному не применяется.
+ */
+function restrictTaskFilters(filters, actorUserId) {
+  if (actorUserId === TASKS_SUPERVISOR_USER_ID) return filters;
+  return { ...filters, mine: true, responsible: 'all' };
+}
+
 /** Список задач: поиск, фильтры и пагинация. */
 function handleListTasks(url, res, actorUserId) {
-  const filters = readTaskFilters(url.searchParams);
+  const filters = restrictTaskFilters(readTaskFilters(url.searchParams), actorUserId);
   // «Мои задачи» — задачи вошедшего пользователя.
   sendJson(
     res,
@@ -1213,7 +1223,7 @@ function handleListTasks(url, res, actorUserId) {
 /** Список раздела: задачи и плановые взаимодействия вместе. */
 function handleListAgenda(url, res, actorUserId) {
   const params = url.searchParams;
-  const filters = readTaskFilters(params);
+  const filters = restrictTaskFilters(readTaskFilters(params), actorUserId);
   const column = params.get('column');
   if (column) {
     // Канбан: порция карточек одной колонки с общим числом элементов.

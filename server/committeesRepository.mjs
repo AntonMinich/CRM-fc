@@ -23,7 +23,7 @@ import { formatHistoryDateTime } from './dealHistoryRepository.mjs';
 import { listDealSchedules } from './dealSchedulesRepository.mjs';
 import { createNotification } from './notificationsRepository.mjs';
 import { buildFullName, getClientById } from './repository.mjs';
-import { createTask } from './tasksRepository.mjs';
+import { createTask, closeCommitteeTasks } from './tasksRepository.mjs';
 import { ADDRESS_COLUMNS } from './validation.mjs';
 
 export { DEAL_COMMITTEE_TITLE, dealCommitteeStage };
@@ -912,6 +912,10 @@ export function castCommitteeVote(committeeId, { userId, decision, conditions = 
     ? committee.snapshot.voters.length
     : 0;
   const decided = committeeResult(votes, voterCount);
+
+  // Задача участника закрывается автоматически после его голоса.
+  closeCommitteeTasks(committeeId, userId);
+
   if (decided) decideCommittee(committee, decided, { userId, decidedAt: now });
 
   return { status: 'ok', committee: getCommitteeById(committeeId), decided };
@@ -944,6 +948,9 @@ function decideCommittee(committee, result, { userId, decidedAt }) {
     db.exec('ROLLBACK');
     throw error;
   }
+
+  // Итог принят: задачи комитета закрываются автоматически.
+  closeCommitteeTasks(committee.id);
 
   applyCommitteeResultToDeal(committee, result, { userId, decidedAt });
 }

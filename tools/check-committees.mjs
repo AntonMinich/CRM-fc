@@ -448,6 +448,21 @@ try {
     `${(pendingCard.payload?.votes ?? [])[0]?.full_name} ${(pendingCard.payload?.votes ?? [])[0]?.created_at}`,
   );
 
+  // Задача участника закрывается автоматически после его голоса.
+  const votedTasks = await api(ADMIN, 'GET', `/api/tasks?responsible=${minichId}`);
+  const votedTask = (votedTasks.payload?.items ?? []).find(
+    (task) => task.committee_id === committee.id,
+  );
+  const waitingTasks = await api(ADMIN, 'GET', `/api/tasks?responsible=${dikanId}`);
+  const waitingTask = (waitingTasks.payload?.items ?? []).find(
+    (task) => task.committee_id === committee.id,
+  );
+  check(
+    votedTask?.status === 'done' && waitingTask?.status === 'open',
+    'Задача участника закрывается после его голоса',
+    `${votedTask?.status}/${waitingTask?.status}`,
+  );
+
   const voteApprove3 = await api(VOTER_4, 'POST', `/api/committees/${committee.id}/vote`, {
     decision: 'approved',
   });
@@ -463,6 +478,17 @@ try {
     approvedDeal.payload?.status === 'auto-3',
     'Одобренная сделка переходит на «Подготовку документов»',
     `статус ${approvedDeal.payload?.status}`,
+  );
+
+  // После принятого итога закрываются все задачи комитета.
+  const closedTasks = await api(ADMIN, 'GET', `/api/tasks?responsible=${dikanId}`);
+  const closedTask = (closedTasks.payload?.items ?? []).find(
+    (task) => task.committee_id === committee.id,
+  );
+  check(
+    closedTask?.status === 'done',
+    'Задачи комитета закрываются после принятого итога',
+    `статус ${closedTask?.status}`,
   );
 
   const afterDecisionVote = await api(VOTER_1, 'POST', `/api/committees/${committee.id}/vote`, {
@@ -893,6 +919,22 @@ try {
       !(minichNotices.payload?.items ?? []).some((item) => item.id === firstNotice.id),
     'Прочтение уведомления действует только у получателя',
     `${firstNotice?.title}`,
+  );
+
+  // --- Задачи: обычный пользователь видит только свои -------------------------
+  const supervisorTasks = await api(ADMIN, 'GET', '/api/tasks?mine=false');
+  check(
+    (supervisorTasks.payload?.items ?? []).some((task) => task.responsible_user_id !== minichId),
+    'Руководитель видит все задачи',
+    `${(supervisorTasks.payload?.items ?? []).length} задач`,
+  );
+
+  const regularTasks = await api(VOTER_2, 'GET', `/api/tasks?mine=false&responsible=${minichId}`);
+  check(
+    (regularTasks.payload?.items ?? []).length > 0 &&
+      (regularTasks.payload?.items ?? []).every((task) => task.responsible_user_id === nikitinId),
+    'Обычный пользователь видит только свои задачи',
+    `${(regularTasks.payload?.items ?? []).length} задач`,
   );
 
   // --- Отборы списка комитетов ---------------------------------------------

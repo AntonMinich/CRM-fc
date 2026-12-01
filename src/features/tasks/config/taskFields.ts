@@ -83,6 +83,13 @@ export function agendaStatusLabel(status: string, kind: 'task' | 'interaction'):
 /** Вид раздела: список или канбан. Выбор запоминается в браузере. */
 export type TasksView = 'list' | 'kanban';
 
+/**
+ * Руководитель раздела: видит все задачи и пользуется отбором по ответственному
+ * и флажком «Только мои». Остальные пользователи видят только свои задачи —
+ * отборы им не показываются (то же правило проверяется на сервере).
+ */
+export const TASKS_SUPERVISOR_USER_ID = 'usr-minich-anton-andreevich';
+
 export const TASKS_VIEW_STORAGE_KEY = 'fincode-tasks-view';
 
 /** Сохранённый вид раздела или список по умолчанию. */

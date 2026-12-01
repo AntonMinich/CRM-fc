@@ -8,9 +8,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Toast } from '../../../../components/Toast/Toast';
+import { useAuth } from '../../../auth/AuthContext';
 import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import { useDebouncedValue } from '../../../clients/hooks/useDebouncedValue';
 import type { ResponsibleUser } from '../../../clients/types';
+import { CommitteeCardModal } from '../../../committees/components/CommitteeCardModal/CommitteeCardModal';
 import { CreateInteractionModal } from '../../../interactions/components/CreateInteractionModal/CreateInteractionModal';
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import { fetchAgenda, fetchAgendaColumn, AGENDA_PAGE_SIZE, type AgendaFilters } from '../../api/tasksApi';
@@ -18,6 +20,7 @@ import {
   agendaStatusLabel,
   KANBAN_COLUMNS,
   TASK_FILTERS,
+  TASKS_SUPERVISOR_USER_ID,
   readTasksView,
   storeTasksView,
   type TasksView,
@@ -84,6 +87,9 @@ function AgendaCommitteeTag() {
 
 export function TasksSection() {
   const [view, setView] = useState<TasksView>(readTasksView);
+  /** Текущий пользователь: руководитель видит все задачи, остальные — только свои. */
+  const { user } = useAuth();
+  const isSupervisor = user?.id === TASKS_SUPERVISOR_USER_ID;
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, SEARCH_DELAY_MS);
   const [status, setStatus] = useState('all');
@@ -105,6 +111,8 @@ export function TasksSection() {
   const [modalOpen, setModalOpen] = useState(false);
   /** Идентификатор задачи, открытой в карточке. */
   const [cardId, setCardId] = useState<string | null>(null);
+  /** Идентификатор комитета, карточка которого открыта вместо задачи. */
+  const [committeeCardId, setCommitteeCardId] = useState<string | null>(null);
   /** Идентификатор взаимодействия, открытого окном поверх раздела. */
   const [interactionId, setInteractionId] = useState<string | null>(null);
   /** Краткое подтверждение после создания или закрытия задачи. */
@@ -114,20 +122,34 @@ export function TasksSection() {
   const [reloadToken, setReloadToken] = useState(0);
   const requestRef = useRef(0);
 
+  /** Обычный пользователь видит только свои задачи: отборы ему не показываются. */
+  const mineFilter = isSupervisor ? mine : true;
+
   const filters = useMemo<AgendaFilters>(
     () => ({
       search: debouncedSearch.trim(),
       status,
       kind,
-      responsible,
-      mine,
+      responsible: isSupervisor ? responsible : 'all',
+      mine: mineFilter,
       // Период относится к списку: в канбане поля дат не показываются.
       dateFrom: view === 'list' ? dateFrom : '',
       dateTo: view === 'list' ? dateTo : '',
       page,
       pageSize: AGENDA_PAGE_SIZE,
     }),
-    [dateFrom, dateTo, debouncedSearch, kind, mine, page, responsible, status, view],
+    [
+      dateFrom,
+      dateTo,
+      debouncedSearch,
+      isSupervisor,
+      kind,
+      mineFilter,
+      page,
+      responsible,
+      status,
+      view,
+    ],
   );
 
   // Поиск и фильтры возвращают список на первую страницу.
@@ -223,9 +245,14 @@ export function TasksSection() {
     setToast({ message, version: Date.now() });
   }, []);
 
-  /** Открытие элемента: задача — карточка, взаимодействие — окно поверх раздела. */
+  /** Открытие элемента: задача по комитету — карточка комитета, иначе задача. */
   const openItem = useCallback((item: AgendaItem) => {
     if (item.kind === 'task') {
+      // Задача с тегом «Комитет» открывает карточку комитета.
+      if (item.committeeId) {
+        setCommitteeCardId(item.committeeId);
+        return;
+      }
       setCardId(item.id);
       return;
     }
@@ -248,7 +275,7 @@ export function TasksSection() {
     status !== 'all' ||
     kind !== 'all' ||
     responsible !== 'all' ||
-    !mine;
+    !mineFilter;
 
   /** Сколько страниц в списке: по 15 записей. */
   const pageCount = Math.max(1, Math.ceil(total / AGENDA_PAGE_SIZE));
@@ -333,33 +360,39 @@ export function TasksSection() {
           </select>
         </label>
 
-        <label className="interactions-board__field" htmlFor="tasks-responsible">
-          <span className="interactions-board__label">Ответственный</span>
-          <select
-            id="tasks-responsible"
-            className="interactions-board__control"
-            value={responsible}
-            onChange={(event) => setResponsible(event.target.value)}
-            disabled={mine}
-          >
-            <option value="all">Все</option>
-            {users.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.fullName}
-              </option>
-            ))}
-          </select>
-        </label>
+        {/* Отбор по ответственному и «Только мои» — только у руководителя:
+            остальные пользователи видят исключительно свои задачи. */}
+        {isSupervisor ? (
+          <>
+            <label className="interactions-board__field" htmlFor="tasks-responsible">
+              <span className="interactions-board__label">Ответственный</span>
+              <select
+                id="tasks-responsible"
+                className="interactions-board__control"
+                value={responsible}
+                onChange={(event) => setResponsible(event.target.value)}
+                disabled={mine}
+              >
+                <option value="all">Все</option>
+                {users.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.fullName}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-        <label className="interactions-board__check" htmlFor="tasks-mine">
-          <input
-            id="tasks-mine"
-            type="checkbox"
-            checked={mine}
-            onChange={(event) => setMine(event.target.checked)}
-          />
-          Только мои
-        </label>
+            <label className="interactions-board__check" htmlFor="tasks-mine">
+              <input
+                id="tasks-mine"
+                type="checkbox"
+                checked={mine}
+                onChange={(event) => setMine(event.target.checked)}
+              />
+              Только мои
+            </label>
+          </>
+        ) : null}
 
         <button
           type="button"
@@ -590,6 +623,12 @@ export function TasksSection() {
       />
 
       <TaskCardModal taskId={cardId} onClose={() => setCardId(null)} onChanged={reload} />
+
+      {/* Задача по комитету открывает карточку комитета. */}
+      <CommitteeCardModal
+        committeeId={committeeCardId}
+        onClose={() => setCommitteeCardId(null)}
+      />
 
       {/* Создание взаимодействия без перехода на страницу CRM. */}
       {interactionModalOpen ? (

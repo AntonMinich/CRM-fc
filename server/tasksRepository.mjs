@@ -22,6 +22,13 @@ export const TASK_SOON_MS = 60 * 60 * 1000;
 /** Размер страницы списка и порции карточек колонки канбана. */
 export const AGENDA_PAGE_SIZE = 15;
 
+/**
+ * Руководитель раздела: видит все задачи. Остальные пользователи видят только
+ * свои задачи — правило продублировано в интерфейсе
+ * (src/features/tasks/config/taskFields.ts).
+ */
+export const TASKS_SUPERVISOR_USER_ID = 'usr-minich-anton-andreevich';
+
 const TASK_SELECT = `
   SELECT t.*,
          u.last_name AS responsible_last_name,
@@ -395,6 +402,26 @@ export function listAgendaColumn(
     hasMore: safeOffset + safeLimit < inColumn.length,
     counts: columnCounts(items),
   };
+}
+
+/**
+ * Закрытие задач комитета: после голосования участника его задача выполнена,
+ * после принятого итога закрываются все задачи этого комитета.
+ *
+ * @returns {number} сколько задач закрыто
+ */
+export function closeCommitteeTasks(committeeId, responsibleUserId = null) {
+  if (!committeeId) return 0;
+  const db = getDb();
+  const now = new Date().toISOString();
+  const where = responsibleUserId
+    ? "committee_id = ? AND responsible_user_id = ? AND status = 'open'"
+    : "committee_id = ? AND status = 'open'";
+  const params = responsibleUserId ? [committeeId, responsibleUserId] : [committeeId];
+  const result = db
+    .prepare(`UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE ${where}`)
+    .run(now, now, ...params);
+  return result.changes ?? 0;
 }
 
 /**
