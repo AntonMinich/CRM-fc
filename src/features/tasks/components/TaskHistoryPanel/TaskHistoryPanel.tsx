@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import { fetchTaskHistory } from '../../api/tasksApi';
 import type { TaskHistoryEntry } from '../../types';
+import './TaskHistoryPanel.css';
 
 interface TaskHistoryPanelProps {
   taskId: string;
@@ -66,34 +67,21 @@ export function TaskHistoryPanel({ taskId, reloadKey = 0 }: TaskHistoryPanelProp
   }
 
   return (
-    <div className="deal-history">
-      <ol className="deal-history__list">
-        {items.map((entry) => (
-          <li className="deal-history__item" key={entry.id}>
-            <p className="deal-history__head">
-              <span className="deal-history__date">{formatDateTime(entry.createdAt)}</span>
-              <span className="deal-history__user">{entry.userFullName}</span>
-              <span className="deal-history__action">{entry.description}</span>
-            </p>
-            {entry.changes.length > 0 ? (
-              <dl className="deal-history__changes">
-                {entry.changes.map((change, index) => (
-                  <div className="deal-history__change" key={`${entry.id}-${change.field}-${index}`}>
-                    <dt className="deal-history__field">{change.field}</dt>
-                    <dd className="deal-history__values">
-                      <span className="deal-history__before">{change.before}</span>
-                      <span className="deal-history__arrow" aria-hidden="true">
-                        →
-                      </span>
-                      <span className="deal-history__after">{change.after}</span>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-    </div>
+    <ol className="task-history">
+      {items.map((entry) => (
+        <li className="task-history__row" key={entry.id}>
+          <span className="task-history__date">{formatDateTime(entry.createdAt)}</span>
+          <span className="task-history__user">{entry.userFullName}</span>
+          <span className="task-history__action">
+            {entry.description}
+            {entry.changes.length > 0
+              ? `: ${entry.changes
+                  .map((change) => `${change.field}: ${change.before} → ${change.after}`)
+                  .join('; ')}`
+              : ''}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }

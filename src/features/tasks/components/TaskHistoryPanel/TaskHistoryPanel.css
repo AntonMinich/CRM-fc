@@ -1,0 +1,37 @@
+/* Вкладка «История» карточки задачи: каждая запись — одной строкой. */
+
+.task-history {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-history__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.task-history__date {
+  flex: none;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-history__user {
+  flex: none;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.task-history__action {
+  flex: 1 1 240px;
+  min-width: 0;
+  color: var(--text-muted);
+  word-break: break-word;
+}
