@@ -7,7 +7,7 @@
  * открытия карточки — высота поля при этом не меняется.
  */
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { OpenCardIcon } from '../../../../components/icons/OpenCardIcon';
@@ -59,7 +59,16 @@ export function SearchSelect<T>({
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('ready');
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const fieldRef = useRef<HTMLDivElement | null>(null);
   const listId = useId();
+  /** Положение списка: список показывается поверх содержимого и не обрезается рамкой окна. */
+  const [menuBox, setMenuBox] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+  } | null>(null);
 
   const debouncedQuery = useDebouncedValue(query, SEARCH_DELAY_MS);
 
@@ -92,6 +101,42 @@ export function SearchSelect<T>({
     document.addEventListener('mousedown', handle);
     return () => document.removeEventListener('mousedown', handle);
   }, [open]);
+
+  /** Координаты списка: считаются по полю, чтобы список шёл поверх содержимого. */
+  const positionMenu = useCallback(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    const rect = field.getBoundingClientRect();
+    const gap = 4;
+    const maxMenuHeight = 248;
+    const spaceBelow = window.innerHeight - rect.bottom - gap;
+    const spaceAbove = rect.top - gap;
+    // Недостаточно места снизу — список открывается вверх.
+    const openUp = spaceBelow < maxMenuHeight && spaceAbove > spaceBelow;
+    const available = Math.max(120, Math.min(maxMenuHeight, openUp ? spaceAbove : spaceBelow));
+    setMenuBox({
+      left: rect.left,
+      width: rect.width,
+      maxHeight: available,
+      ...(openUp ? { bottom: window.innerHeight - rect.top + gap } : { top: rect.bottom + gap }),
+    });
+  }, []);
+
+  // Положение списка пересчитывается при открытии, прокрутке и изменении окна.
+  useEffect(() => {
+    if (!open) {
+      setMenuBox(null);
+      return;
+    }
+    positionMenu();
+    const handle = () => positionMenu();
+    window.addEventListener('scroll', handle, true);
+    window.addEventListener('resize', handle);
+    return () => {
+      window.removeEventListener('scroll', handle, true);
+      window.removeEventListener('resize', handle);
+    };
+  }, [open, positionMenu]);
 
   const choose = (item: T) => {
     onSelect(item);
@@ -135,7 +180,10 @@ export function SearchSelect<T>({
 
   return (
     <div className="search-select" ref={rootRef} onKeyDown={handleKeyDown}>
-      <div className={`search-select__field${value ? ' search-select__field--selected' : ''}`}>
+      <div
+        className={`search-select__field${value ? ' search-select__field--selected' : ''}`}
+        ref={fieldRef}
+      >
         <input
           id={id}
           className="client-field__input"
@@ -170,7 +218,25 @@ export function SearchSelect<T>({
       </div>
 
       {open ? (
-        <ul className="search-select__menu" id={listId} role="listbox" aria-label={ariaLabel}>
+        <ul
+          className="search-select__menu"
+          id={listId}
+          role="listbox"
+          aria-label={ariaLabel}
+          style={
+            menuBox
+              ? {
+                  position: 'fixed',
+                  top: menuBox.top,
+                  bottom: menuBox.bottom,
+                  left: menuBox.left,
+                  right: 'auto',
+                  width: menuBox.width,
+                  maxHeight: menuBox.maxHeight,
+                }
+              : undefined
+          }
+        >
           {status === 'loading' ? <li className="search-select__empty">Поиск…</li> : null}
           {status === 'ready' && items.length === 0 ? (
             <li className="search-select__empty">Ничего не найдено</li>
