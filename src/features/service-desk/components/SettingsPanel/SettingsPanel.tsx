@@ -3,7 +3,7 @@
  * Доступна только администратору раздела (проверка на сервере).
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import {
@@ -11,6 +11,7 @@ import {
   createServiceDeskDirection,
   createServiceDeskTemplate,
   deleteServiceDeskDirection,
+  deleteServiceDeskTemplate,
   fetchServiceDeskDirections,
   reorderServiceDeskDirections,
   reorderServiceDeskTemplates,
@@ -40,8 +41,11 @@ export function SettingsPanel() {
 
   const [form, setForm] = useState<DirectionForm | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  /** Направление, у которого подтверждают удаление. */
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  /** Подтверждение удаления: направление или шаблон. */
+  const [confirmDelete, setConfirmDelete] = useState<
+    { kind: 'direction' | 'template'; id: string; title: string } | null
+  >(null);
+  const confirmRef = useRef<HTMLDialogElement | null>(null);
   const [newTemplate, setNewTemplate] = useState('');
   const [templateErrors, setTemplateErrors] = useState<Record<string, string>>({});
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
@@ -119,13 +123,27 @@ export function SettingsPanel() {
   };
 
   /** Удаление направления вместе с шаблонами: заявки направления запрещают удаление. */
-  const removeDirection = (direction: ServiceDeskDirection) => {
+  const confirmRemove = () => {
+    const target = confirmDelete;
+    if (!target) return;
     void run(async () => {
-      await deleteServiceDeskDirection(direction.id);
-      setConfirmDeleteId(null);
-      if (selectedId === direction.id) setSelectedId('');
-    }, 'Не удалось удалить направление', 'is_active');
+      if (target.kind === 'direction') {
+        await deleteServiceDeskDirection(target.id);
+        if (selectedId === target.id) setSelectedId('');
+      } else {
+        await deleteServiceDeskTemplate(target.id);
+      }
+      setConfirmDelete(null);
+    }, target.kind === 'direction' ? 'Не удалось удалить направление' : 'Не удалось удалить шаблон');
   };
+
+  // Окно подтверждения удаления: открывается и закрывается вместе с выбором.
+  useEffect(() => {
+    const dialog = confirmRef.current;
+    if (!dialog) return;
+    if (confirmDelete && !dialog.open) dialog.showModal();
+    if (!confirmDelete && dialog.open) dialog.close();
+  }, [confirmDelete]);
 
   /** Перестановка направлений перетаскиванием. */
   const dropDirection = (targetId: string) => {
@@ -215,7 +233,7 @@ export function SettingsPanel() {
       {form ? (
         <div className="sd-settings__form">
           <span
-            className={`field-error-tip__control${
+            className={`field-error-tip__control sd-settings__half${
               formErrors.title ? ' field-error-tip__control--invalid' : ''
             }`}
           >
@@ -234,7 +252,7 @@ export function SettingsPanel() {
             <FieldErrorTip message={formErrors.title ?? null} />
           </span>
           <input
-            className="dictionaries__input"
+            className="dictionaries__input sd-settings__half"
             value={form.description}
             onChange={(event) => setForm({ ...form, description: event.target.value })}
             placeholder="Описание"
@@ -306,10 +324,13 @@ export function SettingsPanel() {
                   <DirectionIcon icon={direction.icon} />
                 </span>
                 <span className="sd-settings__name">{direction.title}</span>
-                <span className="sd-settings__note">{direction.description}</span>
                 <span className="sd-settings__note">Шаблонов: {direction.templateCount}</span>
-                <span className="sd-settings__badge">
-                  {direction.isActive ? 'активно' : 'неактивно'}
+                <span
+                  className={`sd-settings__badge sd-settings__badge--${
+                    direction.isActive ? 'active' : 'inactive'
+                  }`}
+                >
+                  {direction.isActive ? 'активный' : 'деактивировано'}
                 </span>
                 <span className="sd-settings__actions">
                   <button
@@ -347,41 +368,17 @@ export function SettingsPanel() {
                     aria-label={`Удалить направление: ${direction.title}`}
                     onClick={(event) => {
                       event.stopPropagation();
-                      setConfirmDeleteId(direction.id);
+                      setConfirmDelete({
+                        kind: 'direction',
+                        id: direction.id,
+                        title: direction.title,
+                      });
                     }}
                     disabled={busy}
                   >
                     ×
                   </button>
                 </span>
-
-                {confirmDeleteId === direction.id ? (
-                  <span className="sd-settings__confirm" role="alert">
-                    <span>Удалить направление «{direction.title}»?</span>
-                    <button
-                      type="button"
-                      className="dictionaries__button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        removeDirection(direction);
-                      }}
-                      disabled={busy}
-                    >
-                      Удалить
-                    </button>
-                    <button
-                      type="button"
-                      className="dictionaries__button dictionaries__button--ghost"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setConfirmDeleteId(null);
-                      }}
-                      disabled={busy}
-                    >
-                      Отмена
-                    </button>
-                  </span>
-                ) : null}
               </li>
             ))}
           </ul>
@@ -477,29 +474,51 @@ export function SettingsPanel() {
                           ⠿
                         </span>
                         <span className="sd-settings__name">{template.title}</span>
-                        <span className="sd-settings__badge">
-                          {template.isActive ? 'активно' : 'неактивно'}
+                        <span
+                          className={`sd-settings__badge sd-settings__badge--${
+                            template.isActive ? 'active' : 'inactive'
+                          }`}
+                        >
+                          {template.isActive ? 'активный' : 'деактивировано'}
                         </span>
-                        <button
-                          type="button"
-                          className="dictionaries__button dictionaries__button--ghost"
-                          onClick={() => {
-                            setTemplateErrors({});
-                            setEditingTemplateId(template.id);
-                            setEditingTemplateTitle(template.title);
-                          }}
-                          disabled={busy}
-                        >
-                          Переименовать
-                        </button>
-                        <button
-                          type="button"
-                          className="dictionaries__button dictionaries__button--ghost"
-                          onClick={() => toggleTemplate(template.id ?? '', template.isActive)}
-                          disabled={busy}
-                        >
-                          {template.isActive ? 'Деактивировать' : 'Активировать'}
-                        </button>
+                        <span className="sd-settings__actions">
+                          <button
+                            type="button"
+                            className="dictionaries__button dictionaries__button--ghost"
+                            onClick={() => {
+                              setTemplateErrors({});
+                              setEditingTemplateId(template.id);
+                              setEditingTemplateTitle(template.title);
+                            }}
+                            disabled={busy}
+                          >
+                            Переименовать
+                          </button>
+                          <button
+                            type="button"
+                            className="dictionaries__button dictionaries__button--ghost"
+                            onClick={() => toggleTemplate(template.id ?? '', template.isActive)}
+                            disabled={busy}
+                          >
+                            {template.isActive ? 'Деактивировать' : 'Активировать'}
+                          </button>
+                          <button
+                            type="button"
+                            className="sd-settings__remove"
+                            title="Удалить шаблон"
+                            aria-label={`Удалить шаблон: ${template.title}`}
+                            onClick={() =>
+                              setConfirmDelete({
+                                kind: 'template',
+                                id: template.id ?? '',
+                                title: template.title,
+                              })
+                            }
+                            disabled={busy}
+                          >
+                            ×
+                          </button>
+                        </span>
                       </>
                     )}
                   </li>
@@ -511,6 +530,44 @@ export function SettingsPanel() {
           )}
         </section>
       </div>
+
+      {/* Подтверждение удаления — окно по центру экрана. */}
+      <dialog
+        ref={confirmRef}
+        className="client-modal sd-confirm"
+        aria-labelledby="sd-confirm-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          setConfirmDelete(null);
+        }}
+      >
+        <h2 className="client-modal__title" id="sd-confirm-title">
+          Удаление
+        </h2>
+        <p className="sd-confirm__text">
+          {confirmDelete?.kind === 'direction'
+            ? `Удалить направление «${confirmDelete.title}»?`
+            : `Удалить шаблон «${confirmDelete?.title ?? ''}»?`}
+        </p>
+        <div className="client-form__actions">
+          <button
+            type="button"
+            className="client-button client-button--primary"
+            onClick={confirmRemove}
+            disabled={busy}
+          >
+            Удалить
+          </button>
+          <button
+            type="button"
+            className="client-button client-button--secondary"
+            onClick={() => setConfirmDelete(null)}
+            disabled={busy}
+          >
+            Отмена
+          </button>
+        </div>
+      </dialog>
     </div>
   );
 

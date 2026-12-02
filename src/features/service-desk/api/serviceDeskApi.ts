@@ -234,6 +234,14 @@ export async function updateServiceDeskTemplate(
   return toTemplate(dto);
 }
 
+/** Удаление шаблона направления. */
+export async function deleteServiceDeskTemplate(id: string, signal?: AbortSignal): Promise<void> {
+  await request(`/service-desk/templates/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    signal,
+  });
+}
+
 /** Новый порядок шаблонов направления. */
 export async function reorderServiceDeskTemplates(
   directionId: string,

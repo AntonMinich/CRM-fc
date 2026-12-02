@@ -277,6 +277,7 @@ import {
   createRequest,
   createTemplate,
   deleteDirection,
+  deleteTemplate,
   getDirection,
   getRequest,
   getRequestFile,
@@ -685,6 +686,14 @@ async function handleReorderServiceDeskTemplates(req, res, directionId, actorUse
     throw new HttpError(422, 'Проверьте заполнение полей', { ids: 'Передайте порядок шаблонов' });
   }
   sendJson(res, 200, { items: reorderTemplates(directionId, ids, actorUserId) });
+}
+
+/** Удаление шаблона направления. */
+function handleDeleteServiceDeskTemplate(res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const result = deleteTemplate(id, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Шаблон не найден');
+  sendJson(res, 200, { ok: true });
 }
 
 /** Список заявок: состав строк определяет canViewTicket. */
@@ -2704,6 +2713,15 @@ export async function handleApiRequest(req, res, url) {
     if (sdTemplateItemMatch && req.method === 'PATCH') {
       await handleUpdateServiceDeskTemplate(
         req,
+        res,
+        decodeURIComponent(sdTemplateItemMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    if (sdTemplateItemMatch && req.method === 'DELETE') {
+      handleDeleteServiceDeskTemplate(
         res,
         decodeURIComponent(sdTemplateItemMatch[1]),
         sessionUser.id,

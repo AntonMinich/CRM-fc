@@ -254,6 +254,108 @@ export const DIRECTION_ICONS: { key: string; label: string; render: () => ReactN
       </Svg>
     ),
   },
+  {
+    key: 'bell',
+    label: 'Уведомления',
+    render: () => (
+      <Svg>
+        <path d="M10 3.5a4 4 0 0 0-4 4V11l-1.5 2.5h11L14 11V7.5a4 4 0 0 0-4-4Z" />
+        <path d="M8.5 15.5a1.5 1.5 0 0 0 3 0" />
+      </Svg>
+    ),
+  },
+  {
+    key: 'folder',
+    label: 'Папка',
+    render: () => (
+      <Svg>
+        <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h3l1.5 2h6.5A1.5 1.5 0 0 1 17 8.5v6A1.5 1.5 0 0 1 15.5 16h-11A1.5 1.5 0 0 1 3 14.5v-8Z" />
+      </Svg>
+    ),
+  },
+  {
+    key: 'globe',
+    label: 'Сайт',
+    render: () => (
+      <Svg>
+        <circle cx="10" cy="10" r="7" />
+        <path d="M3 10h14M10 3c2.5 2.4 2.5 11.6 0 14M10 3c-2.5 2.4-2.5 11.6 0 14" />
+      </Svg>
+    ),
+  },
+  {
+    key: 'bug',
+    label: 'Ошибка',
+    render: () => (
+      <Svg>
+        <rect x="7" y="7" width="6" height="8" rx="3" />
+        <path d="M7 9.5H4M7 12.5H4M13 9.5h3M13 12.5h3M8 5.8 6.6 4.4M12 5.8l1.4-1.4M10 5.2V3.2" />
+      </Svg>
+    ),
+  },
+  {
+    key: 'refresh',
+    label: 'Обновление',
+    render: () => (
+      <Svg>
+        <path d="M16.5 10a6.5 6.5 0 1 1-2.2-4.9" />
+        <path d="M16.5 4v3.6h-3.6" />
+      </Svg>
+    ),
+  },
+  {
+    key: 'search',
+    label: 'Поиск',
+    render: () => (
+      <Svg>
+        <circle cx="9" cy="9" r="4.5" />
+        <path d="m12.5 12.5 4 4" />
+      </Svg>
+    ),
+  },
+  {
+    key: 'plug',
+    label: 'Интеграция',
+    render: () => (
+      <Svg>
+        <path d="M7 3.5v4M13 3.5v4" />
+        <path d="M5 7.5h10v2.5a5 5 0 0 1-10 0V7.5Z" />
+        <path d="M10 15v2.5" />
+      </Svg>
+    ),
+  },
+  {
+    key: 'camera',
+    label: 'Фото',
+    render: () => (
+      <Svg>
+        <path d="M7.5 6.5 8.5 4.5h3l1 2" />
+        <rect x="3" y="6.5" width="14" height="9.5" rx="2" />
+        <circle cx="10" cy="11" r="2.5" />
+      </Svg>
+    ),
+  },
+  {
+    key: 'bookmark',
+    label: 'Закладка',
+    render: () => (
+      <Svg>
+        <path d="M6 3.5h8a1 1 0 0 1 1 1v12l-5-3-5 3v-12a1 1 0 0 1 1-1Z" />
+      </Svg>
+    ),
+  },
+  {
+    key: 'sitemap',
+    label: 'Модули',
+    render: () => (
+      <Svg>
+        <rect x="8" y="3" width="4" height="3.5" rx="1" />
+        <rect x="2.5" y="13" width="4" height="3.5" rx="1" />
+        <rect x="13.5" y="13" width="4" height="3.5" rx="1" />
+        <path d="M10 6.5V10M4.5 13v-1.5h11V13" />
+      </Svg>
+    ),
+  },
 ];
 
 /** Иконка направления по ключу: неизвестный ключ показывается как «Информация». */

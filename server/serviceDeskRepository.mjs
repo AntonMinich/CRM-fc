@@ -318,6 +318,22 @@ export function updateTemplate(id, patch, userId) {
   return { status: 'ok', template: getTemplate(id) };
 }
 
+/** Удаление шаблона направления: шаблоны в заявках не хранятся, удаление безопасно. */
+export function deleteTemplate(id, userId) {
+  const current = getTemplate(id);
+  if (!current) return { status: 'not_found' };
+  const db = getDb();
+  db.prepare('DELETE FROM sd_templates WHERE id = ?').run(id);
+  insertDictionaryLog(db, {
+    entity: 'template',
+    entityId: id,
+    userId,
+    action: 'delete',
+    description: `Удалён шаблон «${current.title}»`,
+  });
+  return { status: 'ok' };
+}
+
 /** Новый порядок шаблонов направления. */
 export function reorderTemplates(directionId, ids, userId) {
   const db = getDb();

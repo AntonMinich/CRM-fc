@@ -11,7 +11,10 @@
 
 /* Область вкладки «Настройки Service Desk»: те же отступы, что у вкладок CRM. */
 .sd-section__settings {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   padding: 20px var(--crm-toolbar-padding-x) 24px;
 }

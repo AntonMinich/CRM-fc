@@ -3,7 +3,15 @@
 .sd-settings {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   gap: 12px;
+}
+
+/* Название и описание делят строку пополам. */
+.sd-settings__half {
+  flex: 1 1 calc(50% - 8px);
+  min-width: 220px;
 }
 
 .sd-settings__top {
@@ -29,11 +37,11 @@
   min-width: 150px;
 }
 
-/* Набор иконок направления: 30 плиток, по 10 в ряд. */
+/* Набор иконок направления: 40 плиток, по 20 в ряд (два ряда). */
 .sd-settings__icons {
   flex: 1 1 100%;
   display: grid;
-  grid-template-columns: repeat(10, 34px);
+  grid-template-columns: repeat(20, 34px);
   gap: 6px;
 }
 
@@ -86,29 +94,32 @@
   color: #c0392b;
 }
 
-/* Подтверждение удаления направления. */
-.sd-settings__confirm {
-  flex: 1 1 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 13px;
+/* Подтверждение удаления — окно по центру экрана. */
+.sd-confirm {
+  max-width: 420px;
+}
+
+.sd-confirm__text {
+  margin: 0 0 16px;
+  font-size: 14px;
   color: var(--text-primary);
 }
 
 .sd-settings__lists {
   display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
   gap: 16px;
-  align-items: flex-start;
+  align-items: stretch;
 }
 
 .sd-settings__column {
   flex: 1 1 0;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
   /* Полупрозрачная поверхность как у таблицы «Комитеты»: отпечаток виден под ней. */
   padding: 12px 14px;
   background-color: var(--clients-surface);
@@ -130,7 +141,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 58vh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
 }
 
@@ -167,6 +179,10 @@
 .sd-settings__name {
   font-size: 14px;
   color: var(--text-primary);
+  /* Описание показывается только при редактировании: строка не «прыгает» по высоте. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sd-settings__name--muted {
@@ -184,6 +200,17 @@
   border-radius: 999px;
   background: rgba(129, 137, 156, 0.16);
   color: var(--text-muted);
+}
+
+/* Активное направление или шаблон — зелёный, деактивированное — жёлтый. */
+.sd-settings__badge--active {
+  background: rgba(46, 125, 79, 0.2);
+  color: #6ed39a;
+}
+
+.sd-settings__badge--inactive {
+  background: rgba(224, 177, 100, 0.2);
+  color: #e0b164;
 }
 
 .sd-settings__add {
