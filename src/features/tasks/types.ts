@@ -10,7 +10,7 @@ export type TaskStatusView = 'open' | 'overdue' | 'done' | 'cancelled';
 export type TaskColumn = 'today' | 'tomorrow' | 'week' | 'later' | 'done';
 
 /** Тип элемента раздела «Мои задачи». */
-export type AgendaKind = 'task' | 'interaction' | 'service-desk';
+export type AgendaKind = 'task' | 'interaction';
 
 /** Статус элемента раздела: задачи и взаимодействия вместе. */
 export type AgendaStatusView = TaskStatusView | 'planned' | 'in_progress';
@@ -54,10 +54,6 @@ export interface AgendaItemDto
   /** Просрочка есть только у задач: у взаимодействий поля нет. */
   late?: boolean;
   late_minutes?: number;
-  /** Заявка Service Desk: карточка открывается по номеру заявки. */
-  ticket_id?: string | null;
-  is_subtask?: boolean;
-  number_label?: string | null;
 }
 
 /** Ответ сервера: страница раздела. */
@@ -123,12 +119,6 @@ export interface AgendaItem {
   interactionId: string | null;
   /** Комитет, по которому поставлена задача: даёт тег «Комитет». */
   committeeId: string | null;
-  /** Заявка Service Desk: карточка открывается по номеру заявки. */
-  ticketId: string | null;
-  /** Подзадача Service Desk: запись раздела открывает родительскую заявку. */
-  isSubtask: boolean;
-  /** Номер заявки Service Desk: SD-0001. */
-  numberLabel: string | null;
   isDone: boolean;
 }
 

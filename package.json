@@ -27,8 +27,7 @@
     "check:responsible": "node tools/check-responsible.mjs",
     "check:sticker-font": "node tools/check-sticker-font.mjs",
     "check:committees": "node tools/check-committees.mjs",
-    "check:home": "node tools/check-home.mjs",
-    "check:service-desk": "node tools/check-service-desk.mjs"
+    "check:home": "node tools/check-home.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

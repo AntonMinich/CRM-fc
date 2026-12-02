@@ -1,12 +1,7 @@
 import { getSection } from '../app/navigation';
 import { AppShell } from '../components/AppShell/AppShell';
-import { ServiceDeskSection } from '../features/service-desk/components/ServiceDeskSection/ServiceDeskSection';
 
-/** Раздел Service Desk: заявки на разработку, доработку, баги и оргтехнику. */
+/** Раздел Service Desk. Рабочая область пустая — списков и форм обращений нет. */
 export default function ServiceDeskPage() {
-  return (
-    <AppShell title={getSection('service-desk').title}>
-      <ServiceDeskSection />
-    </AppShell>
-  );
+  return <AppShell title={getSection('service-desk').title} />;
 }

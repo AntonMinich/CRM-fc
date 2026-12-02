@@ -11,7 +11,7 @@ export interface AppNotification {
   type: string;
   title: string;
   body: string | null;
-  entityType: 'client' | 'supplier' | 'interaction' | 'task' | 'committee' | 'service-desk' | null;
+  entityType: 'client' | 'supplier' | 'interaction' | 'task' | 'committee' | null;
   entityId: string | null;
   link: string | null;
   createdAt: string;

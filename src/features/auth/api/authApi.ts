@@ -8,9 +8,6 @@
 
 const API_BASE = '/api';
 
-/** Признак «Service Desk» пользователя. */
-export type ServiceDeskRole = 'none' | 'it' | 'full';
-
 /** Текущий пользователь для интерфейса. */
 export interface AuthUser {
   id: string;
@@ -18,8 +15,6 @@ export interface AuthUser {
   fullName: string;
   /** Доступ к странице CRM: без него пункт меню и раздел скрыты. */
   hasCrmAccess: boolean;
-  /** Признак «Service Desk»: «Настройки Service Desk» доступны при `full`. */
-  sdRole: ServiceDeskRole;
 }
 
 interface AuthUserDto {
@@ -27,7 +22,6 @@ interface AuthUserDto {
   login: string;
   full_name: string;
   has_crm_access: boolean;
-  sd_role?: ServiceDeskRole;
 }
 
 /** Ошибка обращения к API аутентификации. */
@@ -47,7 +41,6 @@ function toUser(dto: AuthUserDto): AuthUser {
     login: dto.login,
     fullName: dto.full_name,
     hasCrmAccess: dto.has_crm_access === true,
-    sdRole: dto.sd_role === 'it' || dto.sd_role === 'full' ? dto.sd_role : 'none',
   };
 }
 

@@ -116,9 +116,6 @@ function toAgendaItem(dto: AgendaItemDto): AgendaItem {
     dealTitle: dto.deal_title ?? null,
     interactionId: dto.interaction_id ?? null,
     committeeId: dto.committee_id ?? null,
-    ticketId: dto.ticket_id ?? null,
-    isSubtask: dto.is_subtask === true,
-    numberLabel: dto.number_label ?? null,
     isDone: dto.status_view === 'done',
   };
 }

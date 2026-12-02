@@ -13,7 +13,6 @@ import {
   InteractionOverlay,
   TaskCardModal,
 } from '../../features/tasks/components/TaskCardModal/TaskCardModal';
-import { TicketCardModal } from '../../features/service-desk/components/TicketCardModal/TicketCardModal';
 import {
   NOTIFICATIONS_POLL_MS,
   bellLabel,
@@ -86,8 +85,6 @@ export function NotificationsBell() {
   /** Карточки, открытые из уведомления поверх текущей страницы. */
   const [taskCardId, setTaskCardId] = useState<string | null>(null);
   const [interactionCardId, setInteractionCardId] = useState<string | null>(null);
-  /** Заявка Service Desk, открытая из уведомления. */
-  const [ticketCardId, setTicketCardId] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   /** Номер последнего запроса: ответы устаревших запросов игнорируются. */
@@ -216,11 +213,6 @@ export function NotificationsBell() {
     }
     if (item.entityType === 'interaction' && item.entityId) {
       setInteractionCardId(item.entityId);
-      return;
-    }
-    // Уведомления Service Desk открывают карточку заявки.
-    if (item.entityType === 'service-desk' && item.entityId) {
-      setTicketCardId(item.entityId);
       return;
     }
     // Уведомления других типов открывают свой раздел, как и раньше.
@@ -409,13 +401,6 @@ export function NotificationsBell() {
       <InteractionOverlay
         interactionId={interactionCardId}
         onClose={() => setInteractionCardId(null)}
-      />
-
-      {/* Карточка заявки Service Desk открывается поверх текущей страницы. */}
-      <TicketCardModal
-        ticketId={ticketCardId}
-        onClose={() => setTicketCardId(null)}
-        onChanged={() => void refreshUnread()}
       />
     </div>
   );

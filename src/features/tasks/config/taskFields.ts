@@ -75,10 +75,7 @@ export const AGENDA_STATUS_LABELS: Record<string, string> = {
  * Подпись статуса элемента: у отменённой задачи — «Отменена»,
  * у отменённого взаимодействия — «Отменено».
  */
-export function agendaStatusLabel(
-  status: string,
-  kind: 'task' | 'interaction' | 'service-desk',
-): string {
+export function agendaStatusLabel(status: string, kind: 'task' | 'interaction'): string {
   if (status === 'cancelled') return kind === 'interaction' ? 'Отменено' : 'Отменена';
   return AGENDA_STATUS_LABELS[status] ?? '';
 }
