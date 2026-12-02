@@ -16,6 +16,7 @@ import {
   listAllInteractions,
 } from './interactionsRepository.mjs';
 import { paginate } from './search.mjs';
+import { listMyServiceDeskRaw } from './serviceDeskSubtasksRepository.mjs';
 
 /** За сколько до срока предупреждать о задаче. */
 export const TASK_SOON_MS = 60 * 60 * 1000;
@@ -497,7 +498,7 @@ function listAgendaInteractions(filters, currentUserId, now) {
     });
 }
 
-/** Общий набор раздела: задачи и взаимодействия, отфильтрованные и отсортированные. */
+/** Общий набор раздела: задачи, взаимодействия и записи Service Desk. */
 function collectAgenda(filters, currentUserId, now) {
   // Отбор по типу элемента: «Все», только задачи или только взаимодействия.
   const kind = filters.kind ?? 'all';
@@ -506,10 +507,12 @@ function collectAgenda(filters, currentUserId, now) {
       ? []
       : listTasks(filters, { currentUserId, now }).map((task) => ({ ...task, kind: 'task' }));
   const interactions = kind === 'task' ? [] : listAgendaInteractions(filters, currentUserId, now);
+  // Записи Service Desk показываются в общем списке раздела.
+  const serviceDesk = kind === 'all' ? listServiceDeskAgenda(currentUserId, now) : [];
   const from = filters.dateFrom ?? '';
   const to = filters.dateTo ?? '';
 
-  return [...tasks, ...interactions]
+  return [...tasks, ...interactions, ...serviceDesk]
     .filter((item) => inPeriod(agendaDate(item), from, to))
     .sort((left, right) => {
       const leftDone =
@@ -522,6 +525,41 @@ function collectAgenda(filters, currentUserId, now) {
       const rightTime = Date.parse(agendaDate(right) ?? '') || 0;
       return leftDone === 1 ? rightTime - leftTime : leftTime - rightTime;
     });
+}
+
+/** Записи Service Desk для раздела: заявки и подзадачи пользователя. */
+function listServiceDeskAgenda(currentUserId, now) {
+  return listMyServiceDeskRaw(currentUserId).map((item) => {
+    const dueAt = item.planned_due_at ?? item.created_at;
+    const due = Date.parse(dueAt ?? '');
+    return {
+      id: item.id,
+      kind: 'service-desk',
+      title: `${item.number_label} · ${item.title}`,
+      description: item.status_title,
+      due_at: dueAt,
+      status_view: Number.isFinite(due) && due <= now ? 'overdue' : 'open',
+      column: kanbanColumn(dueAt, 'open', now),
+      responsible_user_id: item.responsible_user_id,
+      responsible_full_name: item.responsible_full_name,
+      completed_at: null,
+      interaction_id: null,
+      client_id: null,
+      supplier_id: null,
+      committee_id: null,
+      counterparty_type: null,
+      counterparty_id: null,
+      counterparty_name: null,
+      deal_id: null,
+      deal_title: null,
+      /** Карточка Service Desk открывается по номеру заявки. */
+      ticket_id: item.ticket_id,
+      is_subtask: item.type === 'subtask',
+      number_label: item.number_label,
+      created_at: item.created_at,
+      updated_at: item.updated_at,
+    };
+  });
 }
 
 /** Число элементов по колонкам канбана. */

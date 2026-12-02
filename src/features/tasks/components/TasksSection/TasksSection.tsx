@@ -16,6 +16,7 @@ import { CommitteeCardModal } from '../../../committees/components/CommitteeCard
 import { DealOverlay } from '../../../crm/components/DealOverlay/DealOverlay';
 import { CreateInteractionModal } from '../../../interactions/components/CreateInteractionModal/CreateInteractionModal';
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
+import { TicketCardModal } from '../../../service-desk/components/TicketCardModal/TicketCardModal';
 import { fetchAgenda, fetchAgendaColumn, AGENDA_PAGE_SIZE, type AgendaFilters } from '../../api/tasksApi';
 import {
   agendaStatusLabel,
@@ -74,11 +75,8 @@ function statusClass(status: string): string {
 
 /** Тег типа элемента: общий для списка и карточек канбана. */
 function AgendaTypeTag({ kind }: { kind: AgendaKind }) {
-  return (
-    <span className={`task-card__type task-card__type--${kind}`}>
-      {kind === 'task' ? 'Задача' : 'Взаимодействие'}
-    </span>
-  );
+  const label = kind === 'task' ? 'Задача' : kind === 'service-desk' ? 'Service Desk' : 'Взаимодействие';
+  return <span className={`task-card__type task-card__type--${kind}`}>{label}</span>;
 }
 
 /** Тег «Комитет»: задача поставлена при создании комитета. */
@@ -114,6 +112,8 @@ export function TasksSection() {
   const [cardId, setCardId] = useState<string | null>(null);
   /** Идентификатор комитета, карточка которого открыта вместо задачи. */
   const [committeeCardId, setCommitteeCardId] = useState<string | null>(null);
+  /** Идентификатор заявки Service Desk, открытой поверх раздела. */
+  const [ticketCardId, setTicketCardId] = useState<string | null>(null);
   /** Идентификатор взаимодействия, открытого окном поверх раздела. */
   const [interactionId, setInteractionId] = useState<string | null>(null);
   /** Идентификатор сделки (предмета взаимодействия), открытой поверх раздела. */
@@ -250,6 +250,11 @@ export function TasksSection() {
 
   /** Открытие элемента: задача по комитету — карточка комитета, иначе задача. */
   const openItem = useCallback((item: AgendaItem) => {
+    // Запись Service Desk открывает карточку заявки.
+    if (item.kind === 'service-desk') {
+      if (item.ticketId) setTicketCardId(item.ticketId);
+      return;
+    }
     if (item.kind === 'task') {
       // Задача с тегом «Комитет» открывает карточку комитета.
       if (item.committeeId) {
@@ -641,6 +646,12 @@ export function TasksSection() {
       />
 
       <TaskCardModal taskId={cardId} onClose={() => setCardId(null)} onChanged={reload} />
+      {/* Заявка Service Desk открывается карточкой поверх раздела. */}
+      <TicketCardModal
+        ticketId={ticketCardId}
+        onClose={() => setTicketCardId(null)}
+        onChanged={reload}
+      />
       <DealOverlay dealId={dealId} onClose={() => setDealId(null)} onChanged={reload} />
 
       {/* Задача по комитету открывает карточку комитета: после голосования список

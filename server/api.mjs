@@ -254,6 +254,7 @@ import {
   validateRiskThreshold,
   validateSlaHours,
   validateStatusPayload,
+  validateSubtaskPayload,
   validateTakeToWork,
   validateTicketCreate,
   validateTicketPatch,
@@ -263,6 +264,14 @@ import {
   canTakeTicket,
   statusTitle,
 } from './serviceDeskWorkflow.mjs';
+import {
+  canManageSubtasks,
+  createSubtask,
+  getSubtaskById,
+  listSubtasks,
+  setSubtaskStatus,
+  updateSubtask,
+} from './serviceDeskSubtasksRepository.mjs';
 import {
   addTicketObserver,
   changeTicketStatus,
@@ -443,6 +452,10 @@ const SD_TICKET_TAKE_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/take$/;
 const SD_TICKET_STATUS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/status$/;
 const SD_TICKET_TRANSITIONS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/transitions$/;
 const SD_BOARD_PATTERN = /^\/api\/service-desk\/board$/;
+
+/** Подзадачи заявки и отдельная подзадача. */
+const SD_TICKET_SUBTASKS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/subtasks$/;
+const SD_SUBTASK_ITEM_PATTERN = /^\/api\/service-desk\/subtasks\/([^/]+)$/;
 const SD_COMMENT_ITEM_PATTERN = /^\/api\/service-desk\/comments\/([^/]+)$/;
 const SD_ATTACHMENTS_PATTERN = /^\/api\/service-desk\/attachments$/;
 const SD_ATTACHMENT_ITEM_PATTERN = /^\/api\/service-desk\/attachments\/([^/]+)$/;
@@ -1294,6 +1307,91 @@ function handleServiceDeskBoard(url, res, actorUserId) {
     items: items.filter((ticket) => ticket.status_code === code),
   }));
   sendJson(res, 200, { columns });
+}
+
+/** Подзадачи заявки: список и признак права на изменение. */
+function handleListServiceDeskSubtasks(res, ticketId, actorUserId) {
+  const found = assertTicketVisible(ticketId, actorUserId);
+  sendJson(res, 200, {
+    items: listSubtasks(found.ticket.id),
+    can_manage: canManageSubtasks(actorUserId, found.ticket),
+  });
+}
+
+/** Создание подзадачи: ответственный заявки и полный доступ. */
+async function handleCreateServiceDeskSubtask(req, res, ticketId, actorUserId) {
+  const found = assertTicketVisible(ticketId, actorUserId);
+  if (!canManageSubtasks(actorUserId, found.ticket)) {
+    throw new HttpError(403, 'Нет прав на изменение подзадач заявки');
+  }
+  const body = await readJsonBody(req);
+  const validation = validateSubtaskPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const data = validation.data;
+  if (!isServiceDeskStaff(data.responsibleUserId)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      responsible_user_id: 'Ответственным может быть сотрудник IT или полный доступ',
+    });
+  }
+  assertSubtaskDueWithinTicket(data.plannedDueAt, found.ticket);
+
+  sendJson(res, 201, createSubtask(found.ticket.id, data, actorUserId));
+}
+
+/** Плановый срок подзадачи не позже планового срока заявки. */
+function assertSubtaskDueWithinTicket(plannedDueAt, ticket) {
+  if (!plannedDueAt || !ticket.planned_due_at) return;
+  if (Date.parse(plannedDueAt) > Date.parse(ticket.planned_due_at)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      planned_due_at: 'Срок подзадачи позже планового срока заявки',
+    });
+  }
+}
+
+/** Правка подзадачи и смена её статуса. */
+async function handleUpdateServiceDeskSubtask(req, res, subtaskId, actorUserId) {
+  const found = getSubtaskById(subtaskId);
+  if (!found) throw new HttpError(404, 'Подзадача не найдена');
+  const ticket = assertTicketVisible(found.subtask.ticket_id, actorUserId).ticket;
+  const body = await readJsonBody(req);
+  const validation = validateSubtaskPayload(body, { partial: true });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const data = validation.data;
+  const wantsFields =
+    data.title !== undefined ||
+    data.description !== undefined ||
+    data.responsibleUserId !== undefined ||
+    data.plannedDueAt !== undefined;
+
+  if (wantsFields) {
+    if (!canManageSubtasks(actorUserId, ticket)) {
+      throw new HttpError(403, 'Нет прав на изменение подзадачи');
+    }
+    if (data.responsibleUserId && !isServiceDeskStaff(data.responsibleUserId)) {
+      throw new HttpError(422, 'Проверьте заполнение полей', {
+        responsible_user_id: 'Ответственным может быть сотрудник IT или полный доступ',
+      });
+    }
+    assertSubtaskDueWithinTicket(data.plannedDueAt, ticket);
+    const updated = updateSubtask(subtaskId, data, actorUserId);
+    if (updated.status === 'not_found') throw new HttpError(404, 'Подзадача не найдена');
+  }
+
+  if (data.status !== undefined) {
+    // Статус своей подзадачи меняет её ответственный; полный доступ — любой.
+    const isOwnSubtask = found.subtask.responsible_user_id === actorUserId;
+    if (!isOwnSubtask && !canEditDictionaries(actorUserId)) {
+      throw new HttpError(403, 'Статус подзадачи меняет её ответственный');
+    }
+    const updated = setSubtaskStatus(subtaskId, data.status, actorUserId);
+    if (updated.status === 'not_found') throw new HttpError(404, 'Подзадача не найдена');
+  }
+
+  sendJson(res, 200, getSubtaskById(subtaskId).subtask);
 }
 
 /**
@@ -3405,6 +3503,30 @@ export async function handleApiRequest(req, res, url) {
         decodeURIComponent(sdAttachmentItemMatch[1]),
         sessionUser.id,
         url.searchParams.get('download') === '1',
+      );
+      return true;
+    }
+
+    const sdTicketSubtasksMatch = SD_TICKET_SUBTASKS_PATTERN.exec(pathname);
+    if (sdTicketSubtasksMatch) {
+      const ticketId = decodeURIComponent(sdTicketSubtasksMatch[1]);
+      if (req.method === 'GET') {
+        handleListServiceDeskSubtasks(res, ticketId, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateServiceDeskSubtask(req, res, ticketId, sessionUser.id);
+        return true;
+      }
+    }
+
+    const sdSubtaskItemMatch = SD_SUBTASK_ITEM_PATTERN.exec(pathname);
+    if (sdSubtaskItemMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskSubtask(
+        req,
+        res,
+        decodeURIComponent(sdSubtaskItemMatch[1]),
+        sessionUser.id,
       );
       return true;
     }

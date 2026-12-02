@@ -742,6 +742,15 @@ export function ticketTransitions(ticket, actorUserId) {
   return allowedTransitions(ticket, actorUserId);
 }
 
+/** Заявки, где пользователь ответственный: нужны разделу «Мои задачи». */
+export function listTicketsByResponsible(userId) {
+  if (!userId) return [];
+  return getDb()
+    .prepare(`${TICKET_SELECT} WHERE t.responsible_user_id = ?`)
+    .all(userId)
+    .map(toTicketResponse);
+}
+
 /**
  * Взятие заявки в работу: сохраняются поля, назначается ответственный,
  * статус переходит в первый рабочий статус типа.

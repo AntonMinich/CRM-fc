@@ -18,6 +18,8 @@ import type {
   ServiceDeskJournalEntry,
   ServiceDeskProject,
   ServiceDeskRole,
+  ServiceDeskSubtask,
+  ServiceDeskSubtaskDto,
   ServiceDeskTicket,
   ServiceDeskTicketDto,
   ServiceDeskTicketFilters,
@@ -802,4 +804,75 @@ export async function fetchServiceDeskBoard(
     title: column.title,
     items: (column.items ?? []).map(toTicket),
   }));
+}
+
+/** Ответ сервера -> подзадача. */
+function toSubtask(dto: ServiceDeskSubtaskDto): ServiceDeskSubtask {
+  return {
+    id: dto.id,
+    ticketId: dto.ticket_id,
+    title: dto.title,
+    description: dto.description ?? '',
+    responsibleUserId: dto.responsible_user_id,
+    responsibleFullName: dto.responsible_full_name,
+    status: dto.status,
+    statusTitle: dto.status_title,
+    plannedDueAt: dto.planned_due_at ?? null,
+    closedAt: dto.closed_at ?? null,
+    createdAt: dto.created_at,
+    updatedAt: dto.updated_at,
+  };
+}
+
+/** Подзадачи заявки: вместе с признаком права на изменение. */
+export async function fetchServiceDeskSubtasks(
+  ticketId: string,
+  signal?: AbortSignal,
+): Promise<{ items: ServiceDeskSubtask[]; canManage: boolean }> {
+  const dto = await request<{ items: ServiceDeskSubtaskDto[]; can_manage: boolean }>(
+    `/service-desk/tickets/${encodeURIComponent(ticketId)}/subtasks`,
+    { signal },
+  );
+  return { items: (dto.items ?? []).map(toSubtask), canManage: dto.can_manage === true };
+}
+
+/** Создание подзадачи: тема, описание, ответственный и плановый срок. */
+export async function createServiceDeskSubtask(
+  ticketId: string,
+  payload: {
+    title: string;
+    description: string;
+    responsible_user_id: string;
+    planned_due_at: string | null;
+  },
+  signal?: AbortSignal,
+): Promise<ServiceDeskSubtask> {
+  const dto = await request<ServiceDeskSubtaskDto>(
+    `/service-desk/tickets/${encodeURIComponent(ticketId)}/subtasks`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  return toSubtask(dto);
+}
+
+/** Правка подзадачи и смена её статуса. */
+export async function updateServiceDeskSubtask(
+  id: string,
+  payload: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<ServiceDeskSubtask> {
+  const dto = await request<ServiceDeskSubtaskDto>(
+    `/service-desk/subtasks/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  return toSubtask(dto);
 }

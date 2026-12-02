@@ -31,6 +31,7 @@ import type {
   ServiceDeskTicketObserver,
 } from '../../types';
 import { formatFileSize } from '../AttachmentsField/AttachmentsField';
+import { TicketSubtasksBlock } from './TicketSubtasksBlock';
 
 interface TicketDescriptionTabProps {
   ticket: ServiceDeskTicket;
@@ -516,6 +517,8 @@ export function TicketDescriptionTab({ ticket, onChanged }: TicketDescriptionTab
           </dl>
         )}
       </section>
+
+      <TicketSubtasksBlock ticket={ticket} onChanged={onChanged} />
 
       <section className="sd-ticket__block">
         <h3 className="sd-ticket__block-title">Наблюдатели</h3>

@@ -279,3 +279,55 @@ export function validateStatusPayload(body) {
     },
   };
 }
+
+/** Статусы подзадачи. */
+const SUBTASK_STATUSES = ['new', 'in_progress', 'done', 'cancelled'];
+
+/**
+ * Подзадача заявки: тема и ответственный обязательны; при правке передаются
+ * только изменяемые поля.
+ */
+export function validateSubtaskPayload(body, { partial = false } = {}) {
+  const fieldErrors = {};
+  const data = {};
+
+  if (!partial || body.title !== undefined) {
+    const title = asText(body.title).trim();
+    if (title === '') fieldErrors.title = 'Введите тему';
+    else if (title.length > MAX_TICKET_TITLE) {
+      fieldErrors.title = `Не более ${MAX_TICKET_TITLE} символов`;
+    } else data.title = title;
+  }
+
+  if (body.description !== undefined) {
+    const description = asText(body.description).trim();
+    if (description.length > 2000) fieldErrors.description = 'Не более 2000 символов';
+    else data.description = description;
+  }
+
+  if (!partial || body.responsible_user_id !== undefined) {
+    const responsible = asText(body.responsible_user_id).trim();
+    if (responsible === '') fieldErrors.responsible_user_id = 'Выберите ответственного';
+    else data.responsibleUserId = responsible;
+  }
+
+  if (body.status !== undefined) {
+    const status = asText(body.status).trim();
+    if (!SUBTASK_STATUSES.includes(status)) fieldErrors.status = 'Неизвестный статус';
+    else data.status = status;
+  }
+
+  if (body.planned_due_at !== undefined) {
+    const raw = asText(body.planned_due_at).trim();
+    if (raw === '') {
+      data.plannedDueAt = null;
+    } else {
+      const time = Date.parse(raw);
+      if (!Number.isFinite(time)) fieldErrors.planned_due_at = 'Укажите дату и время';
+      else data.plannedDueAt = new Date(time).toISOString();
+    }
+  }
+
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data };
+}

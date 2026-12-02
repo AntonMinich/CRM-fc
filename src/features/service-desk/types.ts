@@ -309,6 +309,41 @@ export interface ServiceDeskProject {
   updatedAt: string;
 }
 
+/** Статус подзадачи заявки. */
+export type ServiceDeskSubtaskStatus = 'new' | 'in_progress' | 'done' | 'cancelled';
+
+/** Подзадача заявки. */
+export interface ServiceDeskSubtask {
+  id: string;
+  ticketId: string;
+  title: string;
+  description: string;
+  responsibleUserId: string;
+  responsibleFullName: string;
+  status: ServiceDeskSubtaskStatus;
+  statusTitle: string;
+  plannedDueAt: string | null;
+  closedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Ответ сервера: подзадача. */
+export interface ServiceDeskSubtaskDto {
+  id: string;
+  ticket_id: string;
+  title: string;
+  description: string;
+  responsible_user_id: string;
+  responsible_full_name: string;
+  status: ServiceDeskSubtaskStatus;
+  status_title: string;
+  planned_due_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 /** Фильтры списка заявок. */
 export interface ServiceDeskTicketFilters {
   search: string;
