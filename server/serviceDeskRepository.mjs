@@ -159,6 +159,33 @@ export function updateDirection(id, patch, userId) {
   return { status: 'ok', direction: getDirection(id) };
 }
 
+/** Удаление направления вместе с его шаблонами: заявки направления запрещают удаление. */
+export function deleteDirection(id, userId) {
+  const current = getDirection(id);
+  if (!current) return { status: 'not_found' };
+  const requests = directionRequestsCount(id);
+  if (requests > 0) return { status: 'has_requests', requests };
+
+  const db = getDb();
+  db.exec('BEGIN');
+  try {
+    db.prepare('DELETE FROM sd_templates WHERE direction_id = ?').run(id);
+    db.prepare('DELETE FROM sd_directions WHERE id = ?').run(id);
+    insertDictionaryLog(db, {
+      entity: 'direction',
+      entityId: id,
+      userId,
+      action: 'delete',
+      description: `Удалено направление «${current.title}»`,
+    });
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { status: 'ok' };
+}
+
 /** Новый порядок направлений: перетаскивание строк в настройках. */
 export function reorderDirections(ids, userId) {
   const db = getDb();

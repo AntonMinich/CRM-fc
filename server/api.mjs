@@ -276,6 +276,7 @@ import {
   createDirection,
   createRequest,
   createTemplate,
+  deleteDirection,
   getDirection,
   getRequest,
   getRequestFile,
@@ -622,6 +623,17 @@ async function handleReorderServiceDeskDirections(req, res, actorUserId) {
     throw new HttpError(422, 'Проверьте заполнение полей', { ids: 'Передайте порядок направлений' });
   }
   sendJson(res, 200, { items: reorderDirections(ids, actorUserId) });
+}
+
+/** Удаление направления: заявки направления удалить не дают. */
+function handleDeleteServiceDeskDirection(res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const result = deleteDirection(id, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Направление не найдено');
+  if (result.status === 'has_requests') {
+    throw new HttpError(409, `Нельзя удалить направление: заявок — ${result.requests}`);
+  }
+  sendJson(res, 200, { ok: true });
 }
 
 /** Добавление шаблона направления. */
@@ -2703,6 +2715,15 @@ export async function handleApiRequest(req, res, url) {
     if (sdDirectionItemMatch && req.method === 'PATCH') {
       await handleUpdateServiceDeskDirection(
         req,
+        res,
+        decodeURIComponent(sdDirectionItemMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    if (sdDirectionItemMatch && req.method === 'DELETE') {
+      handleDeleteServiceDeskDirection(
         res,
         decodeURIComponent(sdDirectionItemMatch[1]),
         sessionUser.id,

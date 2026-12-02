@@ -29,6 +29,77 @@
   min-width: 150px;
 }
 
+/* Набор иконок направления: 30 плиток, по 10 в ряд. */
+.sd-settings__icons {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: repeat(10, 34px);
+  gap: 6px;
+}
+
+.sd-settings__icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.sd-settings__icon-button:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.sd-settings__icon-button--active {
+  border-color: var(--accent);
+  background-color: var(--nav-active-bg, rgba(53, 90, 199, 0.16));
+  color: var(--text-primary);
+}
+
+/* Кнопки строки направления: изменить, деактивировать и удалить — справа. */
+.sd-settings__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.sd-settings__remove {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sd-settings__remove:hover {
+  border-color: #c0392b;
+  color: #c0392b;
+}
+
+/* Подтверждение удаления направления. */
+.sd-settings__confirm {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
 .sd-settings__lists {
   display: flex;
   gap: 16px;
@@ -38,6 +109,11 @@
 .sd-settings__column {
   flex: 1 1 0;
   min-width: 0;
+  /* Полупрозрачная поверхность как у таблицы «Комитеты»: отпечаток виден под ней. */
+  padding: 12px 14px;
+  background-color: var(--clients-surface);
+  border: 1px solid var(--clients-surface-border);
+  border-radius: 12px;
 }
 
 .sd-settings__heading {

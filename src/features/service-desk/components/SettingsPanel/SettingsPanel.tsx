@@ -10,6 +10,7 @@ import {
   ServiceDeskApiError,
   createServiceDeskDirection,
   createServiceDeskTemplate,
+  deleteServiceDeskDirection,
   fetchServiceDeskDirections,
   reorderServiceDeskDirections,
   reorderServiceDeskTemplates,
@@ -39,6 +40,8 @@ export function SettingsPanel() {
 
   const [form, setForm] = useState<DirectionForm | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  /** Направление, у которого подтверждают удаление. */
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [newTemplate, setNewTemplate] = useState('');
   const [templateErrors, setTemplateErrors] = useState<Record<string, string>>({});
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
@@ -113,6 +116,15 @@ export function SettingsPanel() {
       'Не удалось изменить активность направления',
       'is_active',
     );
+  };
+
+  /** Удаление направления вместе с шаблонами: заявки направления запрещают удаление. */
+  const removeDirection = (direction: ServiceDeskDirection) => {
+    void run(async () => {
+      await deleteServiceDeskDirection(direction.id);
+      setConfirmDeleteId(null);
+      if (selectedId === direction.id) setSelectedId('');
+    }, 'Не удалось удалить направление', 'is_active');
   };
 
   /** Перестановка направлений перетаскиванием. */
@@ -230,19 +242,24 @@ export function SettingsPanel() {
             maxLength={300}
             disabled={busy}
           />
-          <select
-            className="dictionaries__input sd-settings__icon-select"
-            value={form.icon}
-            onChange={(event) => setForm({ ...form, icon: event.target.value })}
-            aria-label="Иконка направления"
-            disabled={busy}
-          >
+          <div className="sd-settings__icons" role="group" aria-label="Иконка направления">
             {DIRECTION_ICONS.map((item) => (
-              <option key={item.key} value={item.key}>
-                {item.label}
-              </option>
+              <button
+                key={item.key}
+                type="button"
+                className={`sd-settings__icon-button${
+                  form.icon === item.key ? ' sd-settings__icon-button--active' : ''
+                }`}
+                title={item.label}
+                aria-label={item.label}
+                aria-pressed={form.icon === item.key}
+                onClick={() => setForm({ ...form, icon: item.key })}
+                disabled={busy}
+              >
+                {item.render()}
+              </button>
             ))}
-          </select>
+          </div>
           <button
             type="button"
             className="dictionaries__button"
@@ -294,34 +311,77 @@ export function SettingsPanel() {
                 <span className="sd-settings__badge">
                   {direction.isActive ? 'активно' : 'неактивно'}
                 </span>
-                <button
-                  type="button"
-                  className="dictionaries__button dictionaries__button--ghost"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setFormErrors({});
-                    setForm({
-                      id: direction.id,
-                      title: direction.title,
-                      description: direction.description,
-                      icon: direction.icon,
-                    });
-                  }}
-                  disabled={busy}
-                >
-                  Изменить
-                </button>
-                <button
-                  type="button"
-                  className="dictionaries__button dictionaries__button--ghost"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    toggleDirection(direction);
-                  }}
-                  disabled={busy}
-                >
-                  {direction.isActive ? 'Деактивировать' : 'Активировать'}
-                </button>
+                <span className="sd-settings__actions">
+                  <button
+                    type="button"
+                    className="dictionaries__button dictionaries__button--ghost"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setFormErrors({});
+                      setForm({
+                        id: direction.id,
+                        title: direction.title,
+                        description: direction.description,
+                        icon: direction.icon,
+                      });
+                    }}
+                    disabled={busy}
+                  >
+                    Изменить
+                  </button>
+                  <button
+                    type="button"
+                    className="dictionaries__button dictionaries__button--ghost"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggleDirection(direction);
+                    }}
+                    disabled={busy}
+                  >
+                    {direction.isActive ? 'Деактивировать' : 'Активировать'}
+                  </button>
+                  <button
+                    type="button"
+                    className="sd-settings__remove"
+                    title="Удалить направление"
+                    aria-label={`Удалить направление: ${direction.title}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setConfirmDeleteId(direction.id);
+                    }}
+                    disabled={busy}
+                  >
+                    ×
+                  </button>
+                </span>
+
+                {confirmDeleteId === direction.id ? (
+                  <span className="sd-settings__confirm" role="alert">
+                    <span>Удалить направление «{direction.title}»?</span>
+                    <button
+                      type="button"
+                      className="dictionaries__button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        removeDirection(direction);
+                      }}
+                      disabled={busy}
+                    >
+                      Удалить
+                    </button>
+                    <button
+                      type="button"
+                      className="dictionaries__button dictionaries__button--ghost"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setConfirmDeleteId(null);
+                      }}
+                      disabled={busy}
+                    >
+                      Отмена
+                    </button>
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

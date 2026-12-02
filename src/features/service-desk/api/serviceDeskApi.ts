@@ -187,6 +187,17 @@ export async function reorderServiceDeskDirections(
   });
 }
 
+/** Удаление направления вместе с шаблонами: заявки направления удалить не дают. */
+export async function deleteServiceDeskDirection(
+  id: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await request(`/service-desk/directions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    signal,
+  });
+}
+
 /** Добавление шаблона направления. */
 export async function createServiceDeskTemplate(
   directionId: string,
