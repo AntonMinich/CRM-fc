@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import { useAuth } from '../../../auth/AuthContext';
+import { DealOverlay } from '../../../crm/components/DealOverlay/DealOverlay';
 import { CommitteeChat } from './CommitteeChat';
 import { CommitteeVotesList } from './CommitteeVotesList';
 import {
@@ -92,6 +93,8 @@ export function CommitteeCardModal({
   });
   const [chatBusy, setChatBusy] = useState<CommitteeChatName | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
+  /** Карточка сделки открывается поверх карточки комитета. */
+  const [dealOpen, setDealOpen] = useState(false);
 
   // Нативный <dialog>: открытие и закрытие окна.
   useEffect(() => {
@@ -361,6 +364,15 @@ export function CommitteeCardModal({
                   </div>
                 ))}
               </dl>
+              <div className="committee-card__actions">
+                <button
+                  type="button"
+                  className="client-button client-button--secondary"
+                  onClick={() => setDealOpen(true)}
+                >
+                  Открыть сделку
+                </button>
+              </div>
             </section>
 
             <section className="committee-card__section client-field--span-6">
@@ -623,6 +635,12 @@ export function CommitteeCardModal({
           </div>
         </>
       ) : null}
+
+      {/* Карточка сделки открывается поверх карточки комитета. */}
+      <DealOverlay
+        dealId={dealOpen && committee ? committee.dealId : null}
+        onClose={() => setDealOpen(false)}
+      />
     </dialog>
   );
 }

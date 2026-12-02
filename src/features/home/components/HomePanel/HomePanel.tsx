@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useAuth } from '../../../auth/AuthContext';
+import { InfoIcon } from '../../../../components/icons/InfoIcon';
 import { DealOverlay } from '../../../crm/components/DealOverlay/DealOverlay';
 import { typeLabel } from '../../../interactions/config/interactionFields';
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
@@ -230,20 +231,20 @@ export function HomePanel() {
         </section>
 
         {hasCrmAccess ? (
-          <section
-            className="home-block"
-            aria-label="Сделки без движения"
-            title="Сюда попадают сделки без изменений (правок, смены этапа, записей истории) более 24 часов"
-          >
+          <section className="home-block" aria-label="Сделки без движения">
             <h3 className="home-block__title">
               <span className="home-block__name">
                 Сделки без движения
                 <span className="home-block__info" aria-hidden="true">
-                  ⓘ
+                  <InfoIcon />
                 </span>
               </span>
               <span className="home-block__count">{deals.length} шт.</span>
             </h3>
+            <span className="home-block__tip" role="note">
+              Сюда попадают сделки без изменений (правок, смены этапа, записей истории) более 24
+              часов
+            </span>
             <div className="home-block__body">
               {deals.map((deal) => (
                 <button

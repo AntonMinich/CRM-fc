@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 
 import { SECTIONS } from '../../app/navigation';
+import { useAuth } from '../../features/auth/AuthContext';
 import { NavigationItem } from '../NavigationItem/NavigationItem';
 import './Sidebar.css';
 
@@ -13,6 +14,13 @@ const LOGO_ALT = 'Fincode — лизинг, который всегда рядо
  * только тёмный вариант логотипа.
  */
 export function Sidebar() {
+  const { user } = useAuth();
+  // Без доступа к CRM раздел не показывается в меню.
+  const sections =
+    user && !user.hasCrmAccess
+      ? SECTIONS.filter((section) => section.id !== 'crm')
+      : SECTIONS;
+
   return (
     <div className="sidebar">
       <div className="sidebar__scroll">
@@ -29,7 +37,7 @@ export function Sidebar() {
 
         <nav className="sidebar__nav" aria-label="Основные разделы">
           <ul className="sidebar__nav-list">
-            {SECTIONS.map((section) => (
+            {sections.map((section) => (
               <li key={section.id}>
                 <NavigationItem section={section} />
               </li>
