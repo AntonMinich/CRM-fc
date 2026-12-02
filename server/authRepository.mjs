@@ -98,13 +98,14 @@ export function seedInitialUsers() {
   }
 }
 
-/** Пользователь для интерфейса: только идентификатор, логин и ФИО. */
+/** Пользователь для интерфейса: идентификатор, логин, ФИО и признак Service Desk. */
 function toAuthUser(row) {
   return {
     id: row.id,
     login: row.login,
     full_name: buildFullName(row),
     has_crm_access: row.has_crm_access !== 0,
+    sd_role: row.sd_role ?? 'none',
   };
 }
 
@@ -114,7 +115,7 @@ function findUserByLogin(login) {
   if (normalized === '') return null;
   const row = getDb()
     .prepare(
-      `SELECT id, last_name, first_name, middle_name, login, password_hash, has_crm_access
+      `SELECT id, last_name, first_name, middle_name, login, password_hash, has_crm_access, sd_role
          FROM users
         WHERE login = ? COLLATE NOCASE`,
     )
@@ -146,7 +147,7 @@ export function findSessionUser(token) {
   if (!token) return null;
   const row = getDb()
     .prepare(
-      `SELECT u.id, u.last_name, u.first_name, u.middle_name, u.login, u.has_crm_access
+      `SELECT u.id, u.last_name, u.first_name, u.middle_name, u.login, u.has_crm_access, u.sd_role
          FROM sessions s
          JOIN users u ON u.id = s.user_id
         WHERE s.token = ?`,

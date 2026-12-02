@@ -87,7 +87,7 @@ export function listUsers({ onlySelectable = false } = {}) {
   const where = onlySelectable ? 'WHERE selectable_as_responsible = 1' : '';
   return getDb()
     .prepare(
-      `SELECT id, last_name, first_name, middle_name
+      `SELECT id, last_name, first_name, middle_name, sd_role
          FROM users
          ${where}
         ORDER BY last_name, first_name, id`,
@@ -99,6 +99,7 @@ export function listUsers({ onlySelectable = false } = {}) {
       first_name: row.first_name,
       middle_name: row.middle_name ?? null,
       full_name: buildFullName(row),
+      sd_role: row.sd_role ?? 'none',
     }));
 }
 

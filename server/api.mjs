@@ -214,6 +214,12 @@ import {
 } from './dictionariesRepository.mjs';
 import { validateDictionaryValue } from './dictionariesValidation.mjs';
 import {
+  SERVICE_DESK_ROLES,
+  listServiceDeskUsers,
+  setServiceDeskRole,
+} from './serviceDeskRepository.mjs';
+import { canEditDictionaries } from './serviceDeskAccess.mjs';
+import {
   createVehicleMark,
   createVehicleModel,
   deleteVehicleMark,
@@ -336,6 +342,10 @@ const DEAL_DOCUMENT_PDF_PATTERN = /^\/api\/deals\/([^/]+)\/documents\/([^/]+)\.p
 /** Справочники: значения справочника и отдельное значение. */
 const DICTIONARY_VALUES_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values$/;
 const DICTIONARY_VALUE_ITEM_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values\/([^/]+)$/;
+
+/** Service Desk: пользователи с признаком и отдельный пользователь. */
+const SERVICE_DESK_USERS_PATTERN = /^\/api\/service-desk\/users$/;
+const SERVICE_DESK_USER_ITEM_PATTERN = /^\/api\/service-desk\/users\/([^/]+)$/;
 
 /** Справочник марок и моделей предмета лизинга. */
 const VEHICLE_MARKS_PATTERN = /^\/api\/vehicle-marks$/;
@@ -499,6 +509,29 @@ function handleCurrentUser(req, res) {
 function handleListUsers(url, res) {
   // Ответственным может быть любой пользователь справочника: жёсткого списка нет.
   sendJson(res, 200, { items: listUsers({ onlySelectable: false }) });
+}
+
+/** Список пользователей с признаком «Service Desk»: только полный доступ. */
+function handleListServiceDeskUsers(res, actorUserId) {
+  if (!canEditDictionaries(actorUserId)) {
+    throw new HttpError(403, 'Нет доступа к настройкам Service Desk');
+  }
+  sendJson(res, 200, { items: listServiceDeskUsers() });
+}
+
+/** Смена признака «Service Desk» пользователя: только полный доступ. */
+async function handleUpdateServiceDeskUser(req, res, userId, actorUserId) {
+  if (!canEditDictionaries(actorUserId)) {
+    throw new HttpError(403, 'Нет доступа к настройкам Service Desk');
+  }
+  const body = await readJsonBody(req);
+  const role = typeof body.sd_role === 'string' ? body.sd_role : '';
+  if (!SERVICE_DESK_ROLES.includes(role)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { sd_role: 'Выберите значение' });
+  }
+  const updated = setServiceDeskRole(userId, role);
+  if (!updated) throw new HttpError(404, 'Пользователь не найден');
+  sendJson(res, 200, updated);
 }
 
 /**
@@ -2424,6 +2457,22 @@ export async function handleApiRequest(req, res, url) {
     }
     if (pathname === '/api/users' && req.method === 'GET') {
       handleListUsers(url, res);
+      return true;
+    }
+    // Service Desk: настройки раздела — только «Полный доступ».
+    if (SERVICE_DESK_USERS_PATTERN.test(pathname) && req.method === 'GET') {
+      handleListServiceDeskUsers(res, sessionUser.id);
+      return true;
+    }
+
+    const serviceDeskUserMatch = SERVICE_DESK_USER_ITEM_PATTERN.exec(pathname);
+    if (serviceDeskUserMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskUser(
+        req,
+        res,
+        decodeURIComponent(serviceDeskUserMatch[1]),
+        sessionUser.id,
+      );
       return true;
     }
     if (pathname === '/api/clients' && req.method === 'GET') {
