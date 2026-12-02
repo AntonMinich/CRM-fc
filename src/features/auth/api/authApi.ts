@@ -13,12 +13,15 @@ export interface AuthUser {
   id: string;
   login: string;
   fullName: string;
+  /** Доступ к странице CRM: без него пункт меню и раздел скрыты. */
+  hasCrmAccess: boolean;
 }
 
 interface AuthUserDto {
   id: string;
   login: string;
   full_name: string;
+  has_crm_access: boolean;
 }
 
 /** Ошибка обращения к API аутентификации. */
@@ -33,7 +36,12 @@ export class AuthError extends Error {
 }
 
 function toUser(dto: AuthUserDto): AuthUser {
-  return { id: dto.id, login: dto.login, fullName: dto.full_name };
+  return {
+    id: dto.id,
+    login: dto.login,
+    fullName: dto.full_name,
+    hasCrmAccess: dto.has_crm_access === true,
+  };
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {

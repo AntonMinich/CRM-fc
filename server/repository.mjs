@@ -107,6 +107,20 @@ export function listResponsibleUsers() {
   return listUsers({ onlySelectable: true });
 }
 
+/** Пользователь справочника по идентификатору: ФИО и доступ к странице CRM. */
+export function getUserById(id) {
+  const row = getDb()
+    .prepare('SELECT id, last_name, first_name, middle_name, has_crm_access FROM users WHERE id = ?')
+    .get(id);
+  return row
+    ? {
+        id: row.id,
+        full_name: buildFullName(row),
+        has_crm_access: row.has_crm_access !== 0,
+      }
+    : null;
+}
+
 /**
  * Ответственный существует среди пользователей: ответственным может быть любой
  * пользователь справочника, а не только отмеченный флагом.

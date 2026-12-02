@@ -3,11 +3,13 @@
  * Открывается из раздела «Мои задачи» и из всплывающей карточки взаимодействия.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import type { ResponsibleUser } from '../../../clients/types';
+import { fetchDealOptions } from '../../../crm/api/dealsApi';
+import { SearchSelect } from '../../../crm/components/SearchSelect/SearchSelect';
 import type { Interaction } from '../../../interactions/types';
 import {
   counterpartyOf,
@@ -28,6 +30,12 @@ interface TaskModalProps {
   preset?: { title?: string; description?: string } | null;
   onClose: () => void;
   onCreated: (task?: Task) => void;
+}
+
+/** Сделка для поля «Предмет взаимодействия»: идентификатор и наименование. */
+interface DealOption {
+  id: string;
+  title: string;
 }
 
 /** Название по умолчанию: «Отразить результат встречи с <Контрагент>». */
@@ -54,6 +62,7 @@ export function TaskModal({
   const [due, setDue] = useState(defaultDue);
   const [description, setDescription] = useState('');
   const [responsible, setResponsible] = useState('');
+  const [dealOption, setDealOption] = useState<DealOption | null>(null);
   const [users, setUsers] = useState<ResponsibleUser[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -83,6 +92,7 @@ export function TaskModal({
     setDue(defaultDue());
     setDescription(interaction ? '' : (preset?.description ?? ''));
     setResponsible(interaction?.responsibleUserId ?? '');
+    setDealOption(null);
     setErrors({});
     setFormError(null);
     setSubmitting(false);
@@ -105,6 +115,12 @@ export function TaskModal({
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
+
+  /** Варианты поля «Предмет взаимодействия»: поиск по сделкам выполняет сервер. */
+  const loadDealOptions = useCallback(async (search: string, signal?: AbortSignal) => {
+    const deals = await fetchDealOptions(search, signal);
+    return deals.slice(0, 20).map((deal) => ({ id: deal.id, title: deal.title }));
+  }, []);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -142,6 +158,7 @@ export function TaskModal({
         description: trimmedDescription === '' ? null : trimmedDescription,
         ...(responsible ? { responsible_user_id: responsible } : {}),
         ...(interaction ? { interaction_id: interaction.id } : {}),
+        deal_id: dealOption?.id ?? null,
       }).then(onCreated);
     } catch (error) {
       if (error instanceof TaskApiError && error.fieldErrors) {
@@ -250,6 +267,24 @@ export function TaskModal({
               </select>
             </label>
           )}
+
+          <label className="client-field client-field--span-6" htmlFor="task-deal">
+            <span className="client-field__label">Предмет взаимодействия</span>
+            <span className={controlClass('dealId', ' field-error-tip__control--search')}>
+              <SearchSelect<DealOption>
+                id="task-deal"
+                value={dealOption}
+                placeholder="Наименование сделки или клиент"
+                ariaLabel="Предмет взаимодействия"
+                getKey={(item) => item.id}
+                getLabel={(item) => item.title}
+                loadOptions={loadDealOptions}
+                disabled={submitting}
+                invalid={Boolean(errors.dealId)}
+                onSelect={setDealOption}
+              />
+            </span>
+          </label>
 
           <label className="client-field client-field--span-6" htmlFor="task-description">
             <span className="client-field__label">Описание</span>

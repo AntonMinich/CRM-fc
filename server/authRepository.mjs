@@ -45,6 +45,8 @@ const INITIAL_USERS = [
     middle_name: 'Владимирович',
     login: 'dikan',
     password: '444444',
+    /** Доступ к странице CRM выключен: сделки доступны через комитет и задачи. */
+    crm_access: false,
   },
   {
     id: 'usr-morozov-artem-aleksandrovich',
@@ -71,8 +73,8 @@ export function seedInitialUsers() {
     if (!existing) {
       db.prepare(
         `INSERT INTO users
-           (id, last_name, first_name, middle_name, selectable_as_responsible, created_at, login, password_hash)
-         VALUES (?, ?, ?, ?, 0, ?, ?, ?)`,
+           (id, last_name, first_name, middle_name, selectable_as_responsible, created_at, login, password_hash, has_crm_access)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)`,
       ).run(
         user.id,
         user.last_name,
@@ -81,6 +83,7 @@ export function seedInitialUsers() {
         now,
         user.login,
         hashPassword(user.password),
+        user.crm_access === false ? 0 : 1,
       );
       continue;
     }
@@ -101,6 +104,7 @@ function toAuthUser(row) {
     id: row.id,
     login: row.login,
     full_name: buildFullName(row),
+    has_crm_access: row.has_crm_access !== 0,
   };
 }
 
@@ -110,7 +114,7 @@ function findUserByLogin(login) {
   if (normalized === '') return null;
   const row = getDb()
     .prepare(
-      `SELECT id, last_name, first_name, middle_name, login, password_hash
+      `SELECT id, last_name, first_name, middle_name, login, password_hash, has_crm_access
          FROM users
         WHERE login = ? COLLATE NOCASE`,
     )
@@ -142,7 +146,7 @@ export function findSessionUser(token) {
   if (!token) return null;
   const row = getDb()
     .prepare(
-      `SELECT u.id, u.last_name, u.first_name, u.middle_name, u.login
+      `SELECT u.id, u.last_name, u.first_name, u.middle_name, u.login, u.has_crm_access
          FROM sessions s
          JOIN users u ON u.id = s.user_id
         WHERE s.token = ?`,

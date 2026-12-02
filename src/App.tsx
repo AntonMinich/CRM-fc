@@ -11,6 +11,7 @@ import { InteractionsTab } from './pages/crm/InteractionsTab';
 import { SuppliersTab } from './pages/crm/SuppliersTab';
 import CommitteesPage from './pages/CommitteesPage';
 import DictionariesPage from './pages/DictionariesPage';
+import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
 import NotesPage from './pages/NotesPage';
 import ServiceDeskPage from './pages/ServiceDeskPage';
@@ -38,6 +39,13 @@ function LoginRoute() {
   return <LoginPage />;
 }
 
+/** Раздел CRM доступен только при наличии доступа: иначе — на «Главную». */
+function CrmRoute() {
+  const { user } = useAuth();
+  if (user && !user.hasCrmAccess) return <Navigate to={DEFAULT_SECTION_PATH} replace />;
+  return <CrmPage />;
+}
+
 /**
  * Маршруты приложения.
  *
@@ -63,7 +71,8 @@ export default function App() {
         <Route path="/login" element={<LoginRoute />} />
         <Route element={<RequireAuth />}>
           <Route path="/" element={<Navigate to={DEFAULT_SECTION_PATH} replace />} />
-          <Route path="/crm" element={<CrmPage />}>
+          <Route path="/home" element={<HomePage />} />
+          <Route path="/crm" element={<CrmRoute />}>
             <Route index element={<Navigate to="deals" replace />} />
             <Route path="deals" element={<DealsTab />} />
             <Route path="clients" element={<ClientsTab />} />

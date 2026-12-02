@@ -1,6 +1,13 @@
 /** Разделы оболочки: CRM, Service Desk, «Мои задачи» и «Мои заметки». */
 
-export type SectionId = 'crm' | 'service-desk' | 'tasks' | 'notes' | 'committees' | 'dictionaries';
+export type SectionId =
+  | 'home'
+  | 'crm'
+  | 'service-desk'
+  | 'tasks'
+  | 'notes'
+  | 'committees'
+  | 'dictionaries';
 
 export interface Section {
   id: SectionId;
@@ -13,6 +20,7 @@ export interface Section {
 }
 
 export const SECTIONS: readonly Section[] = [
+  { id: 'home', path: '/home', label: 'Главная', title: 'Главная' },
   { id: 'crm', path: '/crm', label: 'CRM', title: 'CRM' },
   { id: 'service-desk', path: '/service-desk', label: 'Service Desk', title: 'Service Desk' },
   { id: 'tasks', path: '/tasks', label: 'Мои задачи', title: 'Мои задачи' },
@@ -21,8 +29,8 @@ export const SECTIONS: readonly Section[] = [
   { id: 'dictionaries', path: '/dictionaries', label: 'Справочники', title: 'Справочники' },
 ];
 
-/** Корень приложения ведёт в CRM. */
-export const DEFAULT_SECTION_PATH = '/crm';
+/** Корень приложения ведёт на «Главную». */
+export const DEFAULT_SECTION_PATH = '/home';
 
 export function getSection(id: SectionId): Section {
   const section = SECTIONS.find((item) => item.id === id);

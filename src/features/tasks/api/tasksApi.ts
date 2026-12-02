@@ -86,6 +86,8 @@ function toTask(dto: TaskDto): Task {
     counterpartyType: dto.counterparty_type ?? null,
     counterpartyId: dto.counterparty_id ?? null,
     counterpartyName: dto.counterparty_name ?? null,
+    dealId: dto.deal_id ?? null,
+    dealTitle: dto.deal_title ?? null,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
   };
@@ -108,6 +110,8 @@ function toAgendaItem(dto: AgendaItemDto): AgendaItem {
     counterpartyName: dto.counterparty_name ?? null,
     counterpartyType: dto.counterparty_type ?? null,
     counterpartyId: dto.counterparty_id ?? null,
+    dealId: dto.deal_id ?? null,
+    dealTitle: dto.deal_title ?? null,
     interactionId: dto.interaction_id ?? null,
     committeeId: dto.committee_id ?? null,
     isDone: dto.status_view === 'done',
@@ -209,6 +213,8 @@ export interface TaskRequestPayload {
   description?: string | null;
   responsible_user_id?: string;
   interaction_id?: string | null;
+  /** Предмет взаимодействия задачи: необязательная сделка. */
+  deal_id?: string | null;
 }
 
 /** Создание задачи. */
@@ -249,7 +255,7 @@ export async function fetchTask(id: string, signal?: AbortSignal): Promise<Task>
 /** Правка задачи: название, срок и описание. Выполненная задача не меняется. */
 export async function updateTask(
   id: string,
-  payload: Pick<TaskRequestPayload, 'title' | 'due_at' | 'description'>,
+  payload: Pick<TaskRequestPayload, 'title' | 'due_at' | 'description' | 'deal_id'>,
   signal?: AbortSignal,
 ): Promise<Task> {
   const dto = await request<TaskDto>(`/tasks/${encodeURIComponent(id)}`, {

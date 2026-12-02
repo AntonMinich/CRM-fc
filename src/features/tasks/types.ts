@@ -39,6 +39,9 @@ export interface TaskDto {
   counterparty_type: 'client' | 'supplier' | null;
   counterparty_id: string | null;
   counterparty_name: string | null;
+  /** Предмет взаимодействия задачи: связанная сделка. */
+  deal_id: string | null;
+  deal_title: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -85,6 +88,9 @@ export interface Task {
   counterpartyType: 'client' | 'supplier' | null;
   counterpartyId: string | null;
   counterpartyName: string | null;
+  /** Предмет взаимодействия задачи: связанная сделка. */
+  dealId: string | null;
+  dealTitle: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -107,6 +113,9 @@ export interface AgendaItem {
   counterpartyName: string | null;
   counterpartyType: 'client' | 'supplier' | null;
   counterpartyId: string | null;
+  /** Предмет взаимодействия задачи: связанная сделка. */
+  dealId: string | null;
+  dealTitle: string | null;
   interactionId: string | null;
   /** Комитет, по которому поставлена задача: даёт тег «Комитет». */
   committeeId: string | null;

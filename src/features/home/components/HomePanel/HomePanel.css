@@ -1,0 +1,133 @@
+/* «Главная»: шапка с приветствием и блоки в рамках, как таблица клиентов. */
+
+.home {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  height: 100%;
+  min-height: 0;
+  padding: var(--crm-toolbar-padding-top) var(--crm-toolbar-padding-x) var(--crm-toolbar-gap);
+}
+
+.home__header {
+  flex: none;
+}
+
+.home__greeting {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.home__datetime {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+/* Блоки: две колонки, строки делят доступную высоту. */
+.home__blocks {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 20px;
+}
+
+/* Рамка блока — как у обёртки таблицы клиентов (.client-table-wrap). */
+.home-block {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--clients-surface-border);
+  border-radius: 12px;
+  background-color: var(--clients-surface);
+  overflow: hidden;
+}
+
+/* Заголовок блока остаётся на месте: прокручивается только содержимое. */
+.home-block__title {
+  flex: none;
+  margin: 0;
+  padding: var(--table-cell-padding-y) var(--table-cell-padding-x);
+  border-bottom: 1px solid var(--clients-surface-border);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.home-block__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 8px;
+}
+
+.home-block__subtitle {
+  margin: 2px 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.home-block__empty {
+  margin: 0;
+  padding: 18px 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.home-row {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+  background-color: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.home-row:hover {
+  background-color: var(--nav-hover-bg);
+}
+
+.home-row__title {
+  font-size: 14px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.home-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.home-row__late {
+  color: var(--error-text);
+}
+
+.home-row__deal {
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .home__blocks {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(180px, auto);
+  }
+}

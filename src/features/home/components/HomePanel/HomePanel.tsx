@@ -1,0 +1,258 @@
+/**
+ * «Главная»: приветствие с ФИО, текущие дата и время, блоки задач, комитетов,
+ * взаимодействий на сегодня и сделок без движения. Данные отбираются по
+ * текущему пользователю на сервере; обновление при открытии страницы и при
+ * возврате на вкладку браузера.
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+
+import { useAuth } from '../../../auth/AuthContext';
+import { DealOverlay } from '../../../crm/components/DealOverlay/DealOverlay';
+import { typeLabel } from '../../../interactions/config/interactionFields';
+import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
+import { CommitteeCardModal } from '../../../committees/components/CommitteeCardModal/CommitteeCardModal';
+import {
+  InteractionOverlay,
+  TaskCardModal,
+} from '../../../tasks/components/TaskCardModal/TaskCardModal';
+import {
+  fetchHomeCommittees,
+  fetchHomeDeals,
+  fetchHomeInteractions,
+  fetchHomeTasks,
+  type HomeCommittee,
+  type HomeDeal,
+  type HomeInteraction,
+  type HomeTask,
+} from '../../api/homeApi';
+import './HomePanel.css';
+
+/** Обновление времени в шапке — раз в минуту. */
+const CLOCK_MS = 60 * 1000;
+
+const pad = (value: number) => String(value).padStart(2, '0');
+
+/** Календарный ключ даты в часовом поясе пользователя. */
+function dayKey(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Дата и время для шапки: «вторник, 2 декабря 2026, 14:30». */
+function formatClock(date: Date): string {
+  return date.toLocaleString('ru-RU', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function HomePanel() {
+  const { user } = useAuth();
+  const [now, setNow] = useState(() => new Date());
+  const [tasks, setTasks] = useState<HomeTask[]>([]);
+  const [committees, setCommittees] = useState<HomeCommittee[]>([]);
+  const [committeesVisible, setCommitteesVisible] = useState(false);
+  const [interactions, setInteractions] = useState<HomeInteraction[]>([]);
+  const [deals, setDeals] = useState<HomeDeal[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  /** Открытые поверх «Главной»: задача, комитет, взаимодействие и сделка. */
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [committeeId, setCommitteeId] = useState<string | null>(null);
+  const [interactionId, setInteractionId] = useState<string | null>(null);
+  const [dealId, setDealId] = useState<string | null>(null);
+
+  // Часы обновляются раз в минуту.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), CLOCK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const hasCrmAccess = user?.hasCrmAccess === true;
+
+  /** Загрузка всех блоков: отбор по пользователю выполняется на сервере. */
+  const reload = useCallback(
+    async (signal?: AbortSignal) => {
+      const [taskList, committeePage, interactionList, dealList] = await Promise.all([
+        fetchHomeTasks(signal).catch(() => []),
+        fetchHomeCommittees(signal).catch(() => ({ visible: false, items: [] })),
+        fetchHomeInteractions(signal).catch(() => []),
+        hasCrmAccess ? fetchHomeDeals(signal).catch(() => []) : Promise.resolve([]),
+      ]);
+      if (signal?.aborted) return;
+      setTasks(taskList);
+      setCommitteesVisible(committeePage.visible);
+      setCommittees(committeePage.items);
+      setInteractions(interactionList);
+      setDeals(dealList);
+      setLoaded(true);
+    },
+    [hasCrmAccess],
+  );
+
+  // Загрузка при открытии страницы и при возврате на вкладку браузера.
+  useEffect(() => {
+    const controller = new AbortController();
+    void reload(controller.signal);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void reload();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      controller.abort();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [reload]);
+
+  const today = dayKey(now);
+  const dueToday = (task: HomeTask) => dayKey(new Date(task.due_at)) === today;
+  const todayTasks = tasks.filter(dueToday);
+  const otherTasks = tasks.filter((task) => !dueToday(task));
+
+  return (
+    <div className="home">
+      <header className="home__header">
+        <h2 className="home__greeting">Здравствуйте, {user?.fullName ?? ''}!</h2>
+        <p className="home__datetime">{formatClock(now)}</p>
+      </header>
+
+      <div className="home__blocks">
+        <section className="home-block" aria-label="Задачи">
+          <h3 className="home-block__title">Задачи</h3>
+          <div className="home-block__body">
+            {todayTasks.length > 0 ? (
+              <>
+                <p className="home-block__subtitle">На сегодня</p>
+                {todayTasks.map((task) => (
+                  <TaskRow key={task.id} task={task} onOpen={setTaskId} />
+                ))}
+              </>
+            ) : null}
+            {otherTasks.length > 0 ? (
+              <>
+                {todayTasks.length > 0 ? <p className="home-block__subtitle">Остальные</p> : null}
+                {otherTasks.map((task) => (
+                  <TaskRow key={task.id} task={task} onOpen={setTaskId} />
+                ))}
+              </>
+            ) : null}
+            {loaded && tasks.length === 0 ? (
+              <p className="home-block__empty">Нет активных задач</p>
+            ) : null}
+          </div>
+        </section>
+
+        {committeesVisible ? (
+          <section className="home-block" aria-label="Комитеты">
+            <h3 className="home-block__title">Комитеты</h3>
+            <div className="home-block__body">
+              {committees.map((committee) => (
+                <button
+                  type="button"
+                  className="home-row"
+                  key={committee.id}
+                  onClick={() => setCommitteeId(committee.id)}
+                >
+                  <span className="home-row__title">{committee.title}</span>
+                  <span className="home-row__meta">
+                    <span>Инициатор: {committee.initiator_full_name || '—'}</span>
+                    <span>{formatDateTime(committee.created_at)}</span>
+                  </span>
+                </button>
+              ))}
+              {loaded && committees.length === 0 ? (
+                <p className="home-block__empty">Нет комитетов, ожидающих вашего голоса</p>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
+        <section className="home-block" aria-label="Взаимодействия на сегодня">
+          <h3 className="home-block__title">Взаимодействия на сегодня</h3>
+          <div className="home-block__body">
+            {interactions.map((item) => (
+              <button
+                type="button"
+                className="home-row"
+                key={item.id}
+                onClick={() => setInteractionId(item.id)}
+              >
+                <span className="home-row__title">
+                  {new Date(item.planned_at).toLocaleTimeString('ru-RU', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                  {' · '}
+                  {typeLabel(item.type as never)}
+                </span>
+                <span className="home-row__meta">
+                  <span>{item.counterparty_name || '—'}</span>
+                  <span>{item.deal_title ?? item.title}</span>
+                </span>
+              </button>
+            ))}
+            {loaded && interactions.length === 0 ? (
+              <p className="home-block__empty">Нет взаимодействий на сегодня</p>
+            ) : null}
+          </div>
+        </section>
+
+        {hasCrmAccess ? (
+          <section className="home-block" aria-label="Сделки без движения">
+            <h3 className="home-block__title">Сделки без движения</h3>
+            <div className="home-block__body">
+              {deals.map((deal) => (
+                <button
+                  type="button"
+                  className="home-row"
+                  key={deal.id}
+                  onClick={() => setDealId(deal.id)}
+                >
+                  <span className="home-row__title">{deal.title}</span>
+                  <span className="home-row__meta">
+                    <span>{deal.client_name || '—'}</span>
+                    <span>{deal.status_label}</span>
+                    <span>Изменена {formatDateTime(deal.changed_at)}</span>
+                  </span>
+                </button>
+              ))}
+              {loaded && deals.length === 0 ? (
+                <p className="home-block__empty">Все сделки обновлялись недавно</p>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+      </div>
+
+      <TaskCardModal
+        taskId={taskId}
+        onClose={() => setTaskId(null)}
+        onChanged={() => void reload()}
+      />
+      <CommitteeCardModal committeeId={committeeId} onClose={() => setCommitteeId(null)} />
+      <InteractionOverlay interactionId={interactionId} onClose={() => setInteractionId(null)} />
+      <DealOverlay dealId={dealId} onClose={() => setDealId(null)} onChanged={() => void reload()} />
+    </div>
+  );
+}
+
+/** Строка задачи: наименование, срок (просроченный — красным) и связанная сделка. */
+function TaskRow({ task, onOpen }: { task: HomeTask; onOpen: (id: string) => void }) {
+  const late = task.status_view === 'overdue';
+  return (
+    <button type="button" className="home-row" onClick={() => onOpen(task.id)}>
+      <span className="home-row__title">{task.title}</span>
+      <span className="home-row__meta">
+        <span className={late ? 'home-row__late' : undefined}>
+          {late ? 'Просрочено: ' : 'Срок: '}
+          {formatDateTime(task.due_at)}
+        </span>
+        {task.deal_title ? <span className="home-row__deal">{task.deal_title}</span> : null}
+      </span>
+    </button>
+  );
+}

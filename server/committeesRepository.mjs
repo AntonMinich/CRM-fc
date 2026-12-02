@@ -785,6 +785,76 @@ export function dealCommitteePending(dealId) {
   return !row || row.status === COMMITTEE_STATUS_PENDING;
 }
 
+/** Активный участник справочника комитета: период участия содержит момент. */
+function isActiveCommitteeMember(userId, atIso) {
+  const time = Date.parse(atIso ?? '');
+  return listCommitteeMembers().some((member) => {
+    if (member.user_id !== userId) return false;
+    const start = Date.parse(member.starts_at ?? '');
+    const end = Date.parse(member.ends_at ?? '');
+    if (Number.isFinite(start) && Number.isFinite(time) && time < start) return false;
+    if (Number.isFinite(end) && Number.isFinite(time) && time > end) return false;
+    return true;
+  });
+}
+
+/**
+ * Участник комитета: входит в настроенный состав справочника с учётом периода
+ * участия либо является голосующим хотя бы в одном комитете. Такому
+ * пользователю на «Главной» показывается блок «Комитеты».
+ */
+export function committeeParticipant(userId, atIso = new Date().toISOString()) {
+  if (!userId) return false;
+  if (isActiveCommitteeMember(userId, atIso)) return true;
+  return getDb()
+    .prepare(COMMITTEE_SELECT)
+    .all()
+    .map((row) => ({ ...toCommitteeResponse(row), snapshot: parseSnapshot(row.snapshot_json) }))
+    .some((committee) =>
+      effectiveCommitteeVoters(committee, atIso).some((voter) => voter.user_id === userId),
+    );
+}
+
+/** Проголосовал ли пользователь в комитете (место с учётом замен). */
+function userVotedInCommittee(committee, userId) {
+  const byUser = new Map(listCommitteeVotes(committee.id).map((vote) => [vote.user_id, vote]));
+  const seat = effectiveCommitteeVoters(committee).find(
+    (voter) =>
+      voter.user_id === userId ||
+      voter.original_user_id === userId ||
+      committeeSubstituteIds(voter.original_user_id).includes(userId),
+  );
+  if (!seat) return null;
+  const vote =
+    byUser.get(seat.user_id) ??
+    byUser.get(seat.original_user_id) ??
+    committeeSubstituteIds(seat.original_user_id)
+      .map((id) => byUser.get(id))
+      .find(Boolean) ??
+    null;
+  return Boolean(vote);
+}
+
+/**
+ * Комитеты «На рассмотрении», где пользователь — голосующий и ещё не отдал
+ * голос: блок «Комитеты» на «Главной». От новых к старым.
+ */
+export function listPendingCommitteesForUser(userId) {
+  if (!userId) return [];
+  return getDb()
+    .prepare(`${COMMITTEE_SELECT} ORDER BY c.created_at DESC, c.id DESC`)
+    .all()
+    .map((row) => ({ ...toCommitteeResponse(row), snapshot: parseSnapshot(row.snapshot_json) }))
+    .filter((committee) => committee.status === COMMITTEE_STATUS_PENDING)
+    .filter((committee) => userVotedInCommittee(committee, userId) === false)
+    .map((committee) => ({
+      id: committee.id,
+      title: committee.title,
+      initiator_full_name: committee.initiator_full_name,
+      created_at: committee.created_at,
+    }));
+}
+
 /**
  * Права текущего пользователя в комитете: голосовать и писать в чаты можно
  * только участникам (в общий чат — ещё инициатору), и только пока итог не принят.

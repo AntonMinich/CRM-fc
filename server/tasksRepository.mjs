@@ -37,11 +37,13 @@ const TASK_SELECT = `
          cl.last_name AS client_last_name,
          cl.first_name AS client_first_name,
          cl.middle_name AS client_middle_name,
-         s.name AS supplier_name
+         s.name AS supplier_name,
+         d.title AS deal_title
     FROM tasks t
     JOIN users u ON u.id = t.responsible_user_id
     LEFT JOIN clients cl ON cl.id = t.client_id
-    LEFT JOIN suppliers s ON s.id = t.supplier_id`;
+    LEFT JOIN suppliers s ON s.id = t.supplier_id
+    LEFT JOIN deals d ON d.id = t.deal_id`;
 
 /** ФИО из частей: незаполненные части пропускаются. */
 function fullName(lastName, firstName, middleName) {
@@ -153,6 +155,9 @@ export function toTaskResponse(row, now = Date.now()) {
     counterparty_name: row.client_id
       ? fullName(row.client_last_name, row.client_first_name, row.client_middle_name)
       : (row.supplier_name ?? null),
+    /** Предмет взаимодействия задачи: связанная сделка. */
+    deal_id: row.deal_id ?? null,
+    deal_title: row.deal_title ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -172,8 +177,8 @@ export function createTask(data, currentUserId) {
   db.prepare(
     `INSERT INTO tasks
        (id, title, description, due_at, responsible_user_id, status, interaction_id,
-        client_id, supplier_id, committee_id, created_by_user_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)`,
+        client_id, supplier_id, committee_id, deal_id, created_by_user_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     data.title,
@@ -184,6 +189,7 @@ export function createTask(data, currentUserId) {
     data.client_id ?? null,
     data.supplier_id ?? null,
     data.committee_id ?? null,
+    data.deal_id ?? null,
     currentUserId,
     now,
     now,
@@ -223,8 +229,17 @@ export function updateTask(id, data) {
   if (found.row.status !== 'open') return { status: 'invalid_status' };
 
   getDb()
-    .prepare('UPDATE tasks SET title = ?, description = ?, due_at = ?, updated_at = ? WHERE id = ?')
-    .run(data.title, data.description, data.due_at, new Date().toISOString(), id);
+    .prepare(
+      'UPDATE tasks SET title = ?, description = ?, due_at = ?, deal_id = ?, updated_at = ? WHERE id = ?',
+    )
+    .run(
+      data.title,
+      data.description,
+      data.due_at,
+      data.deal_id ?? null,
+      new Date().toISOString(),
+      id,
+    );
 
   return {
     status: 'ok',
@@ -267,6 +282,16 @@ export function listTasks(
     }
     return inPeriod(agendaDate(task), dateFrom, dateTo);
   });
+}
+
+/** Открытые задачи пользователя: блок «Задачи» на «Главной». */
+export function listOpenTasksForUser(userId, now = Date.now()) {
+  if (!userId) return [];
+  return getDb()
+    .prepare(`${TASK_SELECT} WHERE t.responsible_user_id = ? AND t.status = 'open'`)
+    .all(userId)
+    .map((row) => toTaskResponse(row, now))
+    .sort((left, right) => Date.parse(left.due_at) - Date.parse(right.due_at));
 }
 
 /** Плановые и завершённые взаимодействия для раздела «Задачи». */

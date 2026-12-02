@@ -3,12 +3,15 @@
  * Открывается из списка и из канбана раздела «Мои задачи».
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 
 import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import type { ResponsibleUser } from '../../../clients/types';
+import { fetchDealOptions } from '../../../crm/api/dealsApi';
+import { SearchSelect } from '../../../crm/components/SearchSelect/SearchSelect';
+import { DealOverlay } from '../../../crm/components/DealOverlay/DealOverlay';
 import { fetchInteraction } from '../../../interactions/api/interactionsApi';
 import { InteractionModal } from '../../../interactions/components/InteractionModal/InteractionModal';
 import type { Interaction, InteractionModalMode } from '../../../interactions/types';
@@ -156,6 +159,12 @@ export function InteractionOverlay({
 
 type LoadStatus = 'loading' | 'ready' | 'error';
 
+/** Сделка для поля «Предмет взаимодействия»: идентификатор и наименование. */
+interface DealOption {
+  id: string;
+  title: string;
+}
+
 /** Класс бейджа статуса: цвета как у статусов взаимодействий. */
 function statusClass(status: string): string {
   if (status === 'overdue') return 'overdue';
@@ -187,6 +196,7 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
   const [title, setTitle] = useState('');
   const [due, setDue] = useState('');
   const [description, setDescription] = useState('');
+  const [dealOption, setDealOption] = useState<DealOption | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -210,6 +220,8 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
   const open = taskId !== null;
   /** «Связанное взаимодействие» открывается поверх карточки задачи. */
   const [linkedOpen, setLinkedOpen] = useState(false);
+  /** «Сделка» открывается поверх карточки задачи. */
+  const [dealOpen, setDealOpen] = useState(false);
 
   // Карточка загружается при открытии.
   useEffect(() => {
@@ -226,6 +238,7 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
         setTitle(loaded.title);
         setDue(toDateTimeLocalValue(loaded.dueAt));
         setDescription(loaded.description ?? '');
+        setDealOption(loaded.dealId ? { id: loaded.dealId, title: loaded.dealTitle ?? '' } : null);
         setStatus('ready');
       })
       .catch(() => {
@@ -249,8 +262,15 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
       !isDone &&
       (title !== task.title ||
         description !== (task.description ?? '') ||
-        due !== toDateTimeLocalValue(task.dueAt)),
+        due !== toDateTimeLocalValue(task.dueAt) ||
+        (dealOption?.id ?? null) !== task.dealId),
   );
+
+  /** Варианты поля «Предмет взаимодействия»: поиск по сделкам выполняет сервер. */
+  const loadDealOptions = useCallback(async (search: string, signal?: AbortSignal) => {
+    const deals = await fetchDealOptions(search, signal);
+    return deals.slice(0, 20).map((deal) => ({ id: deal.id, title: deal.title }));
+  }, []);
 
   /** Сохранение: те же проверки, что при создании задачи. */
   const handleSave = async () => {
@@ -287,11 +307,13 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
         title: trimmedTitle,
         due_at: dueIso,
         description: trimmedDescription === '' ? null : trimmedDescription,
+        deal_id: dealOption?.id ?? null,
       });
       setTask(updated);
       setTitle(updated.title);
       setDue(toDateTimeLocalValue(updated.dueAt));
       setDescription(updated.description ?? '');
+      setDealOption(updated.dealId ? { id: updated.dealId, title: updated.dealTitle ?? '' } : null);
       onChanged();
     } catch (error) {
       if (error instanceof TaskApiError && error.fieldErrors) {
@@ -467,6 +489,29 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
               </span>
             </label>
 
+            <div className="client-field client-field--span-6">
+              <span className="client-field__label">Предмет взаимодействия</span>
+              <span className={controlClass('dealId', ' field-error-tip__control--search')}>
+                <SearchSelect<DealOption>
+                  id="card-task-deal"
+                  value={dealOption}
+                  placeholder="Наименование сделки или клиент"
+                  ariaLabel="Предмет взаимодействия"
+                  getKey={(item) => item.id}
+                  getLabel={(item) => item.title}
+                  loadOptions={loadDealOptions}
+                  disabled={isDone || submitting}
+                  invalid={Boolean(errors.dealId)}
+                  onSelect={setDealOption}
+                />
+              </span>
+              {dealOption ? (
+                <button type="button" className="task-card-link" onClick={() => setDealOpen(true)}>
+                  Открыть сделку
+                </button>
+              ) : null}
+            </div>
+
             <div className="client-field client-field--span-3">
               <span className="client-field__label">Ответственный</span>
               <span className="task-card-value">{task.responsibleFullName}</span>
@@ -567,6 +612,13 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
       <InteractionOverlay
         interactionId={linkedOpen && task ? task.interactionId : null}
         onClose={() => setLinkedOpen(false)}
+      />
+
+      {/* Сделка открывается поверх карточки задачи: её закрытие вернёт задачу. */}
+      <DealOverlay
+        dealId={dealOpen ? (dealOption?.id ?? null) : null}
+        onClose={() => setDealOpen(false)}
+        onChanged={onChanged}
       />
     </>
   );

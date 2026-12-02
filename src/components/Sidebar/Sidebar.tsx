@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+
 import { SECTIONS } from '../../app/navigation';
 import { NavigationItem } from '../NavigationItem/NavigationItem';
 import './Sidebar.css';
@@ -14,7 +16,7 @@ export function Sidebar() {
   return (
     <div className="sidebar">
       <div className="sidebar__scroll">
-        <div className="sidebar__logo">
+        <Link className="sidebar__logo" to="/home" aria-label="Главная">
           <img
             className="sidebar__logo-image"
             src={LOGO}
@@ -23,7 +25,7 @@ export function Sidebar() {
             height={76}
             decoding="async"
           />
-        </div>
+        </Link>
 
         <nav className="sidebar__nav" aria-label="Основные разделы">
           <ul className="sidebar__nav-list">

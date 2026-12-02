@@ -19,6 +19,7 @@
 
 .sidebar__logo {
   position: relative;
+  display: block;
   width: var(--logo-width);
   height: var(--logo-height);
   margin-bottom: var(--logo-gap);

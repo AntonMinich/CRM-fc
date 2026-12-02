@@ -13,6 +13,7 @@ import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import { useDebouncedValue } from '../../../clients/hooks/useDebouncedValue';
 import type { ResponsibleUser } from '../../../clients/types';
 import { CommitteeCardModal } from '../../../committees/components/CommitteeCardModal/CommitteeCardModal';
+import { DealOverlay } from '../../../crm/components/DealOverlay/DealOverlay';
 import { CreateInteractionModal } from '../../../interactions/components/CreateInteractionModal/CreateInteractionModal';
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import { fetchAgenda, fetchAgendaColumn, AGENDA_PAGE_SIZE, type AgendaFilters } from '../../api/tasksApi';
@@ -115,6 +116,8 @@ export function TasksSection() {
   const [committeeCardId, setCommitteeCardId] = useState<string | null>(null);
   /** Идентификатор взаимодействия, открытого окном поверх раздела. */
   const [interactionId, setInteractionId] = useState<string | null>(null);
+  /** Идентификатор сделки (предмета взаимодействия), открытой поверх раздела. */
+  const [dealId, setDealId] = useState<string | null>(null);
   /** Краткое подтверждение после создания или закрытия задачи. */
   const [toast, setToast] = useState<{ message: string; version: number } | null>(null);
   /** Окно создания взаимодействия прямо из раздела «Мои задачи». */
@@ -491,6 +494,18 @@ export function TasksSection() {
                   </td>
                   <td>
                     <span className="interaction-title">{item.title}</span>
+                    {item.dealId ? (
+                      <button
+                        type="button"
+                        className="task-deal-link"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setDealId(item.dealId);
+                        }}
+                      >
+                        {item.dealTitle ?? 'Сделка'}
+                      </button>
+                    ) : null}
                   </td>
                   <td>
                     <span className="tasks-table__kind">
@@ -589,6 +604,9 @@ export function TasksSection() {
                       {item.counterpartyName ? (
                         <span className="task-card__counterparty">{item.counterpartyName}</span>
                       ) : null}
+                      {item.dealTitle ? (
+                        <span className="task-card__counterparty">{item.dealTitle}</span>
+                      ) : null}
 
                       <span className="task-card__meta">
                         <span
@@ -623,6 +641,7 @@ export function TasksSection() {
       />
 
       <TaskCardModal taskId={cardId} onClose={() => setCardId(null)} onChanged={reload} />
+      <DealOverlay dealId={dealId} onClose={() => setDealId(null)} onChanged={reload} />
 
       {/* Задача по комитету открывает карточку комитета: после голосования список
           обновляется, поэтому статус задачи на странице меняется без перезагрузки. */}

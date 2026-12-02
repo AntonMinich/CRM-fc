@@ -77,7 +77,14 @@ import {
   listAllClients,
   listUsers,
   updateClient,
+  getUserById,
 } from './repository.mjs';
+import {
+  homeCommittees,
+  homeInteractions,
+  homeStaleDeals,
+  homeTasks,
+} from './homeRepository.mjs';
 import { clientFullName, filterClients, paginate, parseQuery } from './search.mjs';
 import {
   createSupplier,
@@ -1337,6 +1344,7 @@ function validateTaskPayload(body, defaultResponsibleUserId = null) {
       client_id: asText(body.client_id).trim() || null,
       supplier_id: asText(body.supplier_id).trim() || null,
       committee_id: asText(body.committee_id).trim() || null,
+      deal_id: asText(body.deal_id).trim() || null,
     },
   };
 }
@@ -1365,6 +1373,10 @@ async function handleCreateTask(req, res, actorUserId = null) {
     if (!body.responsible_user_id) {
       data.responsible_user_id = found.interaction.responsible_user_id;
     }
+  }
+  // Предмет взаимодействия: необязательная сделка должна существовать.
+  if (data.deal_id && !getDealById(data.deal_id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { deal_id: 'Сделка не найдена' });
   }
 
   const result = createTask(data, actorUserId ?? getCurrentUserId());
@@ -1418,6 +1430,7 @@ async function handleUpdateTask(req, res, id) {
     title: validation.data.title,
     description: validation.data.description,
     due_at: validation.data.due_at,
+    deal_id: validation.data.deal_id,
   });
   if (result.status === 'not_found') throw new HttpError(404, 'Задача не найдена');
   if (result.status === 'invalid_status') {
@@ -2465,6 +2478,31 @@ export async function handleApiRequest(req, res, url) {
 
     if (pathname === '/api/tasks' && req.method === 'POST') {
       await handleCreateTask(req, res, sessionUser.id);
+      return true;
+    }
+
+    // Блоки «Главной»: отбор по текущему пользователю на сервере.
+    if (pathname === '/api/home/tasks' && req.method === 'GET') {
+      sendJson(res, 200, { items: homeTasks(sessionUser.id) });
+      return true;
+    }
+
+    if (pathname === '/api/home/committees' && req.method === 'GET') {
+      sendJson(res, 200, homeCommittees(sessionUser.id));
+      return true;
+    }
+
+    if (pathname === '/api/home/interactions' && req.method === 'GET') {
+      sendJson(res, 200, { items: homeInteractions(sessionUser.id) });
+      return true;
+    }
+
+    if (pathname === '/api/home/deals' && req.method === 'GET') {
+      const actor = getUserById(sessionUser.id);
+      if (!actor || !actor.has_crm_access) {
+        throw new HttpError(403, 'Страница CRM недоступна');
+      }
+      sendJson(res, 200, { items: homeStaleDeals(sessionUser.id) });
       return true;
     }
 
