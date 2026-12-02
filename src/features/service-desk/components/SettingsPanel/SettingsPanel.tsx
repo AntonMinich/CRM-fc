@@ -325,13 +325,19 @@ export function SettingsPanel() {
                 className={`sd-settings__row${
                   direction.isActive ? '' : ' sd-settings__row--inactive'
                 }${direction.id === selectedId ? ' sd-settings__row--active' : ''}`}
-                draggable={!busy}
-                onDragStart={() => setDragDirectionId(direction.id)}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => dropDirection(direction.id)}
                 onClick={() => setSelectedId(direction.id)}
               >
-                <span className="sd-settings__drag" aria-hidden="true">
+                {/* Перетаскивание только за значок: текст и поля строки не «утаскиваются». */}
+                <span
+                  className="sd-settings__drag"
+                  draggable={!busy}
+                  onDragStart={() => setDragDirectionId(direction.id)}
+                  onDragEnd={() => setDragDirectionId(null)}
+                  title="Перетащите для порядка"
+                  aria-hidden="true"
+                >
                   ⠿
                 </span>
                 <span className="sd-settings__icon">
@@ -440,8 +446,6 @@ export function SettingsPanel() {
                   <li
                     key={template.id ?? 'other'}
                     className={`sd-settings__row${template.isActive ? '' : ' sd-settings__row--inactive'}`}
-                    draggable={!template.system && !busy}
-                    onDragStart={() => setDragTemplateId(template.id)}
                     onDragOver={(event) => event.preventDefault()}
                     onDrop={() => {
                       if (template.id) dropTemplate(template.id);
@@ -504,7 +508,14 @@ export function SettingsPanel() {
                       </>
                     ) : (
                       <>
-                        <span className="sd-settings__drag" aria-hidden="true">
+                        <span
+                          className="sd-settings__drag"
+                          draggable={!busy}
+                          onDragStart={() => setDragTemplateId(template.id)}
+                          onDragEnd={() => setDragTemplateId(null)}
+                          title="Перетащите для порядка"
+                          aria-hidden="true"
+                        >
                           ⠿
                         </span>
                         <span className="sd-settings__name">{template.title}</span>
