@@ -5,7 +5,7 @@
  * возврате на вкладку браузера.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from '../../../auth/AuthContext';
 import { InfoIcon } from '../../../../components/icons/InfoIcon';
@@ -67,10 +67,30 @@ export function HomePanel() {
   const [interactionId, setInteractionId] = useState<string | null>(null);
   const [dealId, setDealId] = useState<string | null>(null);
 
+  /** Сетка блоков и число её колонок: последний блок заполняет пустые места ряда. */
+  const blocksRef = useRef<HTMLDivElement | null>(null);
+  const [columns, setColumns] = useState(1);
+
   // Часы обновляются раз в минуту.
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), CLOCK_MS);
     return () => window.clearInterval(timer);
+  }, []);
+
+  // Число колонок сетки блоков: считается из вычисленного стиля, поэтому
+  // не дублирует размеры из CSS и обновляется при изменении ширины окна.
+  useEffect(() => {
+    const element = blocksRef.current;
+    if (!element) return;
+    const update = () => {
+      const tracks = getComputedStyle(element).gridTemplateColumns;
+      const count = tracks.split(/\s+/).filter((track) => track !== '').length;
+      setColumns(count > 0 ? count : 1);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
   }, []);
 
   /** Загрузка всех блоков: отбор по пользователю выполняется на сервере. */
@@ -111,6 +131,11 @@ export function HomePanel() {
   const todayTasks = activeTasks.filter(dueToday);
   const otherTasks = activeTasks.filter((task) => !dueToday(task));
 
+  // Последний блок растягивается на пустые места неполного последнего ряда.
+  const blockCount = 3 + (committeesVisible ? 1 : 0) + 2;
+  const lastRowCount = blockCount % columns;
+  const lastSpan = lastRowCount === 0 ? 1 : columns - lastRowCount + 1;
+
   return (
     <div className="home">
       <header className="home__header">
@@ -118,7 +143,7 @@ export function HomePanel() {
         <p className="home__datetime">{formatClock(now)}</p>
       </header>
 
-      <div className="home__blocks">
+      <div className="home__blocks" ref={blocksRef}>
         <section className="home-block" aria-label="Задачи на сегодня">
           <h3 className="home-block__title">
             <span className="home-block__name">На сегодня</span>
@@ -225,7 +250,11 @@ export function HomePanel() {
           </div>
         </section>
 
-        <section className="home-block" aria-label="Сделки без движения">
+        <section
+          className="home-block"
+          aria-label="Сделки без движения"
+          style={lastSpan > 1 ? { gridColumn: `span ${lastSpan}` } : undefined}
+        >
           <h3 className="home-block__title">
             <span className="home-block__name">
               Сделки без движения
