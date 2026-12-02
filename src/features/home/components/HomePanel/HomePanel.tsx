@@ -110,8 +110,10 @@ export function HomePanel() {
 
   const today = dayKey(now);
   const dueToday = (task: HomeTask) => dayKey(new Date(task.due_at)) === today;
-  const todayTasks = tasks.filter(dueToday);
-  const otherTasks = tasks.filter((task) => !dueToday(task));
+  const overdueTasks = tasks.filter((task) => task.status_view === 'overdue');
+  const activeTasks = tasks.filter((task) => task.status_view !== 'overdue');
+  const todayTasks = activeTasks.filter(dueToday);
+  const otherTasks = activeTasks.filter((task) => !dueToday(task));
 
   return (
     <div className="home">
@@ -122,7 +124,9 @@ export function HomePanel() {
 
       <div className="home__blocks">
         <section className="home-block" aria-label="Задачи">
-          <h3 className="home-block__title">Задачи</h3>
+          <h3 className="home-block__title">
+            Задачи <span className="home-block__count">— {activeTasks.length} шт.</span>
+          </h3>
           <div className="home-block__body">
             {todayTasks.length > 0 ? (
               <>
@@ -140,15 +144,31 @@ export function HomePanel() {
                 ))}
               </>
             ) : null}
-            {loaded && tasks.length === 0 ? (
+            {loaded && activeTasks.length === 0 ? (
               <p className="home-block__empty">Нет активных задач</p>
+            ) : null}
+          </div>
+        </section>
+
+        <section className="home-block" aria-label="Просроченные задачи">
+          <h3 className="home-block__title">
+            Просроченные <span className="home-block__count">— {overdueTasks.length} шт.</span>
+          </h3>
+          <div className="home-block__body">
+            {overdueTasks.map((task) => (
+              <TaskRow key={task.id} task={task} onOpen={setTaskId} />
+            ))}
+            {loaded && overdueTasks.length === 0 ? (
+              <p className="home-block__empty">Нет просроченных задач</p>
             ) : null}
           </div>
         </section>
 
         {committeesVisible ? (
           <section className="home-block" aria-label="Комитеты">
-            <h3 className="home-block__title">Комитеты</h3>
+            <h3 className="home-block__title">
+              Комитеты <span className="home-block__count">— {committees.length} шт.</span>
+            </h3>
             <div className="home-block__body">
               {committees.map((committee) => (
                 <button
@@ -172,7 +192,10 @@ export function HomePanel() {
         ) : null}
 
         <section className="home-block" aria-label="Взаимодействия на сегодня">
-          <h3 className="home-block__title">Взаимодействия на сегодня</h3>
+          <h3 className="home-block__title">
+            Взаимодействия на сегодня{' '}
+            <span className="home-block__count">— {interactions.length} шт.</span>
+          </h3>
           <div className="home-block__body">
             {interactions.map((item) => (
               <button
@@ -203,7 +226,9 @@ export function HomePanel() {
 
         {hasCrmAccess ? (
           <section className="home-block" aria-label="Сделки без движения">
-            <h3 className="home-block__title">Сделки без движения</h3>
+            <h3 className="home-block__title">
+              Сделки без движения <span className="home-block__count">— {deals.length} шт.</span>
+            </h3>
             <div className="home-block__body">
               {deals.map((deal) => (
                 <button

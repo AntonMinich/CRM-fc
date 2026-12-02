@@ -27,14 +27,15 @@
   font-size: 14px;
 }
 
-/* Блоки: две колонки, строки делят доступную высоту. */
+/* Блоки в один ряд: равные столбцы; при нехватке ширины — прокрутка. */
 .home__blocks {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(220px, 1fr);
   gap: 20px;
+  overflow-x: auto;
 }
 
 /* Рамка блока — как у обёртки таблицы клиентов (.client-table-wrap). */
@@ -56,6 +57,13 @@
   border-bottom: 1px solid var(--clients-surface-border);
   font-size: 15px;
   font-weight: 600;
+}
+
+/* Количество записей в заголовке блока. */
+.home-block__count {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .home-block__body {
@@ -127,7 +135,6 @@
 
 @media (max-width: 900px) {
   .home__blocks {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: minmax(180px, auto);
+    grid-auto-columns: minmax(200px, 1fr);
   }
 }
