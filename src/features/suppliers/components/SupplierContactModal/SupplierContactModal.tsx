@@ -394,8 +394,8 @@ export function SupplierContactModal({
       </h2>
 
       <form className="client-form" onSubmit={handleSubmit} noValidate>
-        <div className="client-form__fields">
-          <label className="client-field" htmlFor={fieldId('last-name')}>
+        <div className="client-form__fields client-form__fields--main">
+          <label className="client-field client-field--span-2" htmlFor={fieldId('last-name')}>
             <span className="client-field__label">Фамилия</span>
             <input
               id={fieldId('last-name')}
@@ -409,7 +409,7 @@ export function SupplierContactModal({
             />
           </label>
 
-          <label className="client-field" htmlFor={fieldId('first-name')}>
+          <label className="client-field client-field--span-2" htmlFor={fieldId('first-name')}>
             <span className="client-field__label">
               Имя <span className="client-field__required">*</span>
             </span>
@@ -432,7 +432,7 @@ export function SupplierContactModal({
             </span>
           </label>
 
-          <label className="client-field" htmlFor={fieldId('middle-name')}>
+          <label className="client-field client-field--span-2" htmlFor={fieldId('middle-name')}>
             <span className="client-field__label">Отчество</span>
             <input
               id={fieldId('middle-name')}
@@ -446,7 +446,7 @@ export function SupplierContactModal({
             />
           </label>
 
-          <label className="client-field" htmlFor={fieldId('position')}>
+          <label className="client-field client-field--span-3" htmlFor={fieldId('position')}>
             <span className="client-field__label">
               Должность <span className="client-field__required">*</span>
             </span>
@@ -468,8 +468,21 @@ export function SupplierContactModal({
             </span>
           </label>
 
+          <label className="client-field client-field--span-3" htmlFor={fieldId('status')}>
+            <span className="client-field__label">Статус</span>
+            <select
+              id={fieldId('status')}
+              className="client-field__input"
+              value={values.status}
+              onChange={(event) => updateStatus(event.target.value as SupplierContactStatus)}
+              disabled={submitting}
+            >
+              <option value="active">Работает</option>
+              <option value="inactive">Не работает</option>
+            </select>
+          </label>
 
-          <label className="client-field" htmlFor={fieldId('phone')}>
+          <label className="client-field client-field--span-3" htmlFor={fieldId('phone')}>
             <span className="client-field__label">
               Телефон <span className="client-field__required">*</span>
             </span>
@@ -510,7 +523,7 @@ export function SupplierContactModal({
             </span>
           </label>
 
-          <label className="client-field" htmlFor={fieldId('email')}>
+          <label className="client-field client-field--span-3" htmlFor={fieldId('email')}>
             <span className="client-field__label">E-mail</span>
             <span className={controlClass('email')}>
               <input
@@ -530,21 +543,10 @@ export function SupplierContactModal({
             </span>
           </label>
 
-          <label className="client-field" htmlFor={fieldId('status')}>
-            <span className="client-field__label">Статус</span>
-            <select
-              id={fieldId('status')}
-              className="client-field__input"
-              value={values.status}
-              onChange={(event) => updateStatus(event.target.value as SupplierContactStatus)}
-              disabled={submitting}
-            >
-              <option value="active">Работает</option>
-              <option value="inactive">Не работает</option>
-            </select>
-          </label>
-
-          <label className="supplier-contact-form__primary" htmlFor={fieldId('primary')}>
+          <label
+            className="supplier-contact-form__primary client-field--span-6"
+            htmlFor={fieldId('primary')}
+          >
             <input
               id={fieldId('primary')}
               type="checkbox"
@@ -557,7 +559,7 @@ export function SupplierContactModal({
             Основной контакт
           </label>
 
-          <label className="client-field" htmlFor={fieldId('comment')}>
+          <label className="client-field client-field--span-6" htmlFor={fieldId('comment')}>
             <span className="client-field__label">Комментарий</span>
             <span className={controlClass('comment')}>
               <textarea
