@@ -6,9 +6,9 @@
 import { useState } from 'react';
 
 import { useAuth } from '../../../auth/AuthContext';
-// Вкладки оформлены общим стилем карточек (как в карточке сделки).
-import '../../../clients/components/ClientForm/ClientForm.css';
 import { isServiceDeskAdmin } from '../../config/access';
+// Вкладки оформлены тем же стилем, что и вкладки страницы CRM.
+import '../../../crm/components/CrmTabs/CrmTabs.css';
 import { SettingsPanel } from '../SettingsPanel/SettingsPanel';
 import { TicketsPanel } from '../TicketsPanel/TicketsPanel';
 import './ServiceDeskSection.css';
@@ -28,14 +28,14 @@ export function ServiceDeskSection() {
 
   return (
     <div className="sd-section">
-      <div className="client-tabs" role="tablist" aria-label="Разделы Service Desk">
+      <div className="crm-tabs" role="tablist" aria-label="Разделы Service Desk">
         {tabs.map((item) => (
           <button
             key={item.id}
             type="button"
             role="tab"
             id={`sd-tab-${item.id}`}
-            className={`client-tab${tab === item.id ? ' client-tab--active' : ''}`}
+            className={`crm-tab${tab === item.id ? ' crm-tab--active' : ''}`}
             aria-selected={tab === item.id}
             aria-controls={`sd-panel-${item.id}`}
             tabIndex={tab === item.id ? 0 : -1}
@@ -46,15 +46,18 @@ export function ServiceDeskSection() {
         ))}
       </div>
 
-      <div
-        className="sd-section__panel"
-        role="tabpanel"
-        id={`sd-panel-${tab}`}
-        aria-labelledby={`sd-tab-${tab}`}
-      >
-        {tab === 'tickets' ? <TicketsPanel /> : null}
-        {tab === 'settings' && canSettings ? <SettingsPanel /> : null}
-      </div>
+      {tab === 'tickets' ? <TicketsPanel /> : null}
+
+      {tab === 'settings' && canSettings ? (
+        <div
+          className="sd-section__settings crm-view"
+          role="tabpanel"
+          id="sd-panel-settings"
+          aria-labelledby="sd-tab-settings"
+        >
+          <SettingsPanel />
+        </div>
+      ) : null}
     </div>
   );
 }

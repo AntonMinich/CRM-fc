@@ -1,12 +1,17 @@
-/** Раздел Service Desk: вкладки и рабочая область. */
+/** Раздел Service Desk: вкладки и рабочая область — отступы как на странице CRM. */
 
 .sd-section {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  height: 100%;
   min-height: 0;
 }
 
-.sd-section__panel {
+/* Область вкладки «Настройки Service Desk»: те же отступы, что у вкладок CRM. */
+.sd-section__settings {
   min-height: 0;
+  overflow: auto;
+  padding: 20px var(--crm-toolbar-padding-x) 24px;
 }
