@@ -441,7 +441,7 @@ export function SettingsPanel() {
                     ) : editingTemplateId === template.id ? (
                       <>
                         <input
-                          className="dictionaries__input sd-settings__title-input"
+                          className="dictionaries__input sd-settings__title-input sd-settings__rename"
                           value={editingTemplateTitle}
                           onChange={(event) => {
                             setEditingTemplateTitle(event.target.value);
@@ -451,22 +451,41 @@ export function SettingsPanel() {
                           maxLength={100}
                           disabled={busy}
                         />
-                        <button
-                          type="button"
-                          className="dictionaries__button"
-                          onClick={() => saveTemplateTitle(template.id ?? '')}
-                          disabled={busy}
-                        >
-                          Сохранить
-                        </button>
-                        <button
-                          type="button"
-                          className="dictionaries__button dictionaries__button--ghost"
-                          onClick={() => setEditingTemplateId(null)}
-                          disabled={busy}
-                        >
-                          Отмена
-                        </button>
+                        {/* Кнопки той же ширины, что «Переименовать»: строка не «прыгает». */}
+                        <span className="sd-settings__actions">
+                          <button
+                            type="button"
+                            className="dictionaries__button"
+                            onClick={() => saveTemplateTitle(template.id ?? '')}
+                            disabled={busy}
+                          >
+                            Сохранить
+                          </button>
+                          <button
+                            type="button"
+                            className="dictionaries__button dictionaries__button--ghost"
+                            onClick={() => setEditingTemplateId(null)}
+                            disabled={busy}
+                          >
+                            Отмена
+                          </button>
+                          <button
+                            type="button"
+                            className="sd-settings__remove"
+                            title="Удалить шаблон"
+                            aria-label={`Удалить шаблон: ${template.title}`}
+                            onClick={() =>
+                              setConfirmDelete({
+                                kind: 'template',
+                                id: template.id ?? '',
+                                title: template.title,
+                              })
+                            }
+                            disabled={busy}
+                          >
+                            ×
+                          </button>
+                        </span>
                       </>
                     ) : (
                       <>
