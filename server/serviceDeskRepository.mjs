@@ -34,7 +34,7 @@ function toDirection(row) {
   };
 }
 
-/** Направления в порядке отображения: по умолчанию только активные. */
+/** Направления в порядке отображения: активные сверху, деактивированные — внизу. */
 export function listDirections({ includeInactive = false } = {}) {
   const where = includeInactive ? '' : 'WHERE d.is_active = 1';
   return getDb()
@@ -44,7 +44,7 @@ export function listDirections({ includeInactive = false } = {}) {
                 WHERE t.direction_id = d.id AND t.is_active = 1) AS template_count
          FROM sd_directions d
          ${where}
-        ORDER BY d.sort_order, d.title, d.id`,
+        ORDER BY d.is_active DESC, d.sort_order, d.title, d.id`,
     )
     .all()
     .map(toDirection);
@@ -225,14 +225,14 @@ function toTemplate(row) {
   };
 }
 
-/** Шаблоны направления: по умолчанию только активные. */
+/** Шаблоны направления: активные сверху, деактивированные — внизу. */
 export function listTemplates(directionId, { includeInactive = false } = {}) {
   const where = includeInactive ? '' : 'AND is_active = 1';
   return getDb()
     .prepare(
       `SELECT * FROM sd_templates
         WHERE direction_id = ? ${where}
-        ORDER BY sort_order, title, id`,
+        ORDER BY is_active DESC, sort_order, title, id`,
     )
     .all(directionId)
     .map(toTemplate);

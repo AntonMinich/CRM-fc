@@ -279,6 +279,7 @@ import {
   deleteDirection,
   deleteTemplate,
   getDirection,
+  getTemplate,
   getRequest,
   getRequestFile,
   listDirections,

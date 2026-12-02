@@ -69,12 +69,18 @@
   color: var(--text-primary);
 }
 
-/* Кнопки строки направления: изменить, деактивировать и удалить — справа. */
+/* Кнопки строки направления: изменить, деактивировать и удалить — справа.
+   Ширина кнопок фиксирована: при смене подписи строка не «прыгает». */
 .sd-settings__actions {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+
+.sd-settings__actions > .dictionaries__button {
+  min-width: 132px;
+  text-align: center;
 }
 
 .sd-settings__remove {
