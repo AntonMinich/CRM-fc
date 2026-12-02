@@ -549,7 +549,7 @@ export function InteractionModal({
 
             <label
               className={`client-field ${
-                mode === 'result' ? 'interaction-field--span-8' : 'interaction-field--span-7'
+                mode === 'result' ? 'interaction-field--span-6' : 'interaction-field--span-7'
               }`}
               htmlFor="interaction-title"
             >

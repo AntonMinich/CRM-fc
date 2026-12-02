@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 
+import { useAuth } from '../../../auth/AuthContext';
 import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import type { ResponsibleUser } from '../../../clients/types';
 import { fetchSupplierContacts } from '../../../suppliers/api/suppliersApi';
@@ -22,13 +23,14 @@ interface CreateInteractionModalProps {
 }
 
 export function CreateInteractionModal({ onClose, onCreated }: CreateInteractionModalProps) {
+  const { user } = useAuth();
   const [ownerType, setOwnerType] = useState<InteractionOwner>('client');
   const [counterparty, setCounterparty] = useState<InteractionCounterparty | null>(null);
   const [users, setUsers] = useState<ResponsibleUser[]>([]);
   const [contacts, setContacts] = useState<SupplierContact[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  // Ответственные нужны окну плана; текущий пользователь — первый в списке.
+  // Список ответственных нужен выпадающему списку в окне плана.
   useEffect(() => {
     const controller = new AbortController();
     void fetchResponsibleUsers(controller.signal)
@@ -58,7 +60,8 @@ export function CreateInteractionModal({ onClose, onCreated }: CreateInteraction
     return () => controller.abort();
   }, [counterparty]);
 
-  const currentUserId = users[0]?.id ?? '';
+  /** Ответственный по умолчанию — пользователь, создающий взаимодействие. */
+  const currentUserId = user?.id ?? '';
 
   const counterpartyField = (
     <InteractionCounterpartyField

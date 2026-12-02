@@ -265,7 +265,8 @@
   margin: 0;
   padding: 4px;
   list-style: none;
-  max-height: 190px;
+  /* Семь строк списка, далее — прокрутка. */
+  max-height: 220px;
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
