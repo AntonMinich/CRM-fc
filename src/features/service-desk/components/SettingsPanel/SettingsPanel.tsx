@@ -46,6 +46,8 @@ export function SettingsPanel() {
     { kind: 'direction' | 'template'; id: string; title: string } | null
   >(null);
   const confirmRef = useRef<HTMLDialogElement | null>(null);
+  /** Поле переименования шаблона: текст выделяется при входе в правку. */
+  const renameRef = useRef<HTMLInputElement | null>(null);
   const [newTemplate, setNewTemplate] = useState('');
   const [templateErrors, setTemplateErrors] = useState<Record<string, string>>({});
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
@@ -144,6 +146,15 @@ export function SettingsPanel() {
     if (confirmDelete && !dialog.open) dialog.showModal();
     if (!confirmDelete && dialog.open) dialog.close();
   }, [confirmDelete]);
+
+  // Переименование шаблона: фокус в поле с выделением текста — можно сразу печатать.
+  useEffect(() => {
+    if (!editingTemplateId) return;
+    const input = renameRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [editingTemplateId]);
 
   /** Перестановка направлений перетаскиванием. */
   const dropDirection = (targetId: string) => {
@@ -441,6 +452,7 @@ export function SettingsPanel() {
                     ) : editingTemplateId === template.id ? (
                       <>
                         <input
+                          ref={renameRef}
                           className="dictionaries__input sd-settings__title-input sd-settings__rename"
                           value={editingTemplateTitle}
                           onChange={(event) => {
