@@ -663,9 +663,7 @@ export function InteractionModal({
                           .join(' ')}
                       </option>
                     ))}
-                    {mode === 'result' ? (
-                      <option value={CREATE_CONTACT_VALUE}>+ Создать контактное лицо</option>
-                    ) : null}
+                    <option value={CREATE_CONTACT_VALUE}>+ Создать контактное лицо</option>
                   </select>
                   <FieldErrorTip
                     id="interaction-contact-error"
