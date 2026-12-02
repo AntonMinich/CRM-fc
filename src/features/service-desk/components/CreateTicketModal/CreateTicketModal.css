@@ -125,8 +125,22 @@
 }
 
 .sd-create__textarea {
-  resize: none;
-  overflow: hidden;
+  /* Фиксированная высота: длинный текст прокручивается внутри поля. */
+  height: 160px;
+  min-height: 160px;
+  resize: vertical;
+  overflow: auto;
+}
+
+/* Строка формы: направление и наименование, инициатор — поля в одну линию. */
+.sd-create__row {
+  display: flex;
+  gap: 16px;
+}
+
+.sd-create__row > * {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .sd-create__confirm {

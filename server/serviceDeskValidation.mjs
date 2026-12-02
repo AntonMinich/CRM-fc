@@ -11,7 +11,7 @@ const MAX_DIRECTION_TITLE = 100;
 const MAX_DIRECTION_DESCRIPTION = 300;
 const MAX_TEMPLATE_TITLE = 100;
 const MAX_REQUEST_TITLE = 200;
-const MAX_REQUEST_DESCRIPTION = 5000;
+const MAX_REQUEST_DESCRIPTION = 800;
 
 /** Направление: название обязательно, уникальность проверяет вызывающая сторона. */
 export function validateDirectionPayload(body, { partial = false } = {}) {
@@ -90,6 +90,13 @@ export function validateRequestPayload(body) {
   if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
   return {
     ok: true,
-    data: { directionId, title, description, files: normalizeFiles(body.files) },
+    data: {
+      directionId,
+      title,
+      description,
+      /** Инициатор: по умолчанию им становится создающий заявку. */
+      initiatorUserId: asText(body.initiator_user_id).trim() || null,
+      files: normalizeFiles(body.files),
+    },
   };
 }

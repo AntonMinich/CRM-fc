@@ -717,6 +717,12 @@ async function handleCreateServiceDeskRequest(req, res, actorUserId) {
       direction_id: 'Направление не найдено',
     });
   }
+  // Инициатором может быть любой пользователь системы.
+  if (validation.data.initiatorUserId && !isResponsibleSelectable(validation.data.initiatorUserId)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      initiator_user_id: 'Пользователь не найден',
+    });
+  }
   sendJson(res, 201, createRequest(validation.data, actorUserId));
 }
 

@@ -269,12 +269,14 @@ export async function fetchServiceDeskRequests(
   return (dto.items ?? []).map(toRequest);
 }
 
-/** Новая заявка: направление, наименование, описание и вложения. */
+/** Новая заявка: направление, наименование, описание, инициатор и вложения. */
 export async function createServiceDeskRequest(
   payload: {
     directionId: string;
     title: string;
     description: string;
+    /** Инициатор: не передан — им становится создающий заявку. */
+    initiatorUserId?: string | null;
     files: ServiceDeskUploadFile[];
   },
   signal?: AbortSignal,
@@ -286,6 +288,7 @@ export async function createServiceDeskRequest(
       direction_id: payload.directionId,
       title: payload.title,
       description: payload.description,
+      initiator_user_id: payload.initiatorUserId ?? null,
       files: payload.files.map((file) => ({
         file_name: file.fileName,
         mime_type: file.mimeType,

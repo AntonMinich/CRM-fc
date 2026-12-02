@@ -472,7 +472,10 @@ export function getRequestFile(id) {
  * Создание заявки: номер, статус «Новая», инициатор, направление, наименование,
  * описание и вложения — одной операцией.
  */
-export function createRequest({ title, description, directionId, files = [] }, userId) {
+export function createRequest(
+  { title, description, directionId, initiatorUserId = null, files = [] },
+  userId,
+) {
   const db = getDb();
   const now = new Date().toISOString();
   const id = randomUUID();
@@ -483,7 +486,16 @@ export function createRequest({ title, description, directionId, files = [] }, u
       `INSERT INTO sd_requests
          (id, number, title, description, direction_id, status_code, initiator_user_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, next.next, title, description ?? '', directionId, SD_STATUS_NEW, userId, now);
+    ).run(
+      id,
+      next.next,
+      title,
+      description ?? '',
+      directionId,
+      SD_STATUS_NEW,
+      initiatorUserId ?? userId,
+      now,
+    );
 
     const insertFile = db.prepare(
       `INSERT INTO sd_request_files (id, request_id, file_name, mime_type, size, content, created_at)

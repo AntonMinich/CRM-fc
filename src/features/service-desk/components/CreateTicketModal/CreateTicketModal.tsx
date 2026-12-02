@@ -6,6 +6,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
+import { useAuth } from '../../../auth/AuthContext';
+import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
+import type { ResponsibleUser } from '../../../clients/types';
+import { SearchSelect } from '../../../crm/components/SearchSelect/SearchSelect';
 import {
   ServiceDeskApiError,
   createServiceDeskRequest,
@@ -36,6 +40,7 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
+  const { user } = useAuth();
 
   const [directions, setDirections] = useState<ServiceDeskDirection[]>([]);
   const [step, setStep] = useState<Step>(1);
@@ -44,6 +49,8 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
   const [templateSearch, setTemplateSearch] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  /** Инициатор: по умолчанию — создающий заявку. */
+  const [initiator, setInitiator] = useState<ResponsibleUser | null>(null);
   const [files, setFiles] = useState<ServiceDeskUploadFile[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -65,12 +72,13 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
     setTemplateSearch('');
     setTitle('');
     setDescription('');
+    setInitiator(user ? { id: user.id, fullName: user.fullName } : null);
     setFiles([]);
     setErrors({});
     setFormError(null);
     setSubmitting(false);
     setConfirmClose(false);
-  }, [open]);
+  }, [open, user]);
 
   // Справочник направлений: только активные, вместе с шаблонами.
   useEffect(() => {
@@ -144,6 +152,15 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
     else titleRef.current?.focus();
   }, [open, step, title]);
 
+  /** Варианты поля «Инициатор»: поиск по ФИО среди пользователей системы. */
+  const loadUserOptions = useCallback(async (search: string, signal?: AbortSignal) => {
+    const list = await fetchResponsibleUsers(signal);
+    const query = search.trim().toLocaleLowerCase('ru');
+    return query === ''
+      ? list
+      : list.filter((item) => item.fullName.toLocaleLowerCase('ru').includes(query));
+  }, []);
+
   /** Создание заявки: заявка и вложения отправляются одной операцией. */
   const submit = async () => {
     const nextErrors: Record<string, string> = {};
@@ -163,6 +180,7 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
         directionId,
         title: title.trim(),
         description: description.trim(),
+        initiatorUserId: initiator?.id ?? null,
         files,
       });
       onCreated(ticket);
@@ -298,40 +316,64 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
         <div className="sd-create__step">
           <h3 className="sd-create__question">Опишите подробнее</h3>
 
-          <p className="sd-create__plate">
-            <span>Направление: {direction?.title ?? ''}</span>
-            <button
-              type="button"
-              className="sd-create__change"
-              onClick={() => setStep(1)}
-              aria-label="Изменить направление"
-            >
-              ✎ изменить
-            </button>
-          </p>
+          {/* Направление и наименование — в одной строке. */}
+          <div className="sd-create__row">
+            <div className="client-field">
+              <span className="client-field__label">Направление</span>
+              <span className="sd-create__plate">
+                <span>{direction?.title ?? ''}</span>
+                <button
+                  type="button"
+                  className="sd-create__change"
+                  onClick={() => setStep(1)}
+                  aria-label="Изменить направление"
+                >
+                  ✎ изменить
+                </button>
+              </span>
+            </div>
 
-          <label className="client-field" htmlFor="sd-create-name">
-            <span className="client-field__label">
-              Наименование <span className="client-field__required">*</span>
-            </span>
-            <span className={controlClass('title')}>
-              <input
-                id="sd-create-name"
-                ref={titleRef}
-                className="client-field__input"
-                value={title}
-                onChange={(event) => {
-                  setTitle(event.target.value);
-                  clearError('title');
-                }}
-                maxLength={200}
-                aria-invalid={Boolean(errors.title)}
-                aria-describedby={errors.title ? 'sd-create-name-error' : undefined}
+            <label className="client-field" htmlFor="sd-create-name">
+              <span className="client-field__label">
+                Наименование <span className="client-field__required">*</span>
+              </span>
+              <span className={controlClass('title')}>
+                <input
+                  id="sd-create-name"
+                  ref={titleRef}
+                  className="client-field__input"
+                  value={title}
+                  onChange={(event) => {
+                    setTitle(event.target.value);
+                    clearError('title');
+                  }}
+                  maxLength={200}
+                  aria-invalid={Boolean(errors.title)}
+                  aria-describedby={errors.title ? 'sd-create-name-error' : undefined}
+                  disabled={submitting}
+                />
+                <FieldErrorTip id="sd-create-name-error" message={errors.title || null} />
+              </span>
+            </label>
+          </div>
+
+          {/* Инициатор: поиск по ФИО, как в поле клиента. */}
+          <div className="sd-create__row">
+            <label className="client-field" htmlFor="sd-create-initiator">
+              <span className="client-field__label">Инициатор</span>
+              <SearchSelect<ResponsibleUser>
+                id="sd-create-initiator"
+                value={initiator}
+                placeholder="Начните вводить ФИО"
+                ariaLabel="Инициатор"
+                getKey={(item) => item.id}
+                getLabel={(item) => item.fullName}
+                loadOptions={loadUserOptions}
                 disabled={submitting}
+                onSelect={setInitiator}
               />
-              <FieldErrorTip id="sd-create-name-error" message={errors.title || null} />
-            </span>
-          </label>
+            </label>
+          </div>
 
           <label className="client-field" htmlFor="sd-create-description">
             <span className="client-field__label">
@@ -348,7 +390,7 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
                   clearError('description');
                 }}
                 rows={4}
-                maxLength={5000}
+                maxLength={800}
                 aria-invalid={Boolean(errors.description)}
                 aria-describedby={errors.description ? 'sd-create-description-error' : undefined}
                 disabled={submitting}
