@@ -77,7 +77,6 @@ import {
   listAllClients,
   listUsers,
   updateClient,
-  getUserById,
 } from './repository.mjs';
 import {
   homeCommittees,
@@ -2498,10 +2497,6 @@ export async function handleApiRequest(req, res, url) {
     }
 
     if (pathname === '/api/home/deals' && req.method === 'GET') {
-      const actor = getUserById(sessionUser.id);
-      if (!actor || !actor.has_crm_access) {
-        throw new HttpError(403, 'Страница CRM недоступна');
-      }
       sendJson(res, 200, { items: homeStaleDeals(sessionUser.id) });
       return true;
     }

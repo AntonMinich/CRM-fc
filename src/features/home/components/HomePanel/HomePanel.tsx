@@ -73,27 +73,22 @@ export function HomePanel() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const hasCrmAccess = user?.hasCrmAccess === true;
-
   /** Загрузка всех блоков: отбор по пользователю выполняется на сервере. */
-  const reload = useCallback(
-    async (signal?: AbortSignal) => {
-      const [taskList, committeePage, interactionList, dealList] = await Promise.all([
-        fetchHomeTasks(signal).catch(() => []),
-        fetchHomeCommittees(signal).catch(() => ({ visible: false, items: [] })),
-        fetchHomeInteractions(signal).catch(() => []),
-        hasCrmAccess ? fetchHomeDeals(signal).catch(() => []) : Promise.resolve([]),
-      ]);
-      if (signal?.aborted) return;
-      setTasks(taskList);
-      setCommitteesVisible(committeePage.visible);
-      setCommittees(committeePage.items);
-      setInteractions(interactionList);
-      setDeals(dealList);
-      setLoaded(true);
-    },
-    [hasCrmAccess],
-  );
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    const [taskList, committeePage, interactionList, dealList] = await Promise.all([
+      fetchHomeTasks(signal).catch(() => []),
+      fetchHomeCommittees(signal).catch(() => ({ visible: false, items: [] })),
+      fetchHomeInteractions(signal).catch(() => []),
+      fetchHomeDeals(signal).catch(() => []),
+    ]);
+    if (signal?.aborted) return;
+    setTasks(taskList);
+    setCommitteesVisible(committeePage.visible);
+    setCommittees(committeePage.items);
+    setInteractions(interactionList);
+    setDeals(dealList);
+    setLoaded(true);
+  }, []);
 
   // Загрузка при открытии страницы и при возврате на вкладку браузера.
   useEffect(() => {
@@ -230,43 +225,40 @@ export function HomePanel() {
           </div>
         </section>
 
-        {hasCrmAccess ? (
-          <section className="home-block" aria-label="Сделки без движения">
-            <h3 className="home-block__title">
-              <span className="home-block__name">
-                Сделки без движения
-                <span className="home-block__info" aria-hidden="true">
-                  <InfoIcon />
-                </span>
+        <section className="home-block" aria-label="Сделки без движения">
+          <h3 className="home-block__title">
+            <span className="home-block__name">
+              Сделки без движения
+              <span className="home-block__info" aria-hidden="true">
+                <InfoIcon />
               </span>
-              <span className="home-block__count">{deals.length} шт.</span>
-            </h3>
-            <span className="home-block__tip" role="note">
-              Сюда попадают сделки без изменений (правок, смены этапа, записей истории) более 24
-              часов
             </span>
-            <div className="home-block__body">
-              {deals.map((deal) => (
-                <button
-                  type="button"
-                  className="home-row"
-                  key={deal.id}
-                  onClick={() => setDealId(deal.id)}
-                >
-                  <span className="home-row__title">{deal.title}</span>
-                  <span className="home-row__meta">
-                    <span>{deal.client_name || '—'}</span>
-                    <span>{deal.status_label}</span>
-                    <span>Изменена {formatDateTime(deal.changed_at)}</span>
-                  </span>
-                </button>
-              ))}
-              {loaded && deals.length === 0 ? (
-                <p className="home-block__empty">Все сделки обновлялись недавно</p>
-              ) : null}
-            </div>
-          </section>
-        ) : null}
+            <span className="home-block__count">{deals.length} шт.</span>
+          </h3>
+          <span className="home-block__tip" role="note">
+            Сюда попадают сделки без изменений (правок, смены этапа, записей истории) более 24 часов
+          </span>
+          <div className="home-block__body">
+            {deals.map((deal) => (
+              <button
+                type="button"
+                className="home-row"
+                key={deal.id}
+                onClick={() => setDealId(deal.id)}
+              >
+                <span className="home-row__title">{deal.title}</span>
+                <span className="home-row__meta">
+                  <span>{deal.client_name || '—'}</span>
+                  <span>{deal.status_label}</span>
+                  <span>Изменена {formatDateTime(deal.changed_at)}</span>
+                </span>
+              </button>
+            ))}
+            {loaded && deals.length === 0 ? (
+              <p className="home-block__empty">Все сделки обновлялись недавно</p>
+            ) : null}
+          </div>
+        </section>
       </div>
 
       <TaskCardModal
