@@ -30,12 +30,20 @@ export function homeTasks(userId, now = Date.now()) {
 }
 
 /**
- * Блок «Комитеты»: только для участников комитета и замещающих. Содержимое —
- * комитеты «На рассмотрении», где пользователь ещё не проголосовал.
+ * Кому блок «Комитеты» показывается даже без участия в комитете
+ * (специальное правило для администратора).
+ */
+const HOME_COMMITTEE_VIEWER_USER_ID = 'usr-minich-anton-andreevich';
+
+/**
+ * Блок «Комитеты»: только для участников комитета и замещающих; Миничу
+ * показывается и без участия в комитете. Содержимое — комитеты «На рассмотрении»,
+ * где пользователь ещё не проголосовал.
  */
 export function homeCommittees(userId, now = Date.now()) {
   if (!userId) return { visible: false, items: [] };
-  if (!committeeParticipant(userId, new Date(now).toISOString())) {
+  const participant = committeeParticipant(userId, new Date(now).toISOString());
+  if (!participant && userId !== HOME_COMMITTEE_VIEWER_USER_ID) {
     return { visible: false, items: [] };
   }
   return { visible: true, items: listPendingCommitteesForUser(userId) };

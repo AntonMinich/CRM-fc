@@ -183,6 +183,14 @@ try {
   );
 
   // --- Блок «Комитеты»: только для участников, без голоса --------------------
+  // Миничу блок показывается даже без участия в комитете (специальное правило).
+  const minichCommitteesEarly = await api(MINICH, 'GET', '/api/home/committees');
+  check(
+    minichCommitteesEarly.status === 200 && minichCommitteesEarly.payload?.visible === true,
+    'Блок «Комитеты» показывается Миничу без участия в комитете',
+    `видим ${minichCommitteesEarly.payload?.visible}`,
+  );
+
   await api(MINICH, 'POST', '/api/committee/members', { user_id: minichId });
   const scheduleFields = {
     lease_term_months: 36,
