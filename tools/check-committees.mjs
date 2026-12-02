@@ -498,6 +498,31 @@ try {
     `${votedTask?.status}/${waitingTask?.status}`,
   );
 
+  // Задача комитета живёт 15 минут: предупреждение о скором сроке приходит
+  // за 5 минут до конца, а не сразу после создания записи.
+  const soonKey = `task-soon:${waitingTask?.id}`;
+  const soonCount = () =>
+    withDb(
+      (db) =>
+        db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE source_key = ?').get(soonKey)
+          ?.n ?? 0,
+    );
+  await api(VOTER_4, 'GET', '/api/interactions/reminders');
+  const soonEarly = soonCount();
+  withDb((db) => {
+    db.prepare('UPDATE tasks SET due_at = ? WHERE id = ?').run(
+      new Date(Date.now() + 4 * 60 * 1000).toISOString(),
+      waitingTask?.id,
+    );
+  });
+  await api(VOTER_4, 'GET', '/api/interactions/reminders');
+  const soonLate = soonCount();
+  check(
+    soonEarly === 0 && soonLate > 0,
+    'Задача комитета: предупреждение о сроке приходит за 5 минут до конца',
+    `${soonEarly}/${soonLate}`,
+  );
+
   // Уведомление о сроке задачи: после голосования задача закрывается,
   // поэтому предупреждение о сроке становится прочитанным автоматически.
   const waitingTaskNoticeKey = `task-soon:${waitingTask?.id}`;

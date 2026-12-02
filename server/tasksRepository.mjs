@@ -20,6 +20,12 @@ import { paginate } from './search.mjs';
 /** За сколько до срока предупреждать о задаче. */
 export const TASK_SOON_MS = 60 * 60 * 1000;
 
+/**
+ * За сколько до срока предупреждать о задаче комитета: её срок — 15 минут от
+ * создания записи, поэтому предупреждение приходит за 5 минут до конца срока.
+ */
+export const COMMITTEE_TASK_SOON_MS = 5 * 60 * 1000;
+
 /** Размер страницы списка и порции карточек колонки канбана. */
 export const AGENDA_PAGE_SIZE = 15;
 
@@ -615,7 +621,8 @@ export function closeCommitteeTasks(committeeId, responsibleUserId = null) {
 
 /**
  * Открытые задачи получателя, по которым пора создать уведомления: за час до
- * срока и при наступлении срока. Повтор исключает ключ источника уведомления.
+ * срока (у задачи комитета — за 5 минут) и при наступлении срока. Повтор
+ * исключает ключ источника уведомления.
  */
 export function dueTaskNotifications(userId, now = Date.now()) {
   if (!userId) return [];
@@ -627,8 +634,10 @@ export function dueTaskNotifications(userId, now = Date.now()) {
   for (const row of rows) {
     const due = Date.parse(row.due_at);
     if (!Number.isFinite(due)) continue;
+    // У задачи комитета короткий срок: предупреждение — за 5 минут до конца.
+    const soonMs = row.committee_id ? COMMITTEE_TASK_SOON_MS : TASK_SOON_MS;
     if (due <= now) result.push({ task: toTaskResponse(row, now), kind: 'overdue' });
-    else if (due - now <= TASK_SOON_MS) result.push({ task: toTaskResponse(row, now), kind: 'soon' });
+    else if (due - now <= soonMs) result.push({ task: toTaskResponse(row, now), kind: 'soon' });
   }
   return result;
 }
