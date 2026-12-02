@@ -25,6 +25,7 @@ import {
 import { TaskApiError, cancelTask, closeTask, fetchTask, updateTask } from '../../api/tasksApi';
 import { TASK_LIMITS, TASK_STATUS_LABELS, formatLateDuration } from '../../config/taskFields';
 import type { Task } from '../../types';
+import { TaskHistoryPanel } from '../TaskHistoryPanel/TaskHistoryPanel';
 import { TaskLateTag } from '../TaskLateTag/TaskLateTag';
 import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import '../../../clients/components/ClientForm/ClientForm.css';
@@ -200,6 +201,10 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** Активная вкладка карточки: «Описание» или «История». */
+  const [activeTab, setActiveTab] = useState<'main' | 'history'>('main');
+  /** Обновление журнала: смена значения перечитывает историю. */
+  const [historyReload, setHistoryReload] = useState(0);
 
   /** Начало правки поля снимает его ошибку. */
   const clearError = (field: string) =>
@@ -231,6 +236,7 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
     setErrors({});
     setFormError(null);
     setLinkedOpen(false);
+    setActiveTab('main');
     void fetchTask(taskId, controller.signal)
       .then((loaded) => {
         if (controller.signal.aborted) return;
@@ -315,6 +321,7 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
       setDescription(updated.description ?? '');
       setDealOption(updated.dealId ? { id: updated.dealId, title: updated.dealTitle ?? '' } : null);
       onChanged();
+      setHistoryReload((token) => token + 1);
     } catch (error) {
       if (error instanceof TaskApiError && error.fieldErrors) {
         setErrors({
@@ -405,7 +412,43 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
 
       {status === 'ready' && task ? (
         <>
-          <div className="client-form__fields client-form__fields--main">
+          <div className="client-tabs" role="tablist" aria-label="Разделы карточки задачи">
+            <button
+              type="button"
+              role="tab"
+              id="task-card-tab-main"
+              className={`client-tab${activeTab === 'main' ? ' client-tab--active' : ''}`}
+              aria-selected={activeTab === 'main'}
+              aria-controls="task-card-panel-main"
+              tabIndex={activeTab === 'main' ? 0 : -1}
+              onClick={() => setActiveTab('main')}
+            >
+              Описание
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="task-card-tab-history"
+              className={`client-tab${activeTab === 'history' ? ' client-tab--active' : ''}`}
+              aria-selected={activeTab === 'history'}
+              aria-controls="task-card-panel-history"
+              tabIndex={activeTab === 'history' ? 0 : -1}
+              onClick={() => {
+                setActiveTab('history');
+                setHistoryReload((token) => token + 1);
+              }}
+            >
+              История
+            </button>
+          </div>
+
+          <div
+            className="client-form__fields client-form__fields--main"
+            role="tabpanel"
+            id="task-card-panel-main"
+            aria-labelledby="task-card-tab-main"
+            hidden={activeTab !== 'main'}
+          >
             <label className="client-field client-field--span-4" htmlFor="card-task-title">
               <span className="client-field__label">
                 Название <span className="client-field__required">*</span>
@@ -558,6 +601,16 @@ export function TaskCardModal({ taskId, onClose, onChanged }: TaskCardModalProps
                 <span className="task-card-value">{formatDateTime(task.completedAt)}</span>
               </div>
             ) : null}
+          </div>
+
+          <div
+            className="client-form__fields client-form__fields--main"
+            role="tabpanel"
+            id="task-card-panel-history"
+            aria-labelledby="task-card-tab-history"
+            hidden={activeTab !== 'history'}
+          >
+            <TaskHistoryPanel taskId={task.id} reloadKey={historyReload} />
           </div>
 
           {formError ? (

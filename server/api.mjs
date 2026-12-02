@@ -148,6 +148,7 @@ import {
   listAgenda,
   listAgendaColumn,
   listAgendaKanban,
+  listTaskHistory,
   listTasks,
   TASKS_SUPERVISOR_USER_ID,
   updateTask,
@@ -298,6 +299,7 @@ const NOTIFICATION_READ_PATTERN = /^\/api\/notifications\/([^/]+)\/read$/;
 const TASK_ITEM_PATTERN = /^\/api\/tasks\/([^/]+)$/;
 const TASK_CLOSE_PATTERN = /^\/api\/tasks\/([^/]+)\/close$/;
 const TASK_CANCEL_PATTERN = /^\/api\/tasks\/([^/]+)\/cancel$/;
+const TASK_HISTORY_PATTERN = /^\/api\/tasks\/([^/]+)\/history$/;
 
 /** «Мои заметки»: стикеры и карточки бэклога текущего пользователя. */
 const STICKER_ITEM_PATTERN = /^\/api\/notes\/stickers\/([^/]+)$/;
@@ -1306,6 +1308,13 @@ function handleGetTask(id, res) {
   sendJson(res, 200, found.task);
 }
 
+/** Журнал работы с задачей: только чтение, от новых к старым. */
+function handleTaskHistory(res, id) {
+  const found = getTaskById(id);
+  if (!found) throw new HttpError(404, 'Задача не найдена');
+  sendJson(res, 200, { items: listTaskHistory(id) });
+}
+
 /** Проверка полей задачи: название и срок обязательны, срок не в прошлом. */
 function validateTaskPayload(body, defaultResponsibleUserId = null) {
   const asText = (value) =>
@@ -1384,8 +1393,8 @@ async function handleCreateTask(req, res, actorUserId = null) {
 }
 
 /** Закрытие задачи: повторный вызов ничего не меняет. */
-function handleCloseTask(res, id) {
-  const result = closeTask(id);
+function handleCloseTask(res, id, actorUserId = null) {
+  const result = closeTask(id, { userId: actorUserId });
   if (result.status === 'not_found') throw new HttpError(404, 'Задача не найдена');
   if (result.status === 'invalid_status') {
     throw new HttpError(409, 'Отменённую задачу нельзя выполнить');
@@ -1397,8 +1406,8 @@ function handleCloseTask(res, id) {
 }
 
 /** Отмена задачи: действие доступно только для задачи в работе. */
-function handleCancelTask(res, id) {
-  const result = cancelTask(id);
+function handleCancelTask(res, id, actorUserId = null) {
+  const result = cancelTask(id, { userId: actorUserId });
   if (result.status === 'not_found') throw new HttpError(404, 'Задача не найдена');
   if (result.status === 'invalid_status') {
     throw new HttpError(409, 'Отменить можно только задачу в работе');
@@ -1409,7 +1418,7 @@ function handleCancelTask(res, id) {
 }
 
 /** Правка задачи: те же проверки, что при создании; завершённую менять нельзя. */
-async function handleUpdateTask(req, res, id) {
+async function handleUpdateTask(req, res, id, actorUserId = null) {
   const found = getTaskById(id);
   if (!found) throw new HttpError(404, 'Задача не найдена');
   if (found.row.status !== 'open') {
@@ -1426,12 +1435,16 @@ async function handleUpdateTask(req, res, id) {
     throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
   }
 
-  const result = updateTask(id, {
-    title: validation.data.title,
-    description: validation.data.description,
-    due_at: validation.data.due_at,
-    deal_id: validation.data.deal_id,
-  });
+  const result = updateTask(
+    id,
+    {
+      title: validation.data.title,
+      description: validation.data.description,
+      due_at: validation.data.due_at,
+      deal_id: validation.data.deal_id,
+    },
+    { userId: actorUserId },
+  );
   if (result.status === 'not_found') throw new HttpError(404, 'Задача не найдена');
   if (result.status === 'invalid_status') {
     throw new HttpError(409, 'Завершённую задачу нельзя изменить');
@@ -2696,15 +2709,22 @@ export async function handleApiRequest(req, res, url) {
       return true;
     }
 
+    // Журнал задачи регистрируется до шаблона /api/tasks/{id}.
+    const taskHistoryMatch = TASK_HISTORY_PATTERN.exec(pathname);
+    if (taskHistoryMatch && req.method === 'GET') {
+      handleTaskHistory(res, decodeURIComponent(taskHistoryMatch[1]));
+      return true;
+    }
+
     const taskCloseMatch = TASK_CLOSE_PATTERN.exec(pathname);
     if (taskCloseMatch && req.method === 'POST') {
-      handleCloseTask(res, decodeURIComponent(taskCloseMatch[1]));
+      handleCloseTask(res, decodeURIComponent(taskCloseMatch[1]), sessionUser.id);
       return true;
     }
 
     const taskCancelMatch = TASK_CANCEL_PATTERN.exec(pathname);
     if (taskCancelMatch && req.method === 'POST') {
-      handleCancelTask(res, decodeURIComponent(taskCancelMatch[1]));
+      handleCancelTask(res, decodeURIComponent(taskCancelMatch[1]), sessionUser.id);
       return true;
     }
 
@@ -2715,7 +2735,7 @@ export async function handleApiRequest(req, res, url) {
     }
 
     if (taskMatch && req.method === 'PATCH') {
-      await handleUpdateTask(req, res, decodeURIComponent(taskMatch[1]));
+      await handleUpdateTask(req, res, decodeURIComponent(taskMatch[1]), sessionUser.id);
       return true;
     }
 

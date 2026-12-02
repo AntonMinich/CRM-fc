@@ -11,6 +11,8 @@ import type {
   Task,
   TaskColumn,
   TaskDto,
+  TaskHistoryEntry,
+  TaskHistoryEntryDto,
 } from '../types';
 
 const API_BASE = '/api';
@@ -250,6 +252,29 @@ export async function cancelTask(id: string, signal?: AbortSignal): Promise<Task
 export async function fetchTask(id: string, signal?: AbortSignal): Promise<Task> {
   const dto = await request<TaskDto>(`/tasks/${encodeURIComponent(id)}`, { signal });
   return toTask(dto);
+}
+
+/** Журнал работы с задачей: от новых к старым. */
+export async function fetchTaskHistory(
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<TaskHistoryEntry[]> {
+  const dto = await request<{ items: TaskHistoryEntryDto[] }>(
+    `/tasks/${encodeURIComponent(taskId)}/history`,
+    { signal },
+  );
+  return (dto.items ?? []).map((entry) => ({
+    id: entry.id,
+    action: entry.action,
+    description: entry.description,
+    userFullName: entry.user_full_name,
+    createdAt: entry.created_at,
+    changes: (entry.changes ?? []).map((change) => ({
+      field: change.field,
+      before: change.before,
+      after: change.after,
+    })),
+  }));
 }
 
 /** Правка задачи: название, срок и описание. Выполненная задача не меняется. */

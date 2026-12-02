@@ -131,3 +131,30 @@ export interface AgendaPage {
   hasMore: boolean;
   counts: Record<TaskColumn, number>;
 }
+
+/** Изменение поля в записи журнала задачи: «было» и «стало» уже в читаемом виде. */
+export interface TaskHistoryChange {
+  field: string;
+  before: string;
+  after: string;
+}
+
+/** Ответ сервера: запись журнала работы с задачей. */
+export interface TaskHistoryEntryDto {
+  id: string;
+  action: string;
+  description: string;
+  user_full_name: string;
+  created_at: string;
+  changes: TaskHistoryChange[];
+}
+
+/** Запись журнала работы с задачей для интерфейса. */
+export interface TaskHistoryEntry {
+  id: string;
+  action: string;
+  description: string;
+  userFullName: string;
+  createdAt: string;
+  changes: TaskHistoryChange[];
+}

@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { getDb } from './db.mjs';
+import { formatHistoryDateTime } from './dealHistoryRepository.mjs';
 import {
   getCurrentUserId,
   interactionViewStatus,
@@ -169,84 +170,204 @@ export function getTaskById(id) {
   return row ? { row, task: toTaskResponse(row) } : null;
 }
 
+/** Поля задачи для журнала: «было/стало» в читаемом виде. */
+const TASK_HISTORY_FIELDS = [
+  { label: 'Наименование', value: (task) => task.title },
+  { label: 'Срок', value: (task) => formatHistoryDateTime(task.due_at) },
+  { label: 'Описание', value: (task) => (task.description ? task.description : '—') },
+  { label: 'Предмет взаимодействия', value: (task) => task.deal_title ?? '—' },
+];
+
+/** Изменения задачи между двумя состояниями: только фактически изменённые поля. */
+function taskFieldChanges(before, after) {
+  const changes = [];
+  for (const field of TASK_HISTORY_FIELDS) {
+    const from = field.value(before);
+    const to = field.value(after);
+    if (from !== to) changes.push({ field: field.label, before: from, after: to });
+  }
+  return changes;
+}
+
+/** Запись в журнал задачи. Вызывается внутри действия над задачей. */
+export function insertTaskHistory(
+  db,
+  { taskId, userId = null, action, description, changes = [] },
+  createdAt,
+) {
+  db.prepare(
+    `INSERT INTO task_history (id, task_id, user_id, action, description, changes_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    randomUUID(),
+    taskId,
+    userId ?? null,
+    action,
+    description,
+    JSON.stringify(changes),
+    createdAt ?? new Date().toISOString(),
+  );
+}
+
+/** Журнал работы с задачей: от новых к старым. */
+export function listTaskHistory(taskId) {
+  return getDb()
+    .prepare(
+      `SELECT h.id, h.action, h.description, h.changes_json, h.created_at,
+              u.last_name, u.first_name, u.middle_name
+         FROM task_history h
+         LEFT JOIN users u ON u.id = h.user_id
+        WHERE h.task_id = ?
+        ORDER BY h.created_at DESC, h.rowid DESC`,
+    )
+    .all(taskId)
+    .map((row) => {
+      let changes = [];
+      try {
+        const parsed = JSON.parse(row.changes_json ?? '[]');
+        if (Array.isArray(parsed)) changes = parsed;
+      } catch {
+        changes = [];
+      }
+      return {
+        id: row.id,
+        action: row.action,
+        description: row.description,
+        // Системные записи (без пользователя) подписываются «Система».
+        user_full_name:
+          fullName(row.last_name, row.first_name, row.middle_name) || 'Система',
+        created_at: row.created_at,
+        changes,
+      };
+    });
+}
+
 /** Создание задачи. Поля проверяются на уровне API. */
 export function createTask(data, currentUserId) {
   const db = getDb();
   const now = new Date().toISOString();
   const id = randomUUID();
-  db.prepare(
-    `INSERT INTO tasks
-       (id, title, description, due_at, responsible_user_id, status, interaction_id,
-        client_id, supplier_id, committee_id, deal_id, created_by_user_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    data.title,
-    data.description,
-    data.due_at,
-    data.responsible_user_id,
-    data.interaction_id ?? null,
-    data.client_id ?? null,
-    data.supplier_id ?? null,
-    data.committee_id ?? null,
-    data.deal_id ?? null,
-    currentUserId,
-    now,
-    now,
-  );
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `INSERT INTO tasks
+         (id, title, description, due_at, responsible_user_id, status, interaction_id,
+          client_id, supplier_id, committee_id, deal_id, created_by_user_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      data.title,
+      data.description,
+      data.due_at,
+      data.responsible_user_id,
+      data.interaction_id ?? null,
+      data.client_id ?? null,
+      data.supplier_id ?? null,
+      data.committee_id ?? null,
+      data.deal_id ?? null,
+      currentUserId,
+      now,
+      now,
+    );
+    insertTaskHistory(
+      db,
+      { taskId: id, userId: currentUserId, action: 'create', description: 'Создал задачу' },
+      now,
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   return { status: 'ok', task: getTaskById(id).task };
 }
 
 /** Закрытие задачи: повторный вызов ничего не меняет; отменённая не закрывается. */
-export function closeTask(id) {
+export function closeTask(id, { userId = null } = {}) {
   const found = getTaskById(id);
   if (!found) return { status: 'not_found' };
   if (found.row.status === 'cancelled') return { status: 'invalid_status' };
   if (found.row.status !== 'done') {
     const now = new Date().toISOString();
-    getDb()
-      .prepare("UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE id = ?")
-      .run(now, now, id);
+    const db = getDb();
+    db.exec('BEGIN');
+    try {
+      db.prepare(
+        "UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE id = ?",
+      ).run(now, now, id);
+      insertTaskHistory(
+        db,
+        { taskId: id, userId, action: 'done', description: 'Выполнил задачу' },
+        now,
+      );
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
   }
   return { status: 'ok', task: getTaskById(id).task };
 }
 
 /** Отмена задачи: назад из «Отменено» не возвращаем, напоминания не создаются. */
-export function cancelTask(id) {
+export function cancelTask(id, { userId = null } = {}) {
   const found = getTaskById(id);
   if (!found) return { status: 'not_found' };
   if (found.row.status !== 'open') return { status: 'invalid_status' };
-  getDb()
-    .prepare("UPDATE tasks SET status = 'cancelled', updated_at = ? WHERE id = ?")
-    .run(new Date().toISOString(), id);
+  const now = new Date().toISOString();
+  const db = getDb();
+  db.exec('BEGIN');
+  try {
+    db.prepare("UPDATE tasks SET status = 'cancelled', updated_at = ? WHERE id = ?").run(now, id);
+    insertTaskHistory(
+      db,
+      { taskId: id, userId, action: 'cancelled', description: 'Отменил задачу' },
+      now,
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   return { status: 'ok', task: getTaskById(id).task };
 }
 
 /** Правка задачи: название, срок и описание. Завершённая и отменённая не меняются. */
-export function updateTask(id, data) {
+export function updateTask(id, data, { userId = null } = {}) {
   const found = getTaskById(id);
   if (!found) return { status: 'not_found' };
   if (found.row.status !== 'open') return { status: 'invalid_status' };
 
-  getDb()
-    .prepare(
+  const before = found.task;
+  const now = new Date().toISOString();
+  const db = getDb();
+  db.exec('BEGIN');
+  try {
+    db.prepare(
       'UPDATE tasks SET title = ?, description = ?, due_at = ?, deal_id = ?, updated_at = ? WHERE id = ?',
-    )
-    .run(
-      data.title,
-      data.description,
-      data.due_at,
-      data.deal_id ?? null,
-      new Date().toISOString(),
-      id,
-    );
+    ).run(data.title, data.description, data.due_at, data.deal_id ?? null, now, id);
 
-  return {
-    status: 'ok',
-    task: getTaskById(id).task,
-    /** Срок изменился: уведомления задачи нужно пересчитать. */
-    dueChanged: found.row.due_at !== data.due_at,
-  };
+    const after = getTaskById(id).task;
+    const changes = taskFieldChanges(before, after);
+    if (changes.length > 0) {
+      insertTaskHistory(
+        db,
+        { taskId: id, userId, action: 'update', description: 'Изменил задачу', changes },
+        now,
+      );
+    }
+    db.exec('COMMIT');
+
+    return {
+      status: 'ok',
+      task: after,
+      /** Срок изменился: уведомления задачи нужно пересчитать. */
+      dueChanged: found.row.due_at !== data.due_at,
+    };
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
 }
 
 /** Задачи по фильтрам раздела: поиск по названию и контрагенту, период. */
@@ -451,9 +572,24 @@ export function closeCommitteeTasks(committeeId, responsibleUserId = null) {
 
   const now = new Date().toISOString();
   const placeholders = ids.map(() => '?').join(', ');
-  db.prepare(
-    `UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE id IN (${placeholders})`,
-  ).run(now, now, ...ids);
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE id IN (${placeholders})`,
+    ).run(now, now, ...ids);
+    // Автоматическое закрытие тоже попадает в журнал задачи.
+    for (const taskId of ids) {
+      insertTaskHistory(
+        db,
+        { taskId, userId: null, action: 'done', description: 'Задача закрыта автоматически' },
+        now,
+      );
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   return ids;
 }
 
