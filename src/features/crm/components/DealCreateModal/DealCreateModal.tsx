@@ -1399,29 +1399,6 @@ export function DealCreateModal({
               />
             </label>
           ) : null}
-          {formError ? (
-            <p className="client-form__error client-field--span-6" role="alert">
-              {formError}
-            </p>
-          ) : null}
-
-          <div className="client-form__actions client-field--span-6">
-            <button
-              type="button"
-              className="client-button client-button--secondary"
-              onClick={requestClose}
-              disabled={submitting}
-            >
-              Отмена
-            </button>
-            <button
-              type="submit"
-              className="client-button client-button--primary"
-              disabled={submitting}
-            >
-              {submitting ? 'Сохранение…' : deal ? 'Сохранить' : 'Сохранить сделку'}
-            </button>
-          </div>
         </div>
 
         <div
@@ -1677,6 +1654,30 @@ export function DealCreateModal({
           hidden={activeTab !== 'history'}
         >
           <DealHistoryPanel dealId={savedDealId} reloadKey={historyReload} />
+        </div>
+
+        {formError ? (
+          <p className="client-form__error" role="alert">
+            {formError}
+          </p>
+        ) : null}
+
+        <div className="client-form__actions">
+          <button
+            type="button"
+            className="client-button client-button--secondary"
+            onClick={requestClose}
+            disabled={submitting}
+          >
+            Отмена
+          </button>
+          <button
+            type="submit"
+            className="client-button client-button--primary"
+            disabled={submitting}
+          >
+            {submitting ? 'Сохранение…' : deal ? 'Сохранить' : 'Сохранить сделку'}
+          </button>
         </div>
       </form>
 
