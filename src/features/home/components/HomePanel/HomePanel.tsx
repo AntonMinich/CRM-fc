@@ -141,6 +141,15 @@ export function HomePanel() {
   const todayTasks = activeTasks.filter(dueToday);
   const otherTasks = activeTasks.filter((task) => !dueToday(task));
 
+  /** Открытие задачи: задача комитета открывает карточку комитета, не задачи. */
+  const openTask = useCallback((task: HomeTask) => {
+    if (task.committee_id) {
+      setCommitteeId(task.committee_id);
+      return;
+    }
+    setTaskId(task.id);
+  }, []);
+
   // Последний блок растягивается на пустые места неполного последнего ряда.
   const blockCount = 5 + (committeesVisible ? 1 : 0) + (hasCrmAccess ? 1 : 0);
   const lastRowCount = blockCount % columns;
@@ -164,7 +173,7 @@ export function HomePanel() {
           </h3>
           <div className="home-block__body">
             {todayTasks.map((task) => (
-              <TaskRow key={task.id} task={task} onOpen={setTaskId} />
+              <TaskRow key={task.id} task={task} onOpen={openTask} />
             ))}
             {loaded && todayTasks.length === 0 ? (
               <p className="home-block__empty">Нет задач на сегодня</p>
@@ -179,7 +188,7 @@ export function HomePanel() {
           </h3>
           <div className="home-block__body">
             {otherTasks.map((task) => (
-              <TaskRow key={task.id} task={task} onOpen={setTaskId} />
+              <TaskRow key={task.id} task={task} onOpen={openTask} />
             ))}
             {loaded && otherTasks.length === 0 ? (
               <p className="home-block__empty">Нет активных задач</p>
@@ -194,7 +203,7 @@ export function HomePanel() {
           </h3>
           <div className="home-block__body">
             {overdueTasks.map((task) => (
-              <TaskRow key={task.id} task={task} onOpen={setTaskId} />
+              <TaskRow key={task.id} task={task} onOpen={openTask} />
             ))}
             {loaded && overdueTasks.length === 0 ? (
               <p className="home-block__empty">Нет просроченных задач</p>
@@ -352,10 +361,10 @@ export function HomePanel() {
 }
 
 /** Строка задачи: наименование, срок (просроченный — красным) и связанная сделка. */
-function TaskRow({ task, onOpen }: { task: HomeTask; onOpen: (id: string) => void }) {
+function TaskRow({ task, onOpen }: { task: HomeTask; onOpen: (task: HomeTask) => void }) {
   const late = task.status_view === 'overdue';
   return (
-    <button type="button" className="home-row" onClick={() => onOpen(task.id)}>
+    <button type="button" className="home-row" onClick={() => onOpen(task)}>
       <span className="home-row__title">{task.title}</span>
       <span className="home-row__meta">
         <span className={late ? 'home-row__late' : undefined}>

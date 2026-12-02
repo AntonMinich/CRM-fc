@@ -50,6 +50,8 @@ export interface HomeTask {
   status_view: string;
   deal_id: string | null;
   deal_title: string | null;
+  /** Задача поставлена комитетом: открывается карточка комитета, не задачи. */
+  committee_id: string | null;
 }
 
 /** Комитет в блоке «Комитеты». */

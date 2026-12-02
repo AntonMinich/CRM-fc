@@ -236,6 +236,17 @@ try {
     `видим ${dikanCommittees.payload?.visible}`,
   );
 
+  // Задача комитета на «Главной» содержит ссылку на комитет: клик открывает
+  // карточку комитета, а не задачи (как в разделе «Мои задачи»).
+  const homeTasksWithCommittee = await api(MINICH, 'GET', '/api/home/tasks');
+  check(
+    (homeTasksWithCommittee.payload?.items ?? []).some(
+      (item) => item.committee_id === committeeId,
+    ),
+    'Блок «Задачи» отдаёт задачу комитета со ссылкой на комитет',
+    `${(homeTasksWithCommittee.payload?.items ?? []).length} задач`,
+  );
+
   // После голоса пользователя комитет перестаёт быть ожидающим.
   await api(MINICH, 'POST', `/api/committees/${committeeId}/vote`, { decision: 'approved' });
   const afterVote = await api(MINICH, 'GET', '/api/home/committees');

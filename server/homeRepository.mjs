@@ -26,6 +26,8 @@ export function homeTasks(userId, now = Date.now()) {
     status_view: task.status_view,
     deal_id: task.deal_id,
     deal_title: task.deal_title,
+    /** Задача поставлена комитетом: на «Главной» открывается его карточка. */
+    committee_id: task.committee_id ?? null,
   }));
 }
 
