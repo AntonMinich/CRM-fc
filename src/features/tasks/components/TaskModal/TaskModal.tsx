@@ -8,6 +8,7 @@ import type { FormEvent } from 'react';
 
 import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import type { ResponsibleUser } from '../../../clients/types';
+import { useAuth } from '../../../auth/AuthContext';
 import { fetchDealOptions } from '../../../crm/api/dealsApi';
 import { SearchSelect } from '../../../crm/components/SearchSelect/SearchSelect';
 import type { Interaction } from '../../../interactions/types';
@@ -58,12 +59,12 @@ export function TaskModal({
   onCreated,
 }: TaskModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const { user } = useAuth();
   const [title, setTitle] = useState('');
   const [due, setDue] = useState(defaultDue);
   const [description, setDescription] = useState('');
-  const [responsible, setResponsible] = useState('');
+  const [responsibleOption, setResponsibleOption] = useState<ResponsibleUser | null>(null);
   const [dealOption, setDealOption] = useState<DealOption | null>(null);
-  const [users, setUsers] = useState<ResponsibleUser[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -91,22 +92,13 @@ export function TaskModal({
     setTitle(interaction ? defaultTitle(interaction) : (preset?.title ?? ''));
     setDue(defaultDue());
     setDescription(interaction ? '' : (preset?.description ?? ''));
-    setResponsible(interaction?.responsibleUserId ?? '');
+    // Ответственный по умолчанию — пользователь, создающий задачу.
+    setResponsibleOption(interaction ? null : user ? { id: user.id, fullName: user.fullName } : null);
     setDealOption(null);
     setErrors({});
     setFormError(null);
     setSubmitting(false);
-  }, [open, interaction, preset]);
-
-  // Справочник ответственных нужен только при создании из раздела.
-  useEffect(() => {
-    if (!open || interaction) return;
-    const controller = new AbortController();
-    void fetchResponsibleUsers(controller.signal)
-      .then((list) => setUsers(list))
-      .catch(() => setUsers([]));
-    return () => controller.abort();
-  }, [open, interaction]);
+  }, [open, interaction, preset, user]);
 
   // Нативный <dialog>: открытие и закрытие окна.
   useEffect(() => {
@@ -115,6 +107,15 @@ export function TaskModal({
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
+
+  /** Варианты поля «Ответственный»: поиск по ФИО среди пользователей справочника. */
+  const loadResponsibleOptions = useCallback(async (search: string, signal?: AbortSignal) => {
+    const list = await fetchResponsibleUsers(signal);
+    const query = search.trim().toLocaleLowerCase('ru');
+    return query === ''
+      ? list
+      : list.filter((item) => item.fullName.toLocaleLowerCase('ru').includes(query));
+  }, []);
 
   /** Варианты поля «Предмет взаимодействия»: поиск по сделкам выполняет сервер. */
   const loadDealOptions = useCallback(async (search: string, signal?: AbortSignal) => {
@@ -156,7 +157,7 @@ export function TaskModal({
         title: trimmedTitle,
         due_at: dueIso,
         description: trimmedDescription === '' ? null : trimmedDescription,
-        ...(responsible ? { responsible_user_id: responsible } : {}),
+        ...(responsibleOption ? { responsible_user_id: responsibleOption.id } : {}),
         ...(interaction ? { interaction_id: interaction.id } : {}),
         deal_id: dealOption?.id ?? null,
       }).then(onCreated);
@@ -251,20 +252,17 @@ export function TaskModal({
           {interaction ? null : (
             <label className="client-field client-field--span-6" htmlFor="task-responsible">
               <span className="client-field__label">Ответственный</span>
-              <select
+              <SearchSelect<ResponsibleUser>
                 id="task-responsible"
-                className="client-field__input"
-                value={responsible}
-                onChange={(event) => setResponsible(event.target.value)}
-                disabled={submitting || users.length === 0}
-              >
-                <option value="">По умолчанию</option>
-                {users.map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.fullName}
-                  </option>
-                ))}
-              </select>
+                value={responsibleOption}
+                placeholder="Начните вводить ФИО"
+                ariaLabel="Ответственный"
+                getKey={(item) => item.id}
+                getLabel={(item) => item.fullName}
+                loadOptions={loadResponsibleOptions}
+                disabled={submitting}
+                onSelect={setResponsibleOption}
+              />
             </label>
           )}
 
