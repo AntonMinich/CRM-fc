@@ -271,9 +271,38 @@ import {
   validateCommitteeVotePayload,
 } from './committeesValidation.mjs';
 import { DEAL_DOCS_STAGE_TITLE, DEAL_CRM_COLUMNS, dealCommitteeApprovalRequired, dealCommitteeStage, dealLeaseItemFilled, dealLossStatus, dealStatusByTitle } from './dealsColumns.mjs';
+import {
+  SD_OTHER_TEMPLATE,
+  createDirection,
+  createRequest,
+  createTemplate,
+  getDirection,
+  getRequest,
+  getRequestFile,
+  listDirections,
+  listRequests,
+  listTemplates,
+  listTemplatesForForm,
+  reorderDirections,
+  reorderTemplates,
+  templateTitleTaken,
+  directionTitleTaken,
+  directionRequestsCount,
+  updateDirection,
+  updateTemplate,
+} from './serviceDeskRepository.mjs';
+import { canManageDictionaries, canViewTicket } from './serviceDeskAccess.mjs';
+import {
+  validateDirectionPayload,
+  validateRequestPayload,
+  validateTemplatePayload,
+} from './serviceDeskValidation.mjs';
 
 /** Ограничение размера тела запроса. */
 const MAX_BODY_BYTES = 64 * 1024;
+
+/** Ограничение для запросов с вложениями: файлы передаются в base64. */
+const MAX_ATTACHMENT_BODY_BYTES = 32 * 1024 * 1024;
 
 /** Путь карточки клиента: /api/clients/{id}. */
 const CLIENT_ITEM_PATTERN = /^\/api\/clients\/([^/]+)$/;
@@ -358,6 +387,17 @@ const COMMITTEE_VOTE_PATTERN = /^\/api\/committees\/([^/]+)\/vote$/;
 const COMMITTEE_MESSAGES_PATTERN = /^\/api\/committees\/([^/]+)\/messages$/;
 const COMMITTEE_MESSAGES_READ_PATTERN = /^\/api\/committees\/([^/]+)\/messages\/read$/;
 
+/** Service Desk: направления, шаблоны, заявки и вложения. */
+const SD_DIRECTIONS_PATTERN = /^\/api\/service-desk\/directions$/;
+const SD_DIRECTION_ORDER_PATTERN = /^\/api\/service-desk\/directions\/order$/;
+const SD_DIRECTION_TEMPLATES_PATTERN = /^\/api\/service-desk\/directions\/([^/]+)\/templates$/;
+const SD_TEMPLATE_ORDER_PATTERN = /^\/api\/service-desk\/directions\/([^/]+)\/templates\/order$/;
+const SD_DIRECTION_ITEM_PATTERN = /^\/api\/service-desk\/directions\/([^/]+)$/;
+const SD_TEMPLATE_ITEM_PATTERN = /^\/api\/service-desk\/templates\/([^/]+)$/;
+const SD_REQUESTS_PATTERN = /^\/api\/service-desk\/requests$/;
+const SD_REQUEST_ITEM_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)$/;
+const SD_REQUEST_FILE_PATTERN = /^\/api\/service-desk\/files\/([^/]+)$/;
+
 
 /** Ошибка с HTTP-статусом, ошибками полей и дополнительными данными ответа. */
 export class HttpError extends Error {
@@ -422,12 +462,12 @@ function sendError(res, error) {
   sendJson(res, 500, { error: { message: 'Внутренняя ошибка сервера' } });
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       throw new HttpError(413, 'Слишком большой запрос');
     }
     chunks.push(chunk);
@@ -499,6 +539,188 @@ function handleCurrentUser(req, res) {
 function handleListUsers(url, res) {
   // Ответственным может быть любой пользователь справочника: жёсткого списка нет.
   sendJson(res, 200, { items: listUsers({ onlySelectable: false }) });
+}
+
+/** Строка из значения тела запроса. */
+function serviceDeskText(value) {
+  return typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
+}
+
+/** Изменение справочников Service Desk: только администратор. */
+function assertServiceDeskSettings(actorUserId) {
+  if (!canManageDictionaries(actorUserId)) {
+    throw new HttpError(403, 'Нет доступа к настройкам Service Desk');
+  }
+}
+
+/** Направления: форма получает активные, настройки — все вместе с шаблонами. */
+function handleListServiceDeskDirections(url, res, actorUserId) {
+  const settings = url.searchParams.get('settings') === '1';
+  if (settings) assertServiceDeskSettings(actorUserId);
+  const items = listDirections({ includeInactive: settings }).map((direction) => ({
+    ...direction,
+    templates: settings
+      ? [...listTemplates(direction.id, { includeInactive: true }), SD_OTHER_TEMPLATE]
+      : listTemplatesForForm(direction.id),
+  }));
+  sendJson(res, 200, { items });
+}
+
+/** Создание направления. */
+async function handleCreateServiceDeskDirection(req, res, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateDirectionPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const data = validation.data;
+  if (directionTitleTaken(data.title)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { title: 'Такое название уже есть' });
+  }
+  sendJson(
+    res,
+    201,
+    createDirection(
+      { title: data.title, description: data.description ?? '', icon: data.icon ?? 'info' },
+      actorUserId,
+    ),
+  );
+}
+
+/** Правка направления: деактивация с заявками запрещена. */
+async function handleUpdateServiceDeskDirection(req, res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  if (!getDirection(id)) throw new HttpError(404, 'Направление не найдено');
+  const body = await readJsonBody(req);
+  const validation = validateDirectionPayload(body, { partial: true });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const data = validation.data;
+  if (data.title && directionTitleTaken(data.title, id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { title: 'Такое название уже есть' });
+  }
+  const result = updateDirection(id, data, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Направление не найдено');
+  if (result.status === 'has_requests') {
+    throw new HttpError(
+      409,
+      `Нельзя деактивировать направление: заявок — ${result.requests}`,
+      { is_active: `Заявок по направлению: ${result.requests}` },
+    );
+  }
+  sendJson(res, 200, result.direction);
+}
+
+/** Новый порядок направлений: перетаскивание строк. */
+async function handleReorderServiceDeskDirections(req, res, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const ids = Array.isArray(body.ids) ? body.ids.map((id) => serviceDeskText(id)) : [];
+  if (ids.length === 0) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { ids: 'Передайте порядок направлений' });
+  }
+  sendJson(res, 200, { items: reorderDirections(ids, actorUserId) });
+}
+
+/** Добавление шаблона направления. */
+async function handleCreateServiceDeskTemplate(req, res, directionId, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  if (!getDirection(directionId)) throw new HttpError(404, 'Направление не найдено');
+  const body = await readJsonBody(req);
+  const validation = validateTemplatePayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const title = validation.data.title;
+  if (templateTitleTaken(directionId, title)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      title: 'Такой шаблон в направлении уже есть',
+    });
+  }
+  sendJson(res, 201, createTemplate(directionId, { title }, actorUserId));
+}
+
+/** Правка шаблона: название и активность. */
+async function handleUpdateServiceDeskTemplate(req, res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const current = getTemplate(id);
+  if (!current) throw new HttpError(404, 'Шаблон не найден');
+  const body = await readJsonBody(req);
+  const validation = validateTemplatePayload(body, { partial: true });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const data = validation.data;
+  if (data.title && templateTitleTaken(current.direction_id, data.title, id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      title: 'Такой шаблон в направлении уже есть',
+    });
+  }
+  const result = updateTemplate(id, data, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Шаблон не найден');
+  sendJson(res, 200, result.template);
+}
+
+/** Новый порядок шаблонов направления. */
+async function handleReorderServiceDeskTemplates(req, res, directionId, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  if (!getDirection(directionId)) throw new HttpError(404, 'Направление не найдено');
+  const body = await readJsonBody(req);
+  const ids = Array.isArray(body.ids) ? body.ids.map((id) => serviceDeskText(id)) : [];
+  if (ids.length === 0) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { ids: 'Передайте порядок шаблонов' });
+  }
+  sendJson(res, 200, { items: reorderTemplates(directionId, ids, actorUserId) });
+}
+
+/** Список заявок: состав строк определяет canViewTicket. */
+function handleListServiceDeskRequests(url, res, actorUserId) {
+  const search = url.searchParams.get('search') ?? '';
+  const direction = url.searchParams.get('direction') ?? 'all';
+  sendJson(res, 200, { items: listRequests({ search, direction }, actorUserId) });
+}
+
+/** Новая заявка: создаётся вместе с вложениями одной операцией. */
+async function handleCreateServiceDeskRequest(req, res, actorUserId) {
+  const body = await readJsonBody(req, MAX_ATTACHMENT_BODY_BYTES);
+  const validation = validateRequestPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const direction = getDirection(validation.data.directionId);
+  if (!direction || !direction.is_active) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      direction_id: 'Направление не найдено',
+    });
+  }
+  sendJson(res, 201, createRequest(validation.data, actorUserId));
+}
+
+/** Карточка заявки: чужая заявка по прямой ссылке не открывается. */
+function handleGetServiceDeskRequest(res, id, actorUserId) {
+  const ticket = getRequest(id);
+  if (!ticket) throw new HttpError(404, 'Заявка не найдена');
+  if (!canViewTicket(actorUserId, ticket)) throw new HttpError(403, 'Нет доступа');
+  sendJson(res, 200, ticket);
+}
+
+/** Отдача вложения: файл доступен тем, кто видит заявку. */
+function handleServiceDeskRequestFile(res, fileId, actorUserId, download = false) {
+  const file = getRequestFile(fileId);
+  if (!file) throw new HttpError(404, 'Файл не найден');
+  const ticket = getRequest(file.request_id);
+  if (!ticket || !canViewTicket(actorUserId, ticket)) {
+    throw new HttpError(403, 'Нет доступа');
+  }
+  res.writeHead(200, {
+    'Content-Type': file.mime_type,
+    'Content-Length': file.content.length,
+    'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(file.file_name)}`,
+    'Cache-Control': 'no-store',
+  });
+  res.end(file.content);
 }
 
 /**
@@ -2424,6 +2646,96 @@ export async function handleApiRequest(req, res, url) {
     }
     if (pathname === '/api/users' && req.method === 'GET') {
       handleListUsers(url, res);
+      return true;
+    }
+
+    // Service Desk: направления и шаблоны справочников.
+    if (SD_DIRECTIONS_PATTERN.test(pathname)) {
+      if (req.method === 'GET') {
+        handleListServiceDeskDirections(url, res, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateServiceDeskDirection(req, res, sessionUser.id);
+        return true;
+      }
+    }
+
+    if (SD_DIRECTION_ORDER_PATTERN.test(pathname) && req.method === 'POST') {
+      await handleReorderServiceDeskDirections(req, res, sessionUser.id);
+      return true;
+    }
+
+    const sdTemplateOrderMatch = SD_TEMPLATE_ORDER_PATTERN.exec(pathname);
+    if (sdTemplateOrderMatch && req.method === 'POST') {
+      await handleReorderServiceDeskTemplates(
+        req,
+        res,
+        decodeURIComponent(sdTemplateOrderMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdDirectionTemplatesMatch = SD_DIRECTION_TEMPLATES_PATTERN.exec(pathname);
+    if (sdDirectionTemplatesMatch && req.method === 'POST') {
+      await handleCreateServiceDeskTemplate(
+        req,
+        res,
+        decodeURIComponent(sdDirectionTemplatesMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdTemplateItemMatch = SD_TEMPLATE_ITEM_PATTERN.exec(pathname);
+    if (sdTemplateItemMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskTemplate(
+        req,
+        res,
+        decodeURIComponent(sdTemplateItemMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdDirectionItemMatch = SD_DIRECTION_ITEM_PATTERN.exec(pathname);
+    if (sdDirectionItemMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskDirection(
+        req,
+        res,
+        decodeURIComponent(sdDirectionItemMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    // Service Desk: заявки и вложения.
+    if (SD_REQUESTS_PATTERN.test(pathname)) {
+      if (req.method === 'GET') {
+        handleListServiceDeskRequests(url, res, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateServiceDeskRequest(req, res, sessionUser.id);
+        return true;
+      }
+    }
+
+    const sdRequestFileMatch = SD_REQUEST_FILE_PATTERN.exec(pathname);
+    if (sdRequestFileMatch && req.method === 'GET') {
+      handleServiceDeskRequestFile(
+        res,
+        decodeURIComponent(sdRequestFileMatch[1]),
+        sessionUser.id,
+        url.searchParams.get('download') === '1',
+      );
+      return true;
+    }
+
+    const sdRequestItemMatch = SD_REQUEST_ITEM_PATTERN.exec(pathname);
+    if (sdRequestItemMatch && req.method === 'GET') {
+      handleGetServiceDeskRequest(res, decodeURIComponent(sdRequestItemMatch[1]), sessionUser.id);
       return true;
     }
     if (pathname === '/api/clients' && req.method === 'GET') {

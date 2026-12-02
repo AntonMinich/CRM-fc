@@ -1,7 +1,12 @@
 import { getSection } from '../app/navigation';
 import { AppShell } from '../components/AppShell/AppShell';
+import { ServiceDeskSection } from '../features/service-desk/components/ServiceDeskSection/ServiceDeskSection';
 
-/** Раздел Service Desk. Рабочая область пустая — списков и форм обращений нет. */
+/** Раздел Service Desk: заявки пользователей и настройки справочников. */
 export default function ServiceDeskPage() {
-  return <AppShell title={getSection('service-desk').title} />;
+  return (
+    <AppShell title={getSection('service-desk').title}>
+      <ServiceDeskSection />
+    </AppShell>
+  );
 }

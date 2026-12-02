@@ -1,0 +1,14 @@
+/** Страница «Заявки»: таблица с внутренней прокруткой и фильтрами. */
+
+.sd-tickets {
+  min-height: 0;
+}
+
+.sd-tickets__wrap {
+  max-height: 62vh;
+  overflow: auto;
+}
+
+.sd-tickets__table {
+  width: 100%;
+}

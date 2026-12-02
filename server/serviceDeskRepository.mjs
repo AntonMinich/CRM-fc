@@ -1,0 +1,469 @@
+/**
+ * Запросы Service Desk первого этапа: направления, шаблоны, заявки, вложения
+ * и журнал изменений справочников.
+ */
+
+import { randomUUID } from 'node:crypto';
+
+import { getDb } from './db.mjs';
+import { canViewTicket } from './serviceDeskAccess.mjs';
+
+/** Единственный статус заявки на этом этапе. */
+export const SD_STATUS_NEW = 'new';
+export const SD_STATUS_NEW_TITLE = 'Новая';
+
+/** ФИО из частей: незаполненные части пропускаются. */
+function fullName(lastName, firstName, middleName) {
+  return [lastName, firstName, middleName]
+    .map((part) => (part ?? '').trim())
+    .filter((part) => part !== '')
+    .join(' ');
+}
+
+/** Строка направления -> объект для API. */
+function toDirection(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description ?? '',
+    icon: row.icon ?? 'info',
+    sort_order: row.sort_order,
+    is_active: row.is_active === 1,
+    /** Число активных шаблонов направления: системный «Иное» не считается. */
+    template_count: row.template_count ?? 0,
+  };
+}
+
+/** Направления в порядке отображения: по умолчанию только активные. */
+export function listDirections({ includeInactive = false } = {}) {
+  const where = includeInactive ? '' : 'WHERE d.is_active = 1';
+  return getDb()
+    .prepare(
+      `SELECT d.*,
+              (SELECT COUNT(*) FROM sd_templates t
+                WHERE t.direction_id = d.id AND t.is_active = 1) AS template_count
+         FROM sd_directions d
+         ${where}
+        ORDER BY d.sort_order, d.title, d.id`,
+    )
+    .all()
+    .map(toDirection);
+}
+
+/** Направление по идентификатору. */
+export function getDirection(id) {
+  const row = getDb()
+    .prepare(
+      `SELECT d.*,
+              (SELECT COUNT(*) FROM sd_templates t
+                WHERE t.direction_id = d.id AND t.is_active = 1) AS template_count
+         FROM sd_directions d WHERE d.id = ?`,
+    )
+    .get(id);
+  return row ? toDirection(row) : null;
+}
+
+/** Название направления занято другим направлением (без учёта регистра). */
+export function directionTitleTaken(title, excludeId = null) {
+  const normalized = String(title ?? '').trim().toLocaleLowerCase('ru');
+  if (normalized === '') return false;
+  return listDirections({ includeInactive: true }).some(
+    (direction) =>
+      direction.id !== excludeId &&
+      direction.title.trim().toLocaleLowerCase('ru') === normalized,
+  );
+}
+
+/** Число заявок направления: деактивация с заявками запрещена. */
+export function directionRequestsCount(directionId) {
+  const row = getDb()
+    .prepare('SELECT COUNT(*) AS n FROM sd_requests WHERE direction_id = ?')
+    .get(directionId);
+  return row?.n ?? 0;
+}
+
+/** Создание направления. */
+export function createDirection({ title, description, icon }, userId) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  const next = db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS position FROM sd_directions').get();
+  db.prepare(
+    `INSERT INTO sd_directions (id, title, description, icon, sort_order, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+  ).run(id, title, description ?? '', icon ?? 'info', next.position, now, now);
+  insertDictionaryLog(db, {
+    entity: 'direction',
+    entityId: id,
+    userId,
+    action: 'create',
+    description: `Создано направление «${title}»`,
+  });
+  return getDirection(id);
+}
+
+/** Правка направления: название, описание, иконка и активность. */
+export function updateDirection(id, patch, userId) {
+  const current = getDirection(id);
+  if (!current) return { status: 'not_found' };
+  if (patch.isActive === false && current.is_active) {
+    const requests = directionRequestsCount(id);
+    if (requests > 0) return { status: 'has_requests', requests };
+  }
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    `UPDATE sd_directions
+        SET title = ?, description = ?, icon = ?, is_active = ?, updated_at = ?
+      WHERE id = ?`,
+  ).run(
+    patch.title ?? current.title,
+    patch.description ?? current.description,
+    patch.icon ?? current.icon,
+    patch.isActive === undefined ? (current.is_active ? 1 : 0) : patch.isActive ? 1 : 0,
+    now,
+    id,
+  );
+
+  const changes = [];
+  if (patch.title !== undefined && patch.title !== current.title) {
+    changes.push({ field: 'Название', before: current.title, after: patch.title });
+  }
+  if (patch.description !== undefined && patch.description !== current.description) {
+    changes.push({
+      field: 'Описание',
+      before: current.description || '—',
+      after: patch.description || '—',
+    });
+  }
+  if (patch.icon !== undefined && patch.icon !== current.icon) {
+    changes.push({ field: 'Иконка', before: current.icon, after: patch.icon });
+  }
+  if (patch.isActive !== undefined && patch.isActive !== current.is_active) {
+    changes.push({
+      field: 'Активность',
+      before: current.is_active ? 'Активно' : 'Неактивно',
+      after: patch.isActive ? 'Активно' : 'Неактивно',
+    });
+  }
+  if (changes.length > 0) {
+    insertDictionaryLog(db, {
+      entity: 'direction',
+      entityId: id,
+      userId,
+      action: patch.isActive === false ? 'deactivate' : 'update',
+      description: `Изменено направление «${getDirection(id).title}»`,
+      changes,
+    });
+  }
+  return { status: 'ok', direction: getDirection(id) };
+}
+
+/** Новый порядок направлений: перетаскивание строк в настройках. */
+export function reorderDirections(ids, userId) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const update = db.prepare(
+    'UPDATE sd_directions SET sort_order = ?, updated_at = ? WHERE id = ?',
+  );
+  ids.forEach((id, index) => update.run(index + 1, now, id));
+  insertDictionaryLog(db, {
+    entity: 'direction',
+    userId,
+    action: 'reorder',
+    description: 'Изменён порядок направлений',
+  });
+  return listDirections({ includeInactive: true });
+}
+
+/** Системный пункт «Иное»: всегда последний, без правки и деактивации. */
+export const SD_OTHER_TEMPLATE = {
+  id: null,
+  direction_id: null,
+  title: 'Иное',
+  sort_order: 0,
+  is_active: true,
+  system: true,
+};
+
+/** Строка шаблона -> объект для API. */
+function toTemplate(row) {
+  return {
+    id: row.id,
+    direction_id: row.direction_id,
+    title: row.title,
+    sort_order: row.sort_order,
+    is_active: row.is_active === 1,
+    system: false,
+  };
+}
+
+/** Шаблоны направления: по умолчанию только активные. */
+export function listTemplates(directionId, { includeInactive = false } = {}) {
+  const where = includeInactive ? '' : 'AND is_active = 1';
+  return getDb()
+    .prepare(
+      `SELECT * FROM sd_templates
+        WHERE direction_id = ? ${where}
+        ORDER BY sort_order, title, id`,
+    )
+    .all(directionId)
+    .map(toTemplate);
+}
+
+/** Шаблоны для формы заявки: активные и системный «Иное» последним. */
+export function listTemplatesForForm(directionId) {
+  return [...listTemplates(directionId), SD_OTHER_TEMPLATE];
+}
+
+/** Шаблон по идентификатору. */
+export function getTemplate(id) {
+  const row = getDb().prepare('SELECT * FROM sd_templates WHERE id = ?').get(id);
+  return row ? toTemplate(row) : null;
+}
+
+/** Название шаблона занято другим шаблоном этого направления. */
+export function templateTitleTaken(directionId, title, excludeId = null) {
+  const normalized = String(title ?? '').trim().toLocaleLowerCase('ru');
+  if (normalized === '') return false;
+  return listTemplates(directionId, { includeInactive: true }).some(
+    (template) =>
+      template.id !== excludeId &&
+      template.title.trim().toLocaleLowerCase('ru') === normalized,
+  );
+}
+
+/** Добавление шаблона направления. */
+export function createTemplate(directionId, { title }, userId) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  const next = db
+    .prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS position FROM sd_templates WHERE direction_id = ?')
+    .get(directionId);
+  db.prepare(
+    `INSERT INTO sd_templates (id, direction_id, title, sort_order, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, ?, ?)`,
+  ).run(id, directionId, title, next.position, now, now);
+  insertDictionaryLog(db, {
+    entity: 'template',
+    entityId: id,
+    userId,
+    action: 'create',
+    description: `Добавлен шаблон «${title}»`,
+  });
+  return getTemplate(id);
+}
+
+/** Правка шаблона: название и активность. */
+export function updateTemplate(id, patch, userId) {
+  const current = getTemplate(id);
+  if (!current) return { status: 'not_found' };
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare('UPDATE sd_templates SET title = ?, is_active = ?, updated_at = ? WHERE id = ?').run(
+    patch.title ?? current.title,
+    patch.isActive === undefined ? (current.is_active ? 1 : 0) : patch.isActive ? 1 : 0,
+    now,
+    id,
+  );
+  const changes = [];
+  if (patch.title !== undefined && patch.title !== current.title) {
+    changes.push({ field: 'Название', before: current.title, after: patch.title });
+  }
+  if (patch.isActive !== undefined && patch.isActive !== current.is_active) {
+    changes.push({
+      field: 'Активность',
+      before: current.is_active ? 'Активно' : 'Неактивно',
+      after: patch.isActive ? 'Активно' : 'Неактивно',
+    });
+  }
+  if (changes.length > 0) {
+    insertDictionaryLog(db, {
+      entity: 'template',
+      entityId: id,
+      userId,
+      action: patch.isActive === false ? 'deactivate' : 'update',
+      description: `Изменён шаблон «${getTemplate(id).title}»`,
+      changes,
+    });
+  }
+  return { status: 'ok', template: getTemplate(id) };
+}
+
+/** Новый порядок шаблонов направления. */
+export function reorderTemplates(directionId, ids, userId) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const update = db.prepare(
+    'UPDATE sd_templates SET sort_order = ?, updated_at = ? WHERE id = ? AND direction_id = ?',
+  );
+  ids.forEach((id, index) => update.run(index + 1, now, id, directionId));
+  insertDictionaryLog(db, {
+    entity: 'template',
+    entityId: directionId,
+    userId,
+    action: 'reorder',
+    description: 'Изменён порядок шаблонов направления',
+  });
+  return listTemplates(directionId, { includeInactive: true });
+}
+
+/** Запись в журнал изменений справочников Service Desk. */
+function insertDictionaryLog(db, { entity, entityId = null, userId = null, action, description, changes = [] }) {
+  db.prepare(
+    `INSERT INTO sd_dictionary_log (id, entity, entity_id, user_id, action, description, changes_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    randomUUID(),
+    entity,
+    entityId,
+    userId,
+    action,
+    description,
+    JSON.stringify(changes),
+    new Date().toISOString(),
+  );
+}
+
+const REQUEST_SELECT = `
+  SELECT r.*,
+         d.title AS direction_title,
+         d.icon AS direction_icon,
+         u.last_name AS initiator_last_name,
+         u.first_name AS initiator_first_name,
+         u.middle_name AS initiator_middle_name
+    FROM sd_requests r
+    JOIN sd_directions d ON d.id = r.direction_id
+    JOIN users u ON u.id = r.initiator_user_id`;
+
+/** Номер заявки в читаемом виде: SD-0001. */
+export function requestNumberLabel(number) {
+  return `SD-${String(number ?? 0).padStart(4, '0')}`;
+}
+
+/** Строка заявки -> объект для API. */
+function toRequest(row, files = null) {
+  return {
+    id: row.id,
+    number: row.number,
+    number_label: requestNumberLabel(row.number),
+    title: row.title,
+    description: row.description ?? '',
+    direction_id: row.direction_id,
+    direction_title: row.direction_title ?? '',
+    direction_icon: row.direction_icon ?? 'info',
+    status_code: row.status_code,
+    status_title: SD_STATUS_NEW_TITLE,
+    initiator_user_id: row.initiator_user_id,
+    initiator_full_name: fullName(
+      row.initiator_last_name,
+      row.initiator_first_name,
+      row.initiator_middle_name,
+    ),
+    created_at: row.created_at,
+    ...(files === null ? {} : { files }),
+  };
+}
+
+/** Вложения заявки: без содержимого файлов. */
+export function listRequestFiles(requestId) {
+  return getDb()
+    .prepare(
+      `SELECT id, request_id, file_name, mime_type, size, created_at
+         FROM sd_request_files WHERE request_id = ? ORDER BY created_at, rowid`,
+    )
+    .all(requestId)
+    .map((row) => ({
+      id: row.id,
+      request_id: row.request_id,
+      file_name: row.file_name,
+      mime_type: row.mime_type,
+      size: row.size,
+      created_at: row.created_at,
+    }));
+}
+
+/** Заявка по идентификатору: с вложениями. */
+export function getRequest(id) {
+  const row = getDb().prepare(`${REQUEST_SELECT} WHERE r.id = ?`).get(id);
+  return row ? toRequest(row, listRequestFiles(id)) : null;
+}
+
+/** Список заявок: видимость строк определяет canViewTicket. */
+export function listRequests({ search = '', direction = 'all' } = {}, user) {
+  const query = String(search ?? '').trim().toLocaleLowerCase('ru');
+  return getDb()
+    .prepare(`${REQUEST_SELECT} ORDER BY r.created_at DESC, r.number DESC`)
+    .all()
+    .map((row) => toRequest(row))
+    .filter((ticket) => canViewTicket(user, ticket))
+    .filter((ticket) => {
+      if (direction !== 'all' && ticket.direction_id !== direction) return false;
+      if (query === '') return true;
+      const haystack = `${ticket.number_label} ${ticket.title}`.toLocaleLowerCase('ru');
+      return haystack.includes(query);
+    });
+}
+
+/** Содержимое вложения: имя, тип и данные для отдачи файла. */
+export function getRequestFile(id) {
+  const row = getDb()
+    .prepare(
+      `SELECT id, request_id, file_name, mime_type, size, content
+         FROM sd_request_files WHERE id = ?`,
+    )
+    .get(id);
+  if (!row) return null;
+  return {
+    id: row.id,
+    request_id: row.request_id,
+    file_name: row.file_name,
+    mime_type: row.mime_type,
+    size: row.size,
+    content: Buffer.from(row.content),
+  };
+}
+
+/**
+ * Создание заявки: номер, статус «Новая», инициатор, направление, наименование,
+ * описание и вложения — одной операцией.
+ */
+export function createRequest({ title, description, directionId, files = [] }, userId) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  db.exec('BEGIN');
+  try {
+    const next = db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS next FROM sd_requests').get();
+    db.prepare(
+      `INSERT INTO sd_requests
+         (id, number, title, description, direction_id, status_code, initiator_user_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, next.next, title, description ?? '', directionId, SD_STATUS_NEW, userId, now);
+
+    const insertFile = db.prepare(
+      `INSERT INTO sd_request_files (id, request_id, file_name, mime_type, size, content, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const file of files) {
+      const content = Buffer.from(String(file.dataBase64 ?? ''), 'base64');
+      insertFile.run(
+        randomUUID(),
+        id,
+        file.fileName || 'файл',
+        file.mimeType || 'application/octet-stream',
+        content.length,
+        content,
+        now,
+      );
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return getRequest(id);
+}
+
+

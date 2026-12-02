@@ -1,0 +1,291 @@
+/**
+ * Клиентская часть обращений к API Service Desk.
+ * Контракт повторяет остальные разделы: сервер — snake_case, интерфейс — camelCase.
+ */
+
+import type {
+  ServiceDeskDirection,
+  ServiceDeskDirectionDto,
+  ServiceDeskFile,
+  ServiceDeskFileDto,
+  ServiceDeskRequest,
+  ServiceDeskRequestDto,
+  ServiceDeskRequestFilters,
+  ServiceDeskTemplate,
+  ServiceDeskTemplateDto,
+  ServiceDeskUploadFile,
+} from '../types';
+
+const API_BASE = '/api';
+
+/** Ошибка запроса: статус и ошибки полей. */
+export class ServiceDeskApiError extends Error {
+  readonly status: number;
+  readonly fieldErrors: Record<string, string> | null;
+
+  constructor(status: number, message: string, fieldErrors: Record<string, string> | null = null) {
+    super(message);
+    this.name = 'ServiceDeskApiError';
+    this.status = status;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      headers: { Accept: 'application/json', ...(init.headers ?? {}) },
+      ...init,
+    });
+  } catch {
+    throw new ServiceDeskApiError(0, 'Нет связи с сервером');
+  }
+
+  const text = await response.text();
+  let payload: unknown = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (!response.ok) {
+    const body = (payload ?? {}) as {
+      error?: { message?: string; fieldErrors?: Record<string, string> };
+    };
+    throw new ServiceDeskApiError(
+      response.status,
+      body.error?.message ?? 'Ошибка сервера',
+      body.error?.fieldErrors ?? null,
+    );
+  }
+
+  return payload as T;
+}
+
+/** Ответ сервера -> шаблон. */
+function toTemplate(dto: ServiceDeskTemplateDto): ServiceDeskTemplate {
+  return {
+    id: dto.id ?? null,
+    directionId: dto.direction_id ?? null,
+    title: dto.title,
+    sortOrder: dto.sort_order,
+    isActive: dto.is_active === true,
+    system: dto.system === true,
+  };
+}
+
+/** Ответ сервера -> направление. */
+function toDirection(dto: ServiceDeskDirectionDto): ServiceDeskDirection {
+  return {
+    id: dto.id,
+    title: dto.title,
+    description: dto.description ?? '',
+    icon: dto.icon ?? 'info',
+    sortOrder: dto.sort_order,
+    isActive: dto.is_active === true,
+    templateCount: dto.template_count ?? 0,
+    templates: (dto.templates ?? []).map(toTemplate),
+  };
+}
+
+/** Ответ сервера -> вложение. */
+function toFile(dto: ServiceDeskFileDto): ServiceDeskFile {
+  return {
+    id: dto.id,
+    requestId: dto.request_id,
+    fileName: dto.file_name,
+    mimeType: dto.mime_type,
+    size: dto.size,
+    createdAt: dto.created_at,
+  };
+}
+
+/** Ответ сервера -> заявка. */
+function toRequest(dto: ServiceDeskRequestDto): ServiceDeskRequest {
+  return {
+    id: dto.id,
+    number: dto.number,
+    numberLabel: dto.number_label,
+    title: dto.title,
+    description: dto.description ?? '',
+    directionId: dto.direction_id,
+    directionTitle: dto.direction_title ?? '',
+    directionIcon: dto.direction_icon ?? 'info',
+    statusCode: dto.status_code,
+    statusTitle: dto.status_title,
+    initiatorUserId: dto.initiator_user_id,
+    initiatorFullName: dto.initiator_full_name,
+    createdAt: dto.created_at,
+    files: (dto.files ?? []).map(toFile),
+  };
+}
+
+/** Ссылка на вложение: картинки открываются на просмотр, файлы скачиваются. */
+export function serviceDeskFileUrl(id: string, download = false): string {
+  return `${API_BASE}/service-desk/files/${encodeURIComponent(id)}${download ? '?download=1' : ''}`;
+}
+
+/** Направления: форма получает активные, настройки — все вместе с шаблонами. */
+export async function fetchServiceDeskDirections(
+  { settings = false }: { settings?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<ServiceDeskDirection[]> {
+  const query = settings ? '?settings=1' : '';
+  const dto = await request<{ items: ServiceDeskDirectionDto[] }>(
+    `/service-desk/directions${query}`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toDirection);
+}
+
+/** Создание направления. */
+export async function createServiceDeskDirection(
+  payload: { title: string; description: string; icon: string },
+  signal?: AbortSignal,
+): Promise<ServiceDeskDirection> {
+  const dto = await request<ServiceDeskDirectionDto>('/service-desk/directions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  return toDirection({ ...dto, templates: [] });
+}
+
+/** Правка направления: название, описание, иконка, активность. */
+export async function updateServiceDeskDirection(
+  id: string,
+  payload: { title?: string; description?: string; icon?: string; is_active?: boolean },
+  signal?: AbortSignal,
+): Promise<ServiceDeskDirection> {
+  const dto = await request<ServiceDeskDirectionDto>(
+    `/service-desk/directions/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  return toDirection({ ...dto, templates: [] });
+}
+
+/** Новый порядок направлений: перетаскивание строк. */
+export async function reorderServiceDeskDirections(
+  ids: string[],
+  signal?: AbortSignal,
+): Promise<void> {
+  await request('/service-desk/directions/order', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+    signal,
+  });
+}
+
+/** Добавление шаблона направления. */
+export async function createServiceDeskTemplate(
+  directionId: string,
+  title: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskTemplate> {
+  const dto = await request<ServiceDeskTemplateDto>(
+    `/service-desk/directions/${encodeURIComponent(directionId)}/templates`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+      signal,
+    },
+  );
+  return toTemplate(dto);
+}
+
+/** Правка шаблона: название и активность. */
+export async function updateServiceDeskTemplate(
+  id: string,
+  payload: { title?: string; is_active?: boolean },
+  signal?: AbortSignal,
+): Promise<ServiceDeskTemplate> {
+  const dto = await request<ServiceDeskTemplateDto>(
+    `/service-desk/templates/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  return toTemplate(dto);
+}
+
+/** Новый порядок шаблонов направления. */
+export async function reorderServiceDeskTemplates(
+  directionId: string,
+  ids: string[],
+  signal?: AbortSignal,
+): Promise<void> {
+  await request(`/service-desk/directions/${encodeURIComponent(directionId)}/templates/order`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+    signal,
+  });
+}
+
+/** Список заявок: состав строк определяет сервер по функции видимости. */
+export async function fetchServiceDeskRequests(
+  filters: ServiceDeskRequestFilters,
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequest[]> {
+  const params = new URLSearchParams({ search: filters.search, direction: filters.direction });
+  const dto = await request<{ items: ServiceDeskRequestDto[] }>(
+    `/service-desk/requests?${params.toString()}`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toRequest);
+}
+
+/** Новая заявка: направление, наименование, описание и вложения. */
+export async function createServiceDeskRequest(
+  payload: {
+    directionId: string;
+    title: string;
+    description: string;
+    files: ServiceDeskUploadFile[];
+  },
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequest> {
+  const dto = await request<ServiceDeskRequestDto>('/service-desk/requests', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      direction_id: payload.directionId,
+      title: payload.title,
+      description: payload.description,
+      files: payload.files.map((file) => ({
+        file_name: file.fileName,
+        mime_type: file.mimeType,
+        data_base64: file.dataBase64,
+      })),
+    }),
+    signal,
+  });
+  return toRequest(dto);
+}
+
+/** Карточка заявки: чужая заявка недоступна — сервер отвечает «Нет доступа». */
+export async function fetchServiceDeskRequest(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequest> {
+  const dto = await request<ServiceDeskRequestDto>(
+    `/service-desk/requests/${encodeURIComponent(id)}`,
+    { signal },
+  );
+  return toRequest(dto);
+}

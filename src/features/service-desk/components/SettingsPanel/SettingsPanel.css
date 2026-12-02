@@ -1,0 +1,118 @@
+/** Настройки Service Desk: направления и шаблоны. */
+
+.sd-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sd-settings__top {
+  display: flex;
+  gap: 8px;
+}
+
+.sd-settings__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.sd-settings__title-input {
+  min-width: 240px;
+}
+
+.sd-settings__icon-select {
+  min-width: 150px;
+}
+
+.sd-settings__lists {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.sd-settings__column {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sd-settings__heading {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sd-settings__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 58vh;
+  overflow: auto;
+}
+
+.sd-settings__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.sd-settings__row--active {
+  border-color: var(--accent);
+}
+
+.sd-settings__row--inactive {
+  opacity: 0.6;
+}
+
+.sd-settings__drag {
+  cursor: grab;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.sd-settings__icon {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.sd-settings__name {
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.sd-settings__name--muted {
+  color: var(--text-muted);
+}
+
+.sd-settings__note {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sd-settings__badge {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(129, 137, 156, 0.16);
+  color: var(--text-muted);
+}
+
+.sd-settings__add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}

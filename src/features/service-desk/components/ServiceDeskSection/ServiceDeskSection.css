@@ -1,0 +1,12 @@
+/** Раздел Service Desk: вкладки и рабочая область. */
+
+.sd-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.sd-section__panel {
+  min-height: 0;
+}

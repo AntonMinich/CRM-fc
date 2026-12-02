@@ -1,0 +1,117 @@
+/**
+ * Service Desk, первый этап: модели интерфейса и ответы сервера.
+ * Контракт как в остальных разделах: сервер — snake_case, интерфейс — camelCase.
+ */
+
+/** Шаблон направления; системный «Иное» приходит с `system: true` и без id. */
+export interface ServiceDeskTemplate {
+  id: string | null;
+  directionId: string | null;
+  title: string;
+  sortOrder: number;
+  isActive: boolean;
+  system: boolean;
+}
+
+/** Ответ сервера: шаблон. */
+export interface ServiceDeskTemplateDto {
+  id: string | null;
+  direction_id: string | null;
+  title: string;
+  sort_order: number;
+  is_active: boolean;
+  system: boolean;
+}
+
+/** Направление с шаблонами. */
+export interface ServiceDeskDirection {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  sortOrder: number;
+  isActive: boolean;
+  templateCount: number;
+  templates: ServiceDeskTemplate[];
+}
+
+/** Ответ сервера: направление. */
+export interface ServiceDeskDirectionDto {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  sort_order: number;
+  is_active: boolean;
+  template_count: number;
+  templates: ServiceDeskTemplateDto[];
+}
+
+/** Вложение заявки. */
+export interface ServiceDeskFile {
+  id: string;
+  requestId: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+}
+
+/** Заявка Service Desk. */
+export interface ServiceDeskRequest {
+  id: string;
+  number: number;
+  numberLabel: string;
+  title: string;
+  description: string;
+  directionId: string;
+  directionTitle: string;
+  directionIcon: string;
+  statusCode: string;
+  statusTitle: string;
+  initiatorUserId: string;
+  initiatorFullName: string;
+  createdAt: string;
+  files: ServiceDeskFile[];
+}
+
+/** Файл, подготовленный к отправке: содержимое в base64. */
+export interface ServiceDeskUploadFile {
+  fileName: string;
+  mimeType: string;
+  dataBase64: string;
+}
+
+/** Ответ сервера: вложение заявки. */
+export interface ServiceDeskFileDto {
+  id: string;
+  request_id: string;
+  file_name: string;
+  mime_type: string;
+  size: number;
+  created_at: string;
+}
+
+/** Ответ сервера: заявка. */
+export interface ServiceDeskRequestDto {
+  id: string;
+  number: number;
+  number_label: string;
+  title: string;
+  description: string;
+  direction_id: string;
+  direction_title: string;
+  direction_icon: string;
+  status_code: string;
+  status_title: string;
+  initiator_user_id: string;
+  initiator_full_name: string;
+  created_at: string;
+  files?: ServiceDeskFileDto[];
+}
+
+/** Фильтры списка заявок. */
+export interface ServiceDeskRequestFilters {
+  search: string;
+  direction: string;
+}
