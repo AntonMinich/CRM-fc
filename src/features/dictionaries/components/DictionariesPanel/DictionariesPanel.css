@@ -7,6 +7,10 @@
   display: flex;
   gap: 24px;
   align-items: flex-start;
+  /* Раздел заполняет высоту рабочей области, как вкладки CRM: рамки блоков
+     не выходят за пределы страницы, а списки прокручиваются внутри. */
+  height: 100%;
+  min-height: 0;
   padding: var(--crm-toolbar-padding-top) var(--crm-toolbar-padding-x)
     var(--crm-toolbar-gap);
 }
@@ -31,6 +35,22 @@
   border-radius: 12px;
   /* Поверхность как у таблицы клиентов: сквозь неё слегка виден отпечаток. */
   background-color: var(--clients-surface);
+}
+
+/* Блоки «Причины проигрыша» и «Марки и модели»: рамка ограничена высотой
+   страницы, прокручивается только список значений — заголовок и кнопка
+   добавления остаются на месте (приём как у таблицы клиентов). */
+.dictionaries__values--scroll {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-height: 0;
+}
+
+.dictionaries__values--scroll .dictionaries__values-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .dictionaries__heading {

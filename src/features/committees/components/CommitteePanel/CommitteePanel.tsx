@@ -184,7 +184,7 @@ export function CommitteePanel() {
     statusFilter !== '';
 
   return (
-    <div className="crm-view crm-view--table">
+    <div className="crm-view crm-view--table committee-panel">
       <div className="crm-toolbar">
         <div className="responsible-filter" ref={filterRef}>
           <button

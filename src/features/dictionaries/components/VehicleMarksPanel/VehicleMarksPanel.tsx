@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { ChevronIcon } from '../../../../components/icons/ChevronIcon';
 import { DictionaryApiError } from '../../api/dictionariesApi';
 import {
   createVehicleMark,
@@ -38,6 +39,8 @@ export function VehicleMarksPanel() {
   const [newModel, setNewModel] = useState<Record<string, string>>({});
   const [editingModelId, setEditingModelId] = useState<string | null>(null);
   const [editingModelValue, setEditingModelValue] = useState('');
+  /** Свёрнутые марки: по умолчанию все развёрнуты, состояние не сохраняется. */
+  const [collapsedMarks, setCollapsedMarks] = useState<Record<string, boolean>>({});
 
   /** Марки и модели: у каждой марки свой список моделей. */
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -115,6 +118,8 @@ export function VehicleMarksPanel() {
     void run(async () => {
       await createVehicleModel(markId, name);
       setNewModel((current) => ({ ...current, [markId]: '' }));
+      // Марка с новой моделью разворачивается, чтобы модель была видна.
+      setCollapsedMarks((current) => ({ ...current, [markId]: false }));
     }, 'Не удалось добавить модель');
   };
 
@@ -129,6 +134,11 @@ export function VehicleMarksPanel() {
 
   const handleDeleteModel = (id: string) => {
     void run(() => deleteVehicleModel(id), 'Не удалось удалить модель');
+  };
+
+  /** Свернуть или развернуть модели одной марки; остальные не затрагиваются. */
+  const toggleMark = (id: string) => {
+    setCollapsedMarks((current) => ({ ...current, [id]: !current[id] }));
   };
 
   return (
@@ -176,8 +186,14 @@ export function VehicleMarksPanel() {
       <ul className="vehicle-marks__list">
         {marks.map((mark) => {
           const markModels = models[mark.id] ?? [];
+          const isCollapsed = Boolean(collapsedMarks[mark.id]);
           return (
-            <li key={mark.id} className="vehicle-marks__mark">
+            <li
+              key={mark.id}
+              className={`vehicle-marks__mark${
+                isCollapsed ? ' vehicle-marks__mark--collapsed' : ''
+              }`}
+            >
               <div className="vehicle-marks__mark-head">
                 {editingMarkId === mark.id ? (
                   <>
@@ -208,7 +224,24 @@ export function VehicleMarksPanel() {
                   </>
                 ) : (
                   <>
-                    <span className="vehicle-marks__mark-name">{mark.name}</span>
+                    <button
+                      type="button"
+                      className="vehicle-marks__mark-toggle"
+                      aria-expanded={!isCollapsed}
+                      title={isCollapsed ? 'Развернуть' : 'Свернуть'}
+                      aria-label={
+                        isCollapsed
+                          ? `Развернуть марку ${mark.name}`
+                          : `Свернуть марку ${mark.name}`
+                      }
+                      onClick={() => toggleMark(mark.id)}
+                    >
+                      <ChevronIcon />
+                      <span className="vehicle-marks__mark-name">
+                        {mark.name}
+                        {isCollapsed ? ` (${markModels.length})` : ''}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       className="dictionaries__button dictionaries__button--ghost"

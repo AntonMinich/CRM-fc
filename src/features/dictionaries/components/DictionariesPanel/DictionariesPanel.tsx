@@ -48,6 +48,12 @@ const VEHICLE_MARKS_DICTIONARY: Dictionary = {
   title: 'Марки и модели',
 };
 
+/**
+ * «Причины проигрыша» — справочник потерь сделок: его список значений, как и
+ * «Марки и модели», показывается в ограниченной по высоте рамке с прокруткой.
+ */
+const LOSS_REASONS_CODE = 'loss_reasons';
+
 export function DictionariesPanel() {
   const [dictionaries, setDictionaries] = useState<Dictionary[]>([]);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
@@ -155,6 +161,8 @@ export function DictionariesPanel() {
   const isCommittee = selectedCode === COMMITTEE_CODE;
   /** Выбраны «Марки и модели»: справа показывается редактор марок и моделей. */
   const isVehicleMarks = selectedCode === VEHICLE_MARKS_CODE;
+  /** Выбраны «Причины проигрыша»: список значений прокручивается в рамке блока. */
+  const isLossReasons = selectedCode === LOSS_REASONS_CODE;
 
   return (
     <div className="dictionaries">
@@ -183,7 +191,9 @@ export function DictionariesPanel() {
       </aside>
 
       <section
-        className="dictionaries__values"
+        className={`dictionaries__values${
+          isLossReasons || isVehicleMarks ? ' dictionaries__values--scroll' : ''
+        }`}
         aria-label={
           isCommittee
             ? 'Участники комитета'

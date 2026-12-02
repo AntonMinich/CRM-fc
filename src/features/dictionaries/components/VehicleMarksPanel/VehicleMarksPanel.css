@@ -54,3 +54,51 @@
 .vehicle-marks__add-model {
   padding-left: 12px;
 }
+
+/* Название марки — кнопка сворачивания: слева шеврон, справа название.
+   Кнопки переименования и удаления стоят рядом и нажатие не перехватывают. */
+.vehicle-marks__mark-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vehicle-marks__mark-toggle svg {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+/* Свёрнутая марка: шеврон повёрнут вправо. */
+.vehicle-marks__mark-toggle[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+
+/* Свёрнутая марка: список моделей скрыт, видны название и количество моделей. */
+.vehicle-marks__mark--collapsed .vehicle-marks__models {
+  display: none;
+}
+
+/* Внутри ограниченного по высоте блока («Марки и модели») прокручивается
+   список марок, а строка добавления марки остаётся на месте. */
+.dictionaries__values--scroll .vehicle-marks {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dictionaries__values--scroll .vehicle-marks__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
