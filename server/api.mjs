@@ -270,7 +270,7 @@ import {
   validateCommitteeSubstitutionPayload,
   validateCommitteeVotePayload,
 } from './committeesValidation.mjs';
-import { DEAL_DOCS_STAGE_TITLE, DEAL_CRM_COLUMNS, dealCommitteeApprovalRequired, dealCommitteeStage, dealLossStatus, dealStatusByTitle } from './dealsColumns.mjs';
+import { DEAL_DOCS_STAGE_TITLE, DEAL_CRM_COLUMNS, dealCommitteeApprovalRequired, dealCommitteeStage, dealLeaseItemFilled, dealLossStatus, dealStatusByTitle } from './dealsColumns.mjs';
 
 /** Ограничение размера тела запроса. */
 const MAX_BODY_BYTES = 64 * 1024;
@@ -1551,10 +1551,13 @@ function handleListDeals(url, res) {
   // Ответственный сделки — её менеджер.
   const responsible = readResponsibleIds(url);
   // Сделки, ждущие перезапуска комитета: карточка в канбане получает жёлтую рамку.
+  // Рамка держится, пока сделка стоит на этапе «Комитет» после одобрения, и
+  // снимается, когда комитет отправлен на перекомитет.
   const awaitingRestart = dealIdsAwaitingRestart();
   const items = listDeals({ crmType, search, dateFrom, dateTo, responsible }).map((deal) => ({
     ...deal,
-    awaiting_committee_restart: awaitingRestart.has(deal.id),
+    awaiting_committee_restart:
+      awaitingRestart.has(deal.id) && deal.status === dealCommitteeStage(deal.crm_type),
   }));
   sendJson(res, 200, { items });
 }
@@ -1978,6 +1981,10 @@ function assertCommitteeApprovalForMove(existing, nextStatus) {
   if (!dealCommitteeApprovalRequired(existing.crm_type, nextStatus)) return;
   const last = lastDealCommitteeStatus(existing.id);
   if (last === null) return;
+  // Предмет лизинга должен быть указан: отметка «неизвестен» не считается.
+  if (!dealLeaseItemFilled(existing)) {
+    throw new HttpError(409, 'Для перехода заполните предмет лизинга');
+  }
   if (last === COMMITTEE_STATUS_APPROVED || last === COMMITTEE_STATUS_CONDITIONS) return;
   throw new HttpError(409, 'Переход возможен только после одобрения комитета');
 }

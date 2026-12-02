@@ -1206,6 +1206,7 @@ try {
   const noItemBase = {
     ...dealBase,
     title: 'Комитет без предмета',
+    lease_item_unknown: true,
     lease_item_mark_id: null,
     lease_item_model_id: null,
     lease_item_year: null,

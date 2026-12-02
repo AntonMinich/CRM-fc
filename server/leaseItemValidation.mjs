@@ -99,9 +99,9 @@ export function validateDealLeaseItemFields(body, fieldErrors, options) {
   const required = options.required === true;
   const now = options.now ?? new Date();
 
-  // «Предмет лизинга неизвестен»: поля не заполняются и не проверяются — но
-  // только пока этап не требует заполненного предмета лизинга.
-  if (options.unknown === true && !required) {
+  // «Предмет лизинга неизвестен»: поля скрываются и не проверяются — предмет
+  // считается неуказанным, и переход на «Подготовку документов» не выполняется.
+  if (options.unknown === true) {
     return {
       lease_item_mark_id: null,
       lease_item_model_id: null,

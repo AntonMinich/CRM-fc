@@ -120,22 +120,16 @@ export function dealScheduleCostEditable(crmType: DealsCrmType, status: string):
 }
 
 /**
- * Обязателен ли предмет лизинга: только с этапа «Подготовка документов» и далее
- * по порядку этапов, кроме «Проиграна». До этого этапа сделку можно вести без
- * предмета, в том числе отправлять на «Комитет».
+ * Обязателен ли предмет лизинга: поля вкладки обязательны на всех этапах, кроме
+ * «Проиграна». Отметка «Предмет лизинга неизвестен» снимает обязательность.
  */
 export function dealLeaseItemRequired(crmType: DealsCrmType, status: string): boolean {
-  if (status === DEALS_LOSS_STATUS) return false;
-  const docs = dealDocsStageId(crmType);
-  if (!docs) return false;
-  const statuses = dealsCrmStatusIds(crmType);
-  const docsIndex = statuses.indexOf(docs);
-  return docsIndex >= 0 && statuses.indexOf(status) >= docsIndex;
+  return status !== dealLossStatusId(crmType);
 }
 
-/** Этап «Подготовка документов»: с него предмет лизинга обязателен. */
-export function dealDocsStageId(crmType: DealsCrmType): string | null {
-  return allColumns(crmType).find((column) => column.title === 'Подготовка документов')?.id ?? null;
+/** Статус «Проиграна» выбранной CRM: у «Иных» такого статуса нет. */
+export function dealLossStatusId(crmType: DealsCrmType): string | null {
+  return allColumns(crmType).find((column) => column.lossStatus)?.id ?? null;
 }
 
 /** Этап «Комитет» выбранной CRM: у «Иных» такого этапа нет. */

@@ -806,9 +806,9 @@ export function lastDealCommitteeStatus(dealId) {
 }
 
 /**
- * Сделки, по которым последний комитет одобрен, а предмет лизинга не заполнен:
- * они остаются на этапе «Комитет» и ждут перезапуска — карточка в канбане
- * выделяется жёлтой рамкой.
+ * Сделки, по которым последний комитет одобрен: они остаются на этапе «Комитет»
+ * и ждут перезапуска — карточка в канбане выделяется жёлтой рамкой. Рамка
+ * снимается только после отправки сделки на перекомитет.
  */
 export function dealIdsAwaitingRestart() {
   const rows = getDb()
@@ -823,11 +823,7 @@ export function dealIdsAwaitingRestart() {
                  ORDER BY c2.created_at DESC, c2.id DESC
                  LIMIT 1
               )
-        WHERE c.status IN (?, ?)
-          AND (d.lease_item_mark_id IS NULL
-               OR d.lease_item_model_id IS NULL
-               OR d.lease_item_year IS NULL
-               OR d.lease_item_mileage IS NULL)`,
+        WHERE c.status IN (?, ?)`,
     )
     .all(COMMITTEE_STATUS_APPROVED, COMMITTEE_STATUS_CONDITIONS);
   return new Set(rows.map((row) => row.deal_id));

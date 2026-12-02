@@ -140,6 +140,8 @@ try {
     lease_item_model_id: null,
     lease_item_year: null,
     lease_item_mileage: null,
+    // Предмет лизинга обязателен: в тестовой сделке он отмечен как неизвестный.
+    lease_item_unknown: true,
   };
   const staleDeal = await api(MINICH, 'POST', '/api/deals', dealBase);
   const freshDeal = await api(MINICH, 'POST', '/api/deals', { ...dealBase, title: 'Свежая' });

@@ -38,10 +38,16 @@ const cookie = await loginCookie(base);
 
 async function api(method, path, { body } = {}) {
   // Потенциал обязателен: там, где он не важен для проверки, подставляем 0.
-  const requestBody =
-    body && /^\/api\/deals(\/|$|\?)/.test(path) && body.potential === undefined
-      ? { potential: 0, ...body }
-      : body;
+  // Предмет лизинга обязателен на всех этапах: если тест его не задаёт, вместо
+  // полей подставляется отметка «предмет лизинга неизвестен». Проверки самой
+  // обязательности используют apiRaw — там подстановки нет.
+  let requestBody = body;
+  if (body && /^\/api\/deals(\/|$|\?)/.test(path)) {
+    requestBody = { potential: 0, ...body };
+    if (body.lease_item_mark_id === undefined && body.lease_item_unknown === undefined) {
+      requestBody = { ...requestBody, lease_item_unknown: true };
+    }
+  }
   const response = await fetch(`${base}${path}`, {
     method,
     headers: {
@@ -1674,44 +1680,44 @@ try {
   });
   check(
     newStageDeal.status === 201 && newStageDeal.payload?.lease_item_mark_id === null,
-    'На этапе «Новая» предмет лизинга необязателен',
+    'С отметкой «предмет лизинга неизвестен» сделка создаётся без предмета',
     `статус ${newStageDeal.status}`,
   );
 
-  // Перевод на «Коммерческое предложение» без предмета лизинга разрешён:
-  // предмет обязателен только с этапа «Подготовка документов».
-  const noLeaseItem = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
+  // Поля вкладки обязательны на всех этапах: без предмета и без отметки
+  // «неизвестен» сохранение отклоняется.
+  const noLeaseItem = await apiRaw('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
+    title: 'Без предмета',
+    client_id: client.payload.id,
+    manager_user_id: manager.id,
+    status: 'auto-2',
+    potential: 0,
+  });
+  const noLeaseErrors = noLeaseItem.payload?.error?.fieldErrors ?? {};
+  check(
+    noLeaseItem.status === 422 &&
+      Boolean(noLeaseErrors.lease_item_mark_id) &&
+      Boolean(noLeaseErrors.lease_item_model_id) &&
+      Boolean(noLeaseErrors.lease_item_year) &&
+      Boolean(noLeaseErrors.lease_item_mileage),
+    'Без предмета лизинга и отметки «неизвестен» сохранение отклоняется',
+    `${noLeaseItem.status} ${JSON.stringify(noLeaseErrors)}`,
+  );
+
+  // Отметка «Предмет лизинга неизвестен»: поля скрываются и не обязательны.
+  const unknownLeaseItem = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
     body: {
       title: 'Без предмета',
       client_id: client.payload.id,
       manager_user_id: manager.id,
       status: 'auto-2',
+      lease_item_unknown: true,
     },
   });
   check(
-    noLeaseItem.status === 200 && noLeaseItem.payload?.status === 'auto-2',
-    'Перевод на «Коммерческое предложение» без предмета лизинга разрешён',
-    `статус ${noLeaseItem.status}`,
-  );
-
-  // Этап «Подготовка документов»: без предмета лизинга переход отклоняется.
-  const docsWithoutLeaseItem = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
-    body: {
-      title: 'Без предмета',
-      client_id: client.payload.id,
-      manager_user_id: manager.id,
-      status: 'auto-3',
-    },
-  });
-  const docsErrors = docsWithoutLeaseItem.payload?.error?.fieldErrors ?? {};
-  check(
-    docsWithoutLeaseItem.status === 422 &&
-      Boolean(docsErrors.lease_item_mark_id) &&
-      Boolean(docsErrors.lease_item_model_id) &&
-      Boolean(docsErrors.lease_item_year) &&
-      Boolean(docsErrors.lease_item_mileage),
-    'Перевод на «Подготовка документов» без предмета лизинга отклонён',
-    `${docsWithoutLeaseItem.status} ${JSON.stringify(docsErrors)}`,
+    unknownLeaseItem.status === 200 && unknownLeaseItem.payload?.status === 'auto-2',
+    'С отметкой «предмет лизинга неизвестен» переход разрешён',
+    `статус ${unknownLeaseItem.status}`,
   );
 
   const withLeaseItem = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
