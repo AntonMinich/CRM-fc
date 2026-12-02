@@ -125,7 +125,8 @@ export function HomePanel() {
       <div className="home__blocks">
         <section className="home-block" aria-label="Задачи на сегодня">
           <h3 className="home-block__title">
-            На сегодня <span className="home-block__count">{todayTasks.length} шт.</span>
+            <span className="home-block__name">На сегодня</span>
+            <span className="home-block__count">{todayTasks.length} шт.</span>
           </h3>
           <div className="home-block__body">
             {todayTasks.map((task) => (
@@ -139,7 +140,8 @@ export function HomePanel() {
 
         <section className="home-block" aria-label="Задачи">
           <h3 className="home-block__title">
-            Задачи <span className="home-block__count">{otherTasks.length} шт.</span>
+            <span className="home-block__name">Задачи</span>
+            <span className="home-block__count">{otherTasks.length} шт.</span>
           </h3>
           <div className="home-block__body">
             {otherTasks.map((task) => (
@@ -153,7 +155,8 @@ export function HomePanel() {
 
         <section className="home-block" aria-label="Просроченные задачи">
           <h3 className="home-block__title">
-            Просроченные <span className="home-block__count">{overdueTasks.length} шт.</span>
+            <span className="home-block__name">Просроченные</span>
+            <span className="home-block__count">{overdueTasks.length} шт.</span>
           </h3>
           <div className="home-block__body">
             {overdueTasks.map((task) => (
@@ -168,7 +171,8 @@ export function HomePanel() {
         {committeesVisible ? (
           <section className="home-block" aria-label="Комитеты">
             <h3 className="home-block__title">
-              Комитеты <span className="home-block__count">{committees.length} шт.</span>
+              <span className="home-block__name">Комитеты</span>
+              <span className="home-block__count">{committees.length} шт.</span>
             </h3>
             <div className="home-block__body">
               {committees.map((committee) => (
@@ -194,7 +198,7 @@ export function HomePanel() {
 
         <section className="home-block" aria-label="Взаимодействия на сегодня">
           <h3 className="home-block__title">
-            Взаимодействия на сегодня{' '}
+            <span className="home-block__name">Взаимодействия на сегодня</span>
             <span className="home-block__count">{interactions.length} шт.</span>
           </h3>
           <div className="home-block__body">
@@ -226,12 +230,19 @@ export function HomePanel() {
         </section>
 
         {hasCrmAccess ? (
-          <section className="home-block" aria-label="Сделки без движения">
-            <h3
-              className="home-block__title"
-              title="Сюда попадают сделки без изменений (правок, смены этапа, записей истории) более 24 часов"
-            >
-              Сделки без движения <span className="home-block__count">{deals.length} шт.</span>
+          <section
+            className="home-block"
+            aria-label="Сделки без движения"
+            title="Сюда попадают сделки без изменений (правок, смены этапа, записей истории) более 24 часов"
+          >
+            <h3 className="home-block__title">
+              <span className="home-block__name">
+                Сделки без движения
+                <span className="home-block__info" aria-hidden="true">
+                  ⓘ
+                </span>
+              </span>
+              <span className="home-block__count">{deals.length} шт.</span>
             </h3>
             <div className="home-block__body">
               {deals.map((deal) => (
