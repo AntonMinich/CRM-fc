@@ -1169,6 +1169,7 @@ function applyCommitteeResultToDeal(committee, result, { userId, decidedAt }) {
         lease_item_model_id: deal.lease_item_model_id,
         lease_item_year: deal.lease_item_year,
         lease_item_mileage: deal.lease_item_mileage,
+        lease_item_unknown: deal.lease_item_unknown,
       },
       {
         // Запись в истории сделки — от имени «Комитет», а не проголосовавшего.

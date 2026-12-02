@@ -42,10 +42,14 @@ export function validateDealLeaseItemForm(
   values: DealLeaseItemFormValues,
   options: {
     required?: boolean;
+    /** «Предмет лизинга неизвестен»: поля марки, модели, года и пробега не проверяются. */
+    unknown?: boolean;
     modelBelongsToMark?: (modelId: string, markId: string) => boolean;
   } = {},
 ): DealFormErrors {
   const errors: DealFormErrors = {};
+  // «Предмет лизинга неизвестен»: поля не заполняются и не проверяются.
+  if (options.unknown === true) return errors;
   const required = options.required === true;
   const belongs = options.modelBelongsToMark ?? (() => true);
 

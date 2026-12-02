@@ -36,6 +36,7 @@ const DEAL_SELECT = `
          d.lease_item_model_id,
          d.lease_item_year,
          d.lease_item_mileage,
+         d.lease_item_unknown,
          (SELECT s.value_with_vat
             FROM deal_schedules s
            WHERE s.deal_id = d.id AND s.is_active = 1) AS active_schedule_value,
@@ -118,6 +119,8 @@ function toDealResponse(row) {
     lease_item_mileage: row.lease_item_mileage === null || row.lease_item_mileage === undefined
       ? null
       : Number(row.lease_item_mileage),
+    /** Предмет лизинга неизвестен: поля марки, модели, года и пробега не заполняются. */
+    lease_item_unknown: row.lease_item_unknown === 1,
     active_schedule_value:
       row.active_schedule_value === null || row.active_schedule_value === undefined
         ? null
@@ -173,8 +176,8 @@ export function createDeal(data, { userId = null } = {}) {
           supplier_id, channel_value_id, loss_reason_value_id,
           lease_term_months, lease_rate_percent, advance_amount, advance_date, vat_mode,
           lease_value, lease_item_mark_id, lease_item_model_id, lease_item_year,
-          lease_item_mileage, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          lease_item_mileage, lease_item_unknown, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       data.title,
@@ -197,6 +200,7 @@ export function createDeal(data, { userId = null } = {}) {
       data.lease_item_model_id ?? null,
       data.lease_item_year ?? null,
       data.lease_item_mileage ?? null,
+      data.lease_item_unknown ? 1 : 0,
       now,
       now,
     );
@@ -258,6 +262,7 @@ export function updateDeal(id, data, { userId = null, history = null } = {}) {
               lease_item_model_id = ?,
               lease_item_year = ?,
               lease_item_mileage = ?,
+              lease_item_unknown = ?,
               updated_at = ?
         WHERE id = ?`,
     ).run(
@@ -280,6 +285,7 @@ export function updateDeal(id, data, { userId = null, history = null } = {}) {
       data.lease_item_model_id ?? null,
       data.lease_item_year ?? null,
       data.lease_item_mileage ?? null,
+      data.lease_item_unknown ? 1 : 0,
       now,
       id,
     );

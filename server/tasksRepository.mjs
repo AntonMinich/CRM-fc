@@ -242,12 +242,32 @@ export function listTaskHistory(taskId) {
     });
 }
 
+/**
+ * Транзакция верхнего уровня: если вызывающий код уже открыл транзакцию
+ * (например, создание комитета), вложенная не начинается — работа идёт
+ * в транзакции вызывающего.
+ */
+function beginTaskTransaction(db) {
+  // node:sqlite: DatabaseSync#isTransaction — признак открытой транзакции.
+  if (db.isTransaction === true) return false;
+  db.exec('BEGIN');
+  return true;
+}
+
+function commitTaskTransaction(db, own) {
+  if (own) db.exec('COMMIT');
+}
+
+function rollbackTaskTransaction(db, own) {
+  if (own) db.exec('ROLLBACK');
+}
+
 /** Создание задачи. Поля проверяются на уровне API. */
 export function createTask(data, currentUserId) {
   const db = getDb();
   const now = new Date().toISOString();
   const id = randomUUID();
-  db.exec('BEGIN');
+  const ownTransaction = beginTaskTransaction(db);
   try {
     db.prepare(
       `INSERT INTO tasks
@@ -274,9 +294,9 @@ export function createTask(data, currentUserId) {
       { taskId: id, userId: currentUserId, action: 'create', description: 'Создал задачу' },
       now,
     );
-    db.exec('COMMIT');
+    commitTaskTransaction(db, ownTransaction);
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollbackTaskTransaction(db, ownTransaction);
     throw error;
   }
   return { status: 'ok', task: getTaskById(id).task };
@@ -290,7 +310,7 @@ export function closeTask(id, { userId = null } = {}) {
   if (found.row.status !== 'done') {
     const now = new Date().toISOString();
     const db = getDb();
-    db.exec('BEGIN');
+    const ownTransaction = beginTaskTransaction(db);
     try {
       db.prepare(
         "UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE id = ?",
@@ -300,9 +320,9 @@ export function closeTask(id, { userId = null } = {}) {
         { taskId: id, userId, action: 'done', description: 'Выполнил задачу' },
         now,
       );
-      db.exec('COMMIT');
+      commitTaskTransaction(db, ownTransaction);
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollbackTaskTransaction(db, ownTransaction);
       throw error;
     }
   }
@@ -316,7 +336,7 @@ export function cancelTask(id, { userId = null } = {}) {
   if (found.row.status !== 'open') return { status: 'invalid_status' };
   const now = new Date().toISOString();
   const db = getDb();
-  db.exec('BEGIN');
+  const ownTransaction = beginTaskTransaction(db);
   try {
     db.prepare("UPDATE tasks SET status = 'cancelled', updated_at = ? WHERE id = ?").run(now, id);
     insertTaskHistory(
@@ -324,9 +344,9 @@ export function cancelTask(id, { userId = null } = {}) {
       { taskId: id, userId, action: 'cancelled', description: 'Отменил задачу' },
       now,
     );
-    db.exec('COMMIT');
+    commitTaskTransaction(db, ownTransaction);
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollbackTaskTransaction(db, ownTransaction);
     throw error;
   }
   return { status: 'ok', task: getTaskById(id).task };
@@ -341,7 +361,7 @@ export function updateTask(id, data, { userId = null } = {}) {
   const before = found.task;
   const now = new Date().toISOString();
   const db = getDb();
-  db.exec('BEGIN');
+  const ownTransaction = beginTaskTransaction(db);
   try {
     db.prepare(
       'UPDATE tasks SET title = ?, description = ?, due_at = ?, deal_id = ?, updated_at = ? WHERE id = ?',
@@ -356,7 +376,7 @@ export function updateTask(id, data, { userId = null } = {}) {
         now,
       );
     }
-    db.exec('COMMIT');
+    commitTaskTransaction(db, ownTransaction);
 
     return {
       status: 'ok',
@@ -365,7 +385,7 @@ export function updateTask(id, data, { userId = null } = {}) {
       dueChanged: found.row.due_at !== data.due_at,
     };
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollbackTaskTransaction(db, ownTransaction);
     throw error;
   }
 }
@@ -572,7 +592,7 @@ export function closeCommitteeTasks(committeeId, responsibleUserId = null) {
 
   const now = new Date().toISOString();
   const placeholders = ids.map(() => '?').join(', ');
-  db.exec('BEGIN');
+  const ownTransaction = beginTaskTransaction(db);
   try {
     db.prepare(
       `UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ? WHERE id IN (${placeholders})`,
@@ -585,9 +605,9 @@ export function closeCommitteeTasks(committeeId, responsibleUserId = null) {
         now,
       );
     }
-    db.exec('COMMIT');
+    commitTaskTransaction(db, ownTransaction);
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollbackTaskTransaction(db, ownTransaction);
     throw error;
   }
   return ids;

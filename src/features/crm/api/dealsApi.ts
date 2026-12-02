@@ -103,6 +103,7 @@ function toDeal(dto: DealDto): Deal {
     leaseItemModelName: dto.lease_item_model_name ?? null,
     leaseItemYear: dto.lease_item_year ?? null,
     leaseItemMileage: dto.lease_item_mileage ?? null,
+    leaseItemUnknown: dto.lease_item_unknown === true,
     activeScheduleValue: dto.active_schedule_value ?? null,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
@@ -134,6 +135,8 @@ export interface CreateDealInput {
   lease_item_model_id: string | null;
   lease_item_year: number | null;
   lease_item_mileage: number | null;
+  /** Предмет лизинга неизвестен: поля марки, модели, года и пробега не заполняются. */
+  lease_item_unknown: boolean;
 }
 
 /** Отбор сделок: поиск, диапазон дат создания и ответственные. */
@@ -196,6 +199,8 @@ export interface UpdateDealInput {
   lease_item_model_id: string | null;
   lease_item_year: number | null;
   lease_item_mileage: number | null;
+  /** Предмет лизинга неизвестен: поля марки, модели, года и пробега не заполняются. */
+  lease_item_unknown: boolean;
 }
 
 /** Результат сохранения сделки: сама сделка и итог формирования договора. */

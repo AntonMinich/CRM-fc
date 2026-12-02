@@ -168,6 +168,9 @@ function collectDealFields(body, deps, crmType, fieldErrors) {
     lossReasonId = '';
   }
 
+  // «Предмет лизинга неизвестен»: поля марки, модели, года и пробега не нужны.
+  const leaseItemUnknown = body.lease_item_unknown === true;
+
   return {
     title,
     client_id: clientId,
@@ -178,6 +181,7 @@ function collectDealFields(body, deps, crmType, fieldErrors) {
     supplier_id: supplierId === '' ? null : supplierId,
     channel_value_id: channelId === '' ? null : channelId,
     loss_reason_value_id: lossReasonId === '' ? null : lossReasonId,
+    lease_item_unknown: leaseItemUnknown,
     // Поля вкладки «График»: формат проверяется всегда, обязательность — на
     // этапе «Коммерческое предложение» и позже, если поля уже заполняются.
     ...validateDealScheduleFields(body, fieldErrors, {
@@ -188,6 +192,7 @@ function collectDealFields(body, deps, crmType, fieldErrors) {
     // предложение» и позже, кроме статуса «Проиграна».
     ...validateDealLeaseItemFields(body, fieldErrors, {
       required: dealLeaseItemRequired(crmType, status),
+      unknown: leaseItemUnknown,
       markExists: deps.markExists,
       modelBelongsToMark: deps.modelBelongsToMark,
     }),

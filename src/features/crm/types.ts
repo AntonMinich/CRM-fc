@@ -76,6 +76,8 @@ export interface DealDto {
   lease_item_model_name: string | null;
   lease_item_year: number | null;
   lease_item_mileage: number | null;
+  /** Предмет лизинга неизвестен: поля марки, модели, года и пробега не заполняются. */
+  lease_item_unknown: boolean;
   /** Стоимость действующего графика: сумма столбца канбана без графика берёт «Потенциал». */
   active_schedule_value: number | null;
   created_at: string;
@@ -121,6 +123,8 @@ export interface Deal {
   leaseItemModelName: string | null;
   leaseItemYear: number | null;
   leaseItemMileage: number | null;
+  /** Предмет лизинга неизвестен: поля марки, модели, года и пробега не заполняются. */
+  leaseItemUnknown: boolean;
   /** Стоимость действующего графика: сумма столбца канбана. */
   activeScheduleValue: number | null;
   createdAt: string;
@@ -155,6 +159,8 @@ export interface DealFormValues {
   leaseItemModelId: string;
   leaseItemYear: string;
   leaseItemMileage: string;
+  /** Предмет лизинга неизвестен: поля марки, модели, года и пробега не заполняются. */
+  leaseItemUnknown: boolean;
 }
 
 /** Поля вкладки «График» в форме сделки. */

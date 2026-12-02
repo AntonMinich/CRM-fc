@@ -99,6 +99,16 @@ export function validateDealLeaseItemFields(body, fieldErrors, options) {
   const required = options.required === true;
   const now = options.now ?? new Date();
 
+  // «Предмет лизинга неизвестен»: поля не заполняются и не проверяются.
+  if (options.unknown === true) {
+    return {
+      lease_item_mark_id: null,
+      lease_item_model_id: null,
+      lease_item_year: null,
+      lease_item_mileage: null,
+    };
+  }
+
   const markRaw = asText(source.lease_item_mark_id);
   const markId = markRaw === null ? '' : markRaw.trim();
   const markValid = markId !== '' && options.markExists(markId);

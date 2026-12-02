@@ -43,6 +43,12 @@ export const DEAL_FIELD_ORDER = [
   'supplierId',
   'channelValueId',
   'lossReasonValueId',
+  // Поля вкладки «Предмет лизинга»: проверяются с этапа «Коммерческое предложение».
+  // Идут раньше графика, чтобы незаполненный предмет лизинга открывался первым.
+  'leaseItemMarkId',
+  'leaseItemModelId',
+  'leaseItemYear',
+  'leaseItemMileage',
   // Поля вкладки «График»: проверяются с этапа «Коммерческое предложение».
   'leaseValue',
   'leaseTerm',
@@ -50,11 +56,6 @@ export const DEAL_FIELD_ORDER = [
   'advance',
   'advanceDate',
   'vatMode',
-  // Поля вкладки «Предмет лизинга»: проверяются с этапа «Коммерческое предложение».
-  'leaseItemMarkId',
-  'leaseItemModelId',
-  'leaseItemYear',
-  'leaseItemMileage',
 ] as const;
 
 /** Соответствие полей формы и полей запроса. */
@@ -77,6 +78,7 @@ export const DEAL_API_FIELD_NAMES: Record<keyof DealFormValues, string> = {
   leaseItemModelId: 'lease_item_model_id',
   leaseItemYear: 'lease_item_year',
   leaseItemMileage: 'lease_item_mileage',
+  leaseItemUnknown: 'lease_item_unknown',
 };
 
 /** Значение потенциала для запроса: число, округлённое до копеек. */
@@ -114,6 +116,8 @@ export function validateDealForm(
   options: {
     scheduleRequired?: boolean;
     leaseItemRequired?: boolean;
+    /** «Предмет лизинга неизвестен»: поля марки, модели, года и пробега не проверяются. */
+    leaseItemUnknown?: boolean;
     modelBelongsToMark?: (modelId: string, markId: string) => boolean;
   } = {},
 ): DealFormErrors {
@@ -159,6 +163,7 @@ export function validateDealForm(
     errors,
     validateDealLeaseItemForm(values, {
       required: options.leaseItemRequired === true,
+      unknown: options.leaseItemUnknown === true,
       modelBelongsToMark: options.modelBelongsToMark,
     }),
   );

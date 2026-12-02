@@ -152,6 +152,11 @@
   font-weight: 500;
 }
 
+/* «Предмет лизинга неизвестен»: поля марки, модели, года и пробега скрыты. */
+.deal-form__lease-item--unknown .client-field {
+  display: none;
+}
+
 @media (max-width: 559px) {
   .client-form__fields--lease-item {
     grid-template-columns: 1fr;

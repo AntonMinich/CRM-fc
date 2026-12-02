@@ -198,6 +198,8 @@ export function DealCreateModal({
   const [leaseModel, setLeaseModel] = useState<VehicleModel | null>(null);
   const [leaseYear, setLeaseYear] = useState('');
   const [leaseMileage, setLeaseMileage] = useState('');
+  /** Предмет лизинга неизвестен: поля марки, модели, года и пробега скрыты. */
+  const [leaseItemUnknown, setLeaseItemUnknown] = useState(false);
   /** Сохранённая сделка: после сохранения вкладки «График» окно не закрывается. */
   const [savedDealId, setSavedDealId] = useState<string | null>(null);
   /** Отпечаток сохранённых значений вкладки: формирование только по ним. */
@@ -446,6 +448,7 @@ export function DealCreateModal({
       );
       setLeaseYear(toLeaseItemNumberValue(deal.leaseItemYear));
       setLeaseMileage(toLeaseItemNumberValue(deal.leaseItemMileage));
+      setLeaseItemUnknown(deal.leaseItemUnknown);
       // Полная карточка клиента нужна для поля номера и ссылки на карточку.
       setClient(null);
       void fetchClient(deal.clientId, controller.signal)
@@ -468,6 +471,7 @@ export function DealCreateModal({
       setLeaseModel(null);
       setLeaseYear('');
       setLeaseMileage('');
+      setLeaseItemUnknown(false);
     }
 
     return () => {
@@ -601,6 +605,7 @@ export function DealCreateModal({
       leaseItemModelId: leaseModel?.id ?? '',
       leaseItemYear: leaseYear,
       leaseItemMileage: leaseMileage,
+      leaseItemUnknown,
     }),
     [
       title,
@@ -616,6 +621,7 @@ export function DealCreateModal({
       leaseModel,
       leaseYear,
       leaseMileage,
+      leaseItemUnknown,
     ],
   );
 
@@ -634,10 +640,12 @@ export function DealCreateModal({
       status === DEALS_LOSS_STATUS && lossReasonValueId !== '' ? lossReasonValueId : null,
     ...toDealSchedulePayload(scheduleValues),
     // Предмет лизинга: ссылки на справочник, год выпуска и пробег.
-    lease_item_mark_id: leaseMark?.id ?? null,
-    lease_item_model_id: leaseModel?.id ?? null,
-    lease_item_year: toLeaseItemYear(leaseYear),
-    lease_item_mileage: toLeaseItemMileage(leaseMileage),
+    // При отметке «неизвестен» поля не заполняются.
+    lease_item_mark_id: leaseItemUnknown ? null : (leaseMark?.id ?? null),
+    lease_item_model_id: leaseItemUnknown ? null : (leaseModel?.id ?? null),
+    lease_item_year: leaseItemUnknown ? null : toLeaseItemYear(leaseYear),
+    lease_item_mileage: leaseItemUnknown ? null : toLeaseItemMileage(leaseMileage),
+    lease_item_unknown: leaseItemUnknown,
   });
 
   /**
@@ -701,6 +709,7 @@ export function DealCreateModal({
     const nextErrors = validateDealForm(formValues, {
       scheduleRequired: true,
       leaseItemRequired,
+      leaseItemUnknown,
       modelBelongsToMark,
     });
     setErrors(nextErrors);
@@ -878,6 +887,7 @@ export function DealCreateModal({
     const nextErrors = validateDealForm(formValues, {
       scheduleRequired: scheduleAvailable,
       leaseItemRequired,
+      leaseItemUnknown,
       modelBelongsToMark,
     });
     setErrors(nextErrors);
@@ -1402,15 +1412,40 @@ export function DealCreateModal({
         </div>
 
         <div
-          className="client-form__fields client-form__fields--lease-item"
+          className={`client-form__fields client-form__fields--lease-item${
+            leaseItemUnknown ? ' deal-form__lease-item--unknown' : ''
+          }`}
           role="tabpanel"
           id="deal-panel-lease-item"
           aria-labelledby="deal-tab-lease-item"
           hidden={activeTab !== 'leaseItem'}
         >
+          {/* Предмет лизинга неизвестен: поля марки, модели, года и пробега скрыты. */}
+          <label
+            className="client-address__same client-field--span-6"
+            htmlFor="deal-lease-unknown"
+          >
+            <input
+              id="deal-lease-unknown"
+              className="client-address__same-input"
+              type="checkbox"
+              checked={leaseItemUnknown}
+              onChange={(event) => {
+                setLeaseItemUnknown(event.target.checked);
+                clearError('leaseItemMarkId');
+                clearError('leaseItemModelId');
+                clearError('leaseItemYear');
+                clearError('leaseItemMileage');
+              }}
+              disabled={submitting}
+            />
+            Предмет лизинга неизвестен
+          </label>
+
           <div className="client-field client-field--span-3">
             <label className="client-field__label" htmlFor="deal-lease-mark">
               Марка
+              {leaseItemRequired ? <span className="client-field__required"> *</span> : null}
             </label>
             <span className={controlClass('leaseItemMarkId', ' field-error-tip__control--search')}>
               <SearchSelect<VehicleMark>
@@ -1439,6 +1474,7 @@ export function DealCreateModal({
           <div className="client-field client-field--span-3">
             <label className="client-field__label" htmlFor="deal-lease-model">
               Модель
+              {leaseItemRequired ? <span className="client-field__required"> *</span> : null}
             </label>
             <span className={controlClass('leaseItemModelId', ' field-error-tip__control--search')}>
               <SearchSelect<VehicleModel>
@@ -1461,7 +1497,10 @@ export function DealCreateModal({
           </div>
 
           <label className="client-field client-field--span-3" htmlFor="deal-lease-year">
-            <span className="client-field__label">Год выпуска</span>
+            <span className="client-field__label">
+              Год выпуска
+              {leaseItemRequired ? <span className="client-field__required"> *</span> : null}
+            </span>
             <span className={controlClass('leaseItemYear')}>
               <input
                 id="deal-lease-year"
@@ -1483,7 +1522,10 @@ export function DealCreateModal({
           </label>
 
           <label className="client-field client-field--span-3" htmlFor="deal-lease-mileage">
-            <span className="client-field__label">Пробег, км</span>
+            <span className="client-field__label">
+              Пробег, км
+              {leaseItemRequired ? <span className="client-field__required"> *</span> : null}
+            </span>
             <span className={controlClass('leaseItemMileage')}>
               <input
                 id="deal-lease-mileage"

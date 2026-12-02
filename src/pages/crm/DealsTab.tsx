@@ -233,6 +233,7 @@ export function DealsTab() {
       // открывается на этой вкладке, переход этапа — после заполнения.
       if (
         dealLeaseItemRequired(crmType, status) &&
+        !target.leaseItemUnknown &&
         (target.leaseItemMarkId === null ||
           target.leaseItemModelId === null ||
           target.leaseItemYear === null ||
@@ -272,6 +273,7 @@ export function DealsTab() {
           lease_item_model_id: target.leaseItemModelId,
           lease_item_year: target.leaseItemYear,
           lease_item_mileage: target.leaseItemMileage,
+          lease_item_unknown: target.leaseItemUnknown,
         });
         applyContractNotice(contract);
         // Этап, где нужен график: карточка открывается на вкладке «График».
