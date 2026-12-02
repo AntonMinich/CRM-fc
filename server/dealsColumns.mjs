@@ -84,11 +84,34 @@ export function dealScheduleCostEditable(crmType, status) {
 export const DEAL_COMMITTEE_TITLE = 'Комитет';
 
 /**
- * Обязателен ли предмет лизинга: с этапа «Коммерческое предложение» и далее по
- * порядку этапов, кроме статуса «Проиграна».
+ * Обязателен ли предмет лизинга: только с этапа «Подготовка документов» и далее
+ * по порядку этапов, кроме статуса «Проиграна». До этого этапа сделку можно
+ * вести без предмета, в том числе отправлять на «Комитет».
  */
 export function dealLeaseItemRequired(crmType, status) {
-  return dealScheduleAvailable(crmType, status) && status !== dealLossStatus(crmType);
+  const columns = DEAL_CRM_COLUMNS[crmType];
+  const docs = dealStatusByTitle(crmType, DEAL_DOCS_STAGE_TITLE);
+  if (!columns || !docs || !status) return false;
+  if (status === dealLossStatus(crmType)) return false;
+  const docsIndex = columns.indexOf(docs);
+  return docsIndex >= 0 && columns.indexOf(status) >= docsIndex;
+}
+
+/**
+ * Заполнен ли предмет лизинга: либо отмечено «неизвестен», либо указаны марка,
+ * модель, год выпуска и пробег.
+ */
+export function dealLeaseItemFilled(deal) {
+  if (!deal) return false;
+  if (deal.lease_item_unknown) return true;
+  return Boolean(
+    deal.lease_item_mark_id &&
+      deal.lease_item_model_id &&
+      deal.lease_item_year !== null &&
+      deal.lease_item_year !== undefined &&
+      deal.lease_item_mileage !== null &&
+      deal.lease_item_mileage !== undefined,
+  );
 }
 
 /** Этап «Подготовка документов»: на него переводится одобренная комитетом сделка. */

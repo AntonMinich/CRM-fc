@@ -623,6 +623,21 @@ export async function fetchDealCommittees(
   return (dto.items ?? []).map(toDealCommittee);
 }
 
+/**
+ * Перезапуск комитета: новое рассмотрение по свежему снимку сделки. Доступно,
+ * когда последний комитет уже принял решение, а сделка стоит на «Комитете».
+ */
+export async function restartDealCommittee(
+  dealId: string,
+  signal?: AbortSignal,
+): Promise<DealCommittee> {
+  const dto = await request<DealCommitteeDto>(
+    `/deals/${encodeURIComponent(dealId)}/committees`,
+    { method: 'POST', signal },
+  );
+  return toDealCommittee(dto);
+}
+
 /** Голос участника: повторный голос заменяет прежний, пока итог не принят. */
 export async function saveCommitteeVote(
   id: string,

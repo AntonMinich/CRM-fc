@@ -15,6 +15,7 @@ import {
   DEAL_DOCS_STAGE_TITLE,
   DEAL_STATUS_LABELS,
   dealCommitteeStage,
+  dealLeaseItemFilled,
   dealLossStatus,
   dealStatusByTitle,
 } from './dealsColumns.mjs';
@@ -785,6 +786,17 @@ export function dealCommitteePending(dealId) {
   return !row || row.status === COMMITTEE_STATUS_PENDING;
 }
 
+/**
+ * Комитет сделки на рассмотрении: пока итог не принят, сделка доступна только
+ * для просмотра — изменения полей и этапа запрещены.
+ */
+export function dealCommitteeOnReview(dealId) {
+  const row = getDb()
+    .prepare(`${COMMITTEE_SELECT} WHERE c.deal_id = ? ORDER BY c.created_at DESC, c.id DESC LIMIT 1`)
+    .get(dealId);
+  return Boolean(row) && row.status === COMMITTEE_STATUS_PENDING;
+}
+
 /** Активный участник справочника комитета: период участия содержит момент. */
 function isActiveCommitteeMember(userId, atIso) {
   const time = Date.parse(atIso ?? '');
@@ -1138,8 +1150,14 @@ function applyCommitteeResultToDeal(committee, result, { userId, decidedAt }) {
 
   const conditions = committeeResultConditions(listCommitteeVotes(committee.id));
   const approved = result !== COMMITTEE_STATUS_REJECTED;
+  // Одобрение переводит сделку на «Подготовку документов» только с заполненным
+  // предметом лизинга: иначе сделка остаётся на «Комитете» и получает плашку,
+  // а после заполнения предмета комитет перезапускается.
+  const leaseItemReady = dealLeaseItemFilled(deal);
   const status = approved
-    ? dealStatusByTitle(deal.crm_type, DEAL_DOCS_STAGE_TITLE)
+    ? leaseItemReady
+      ? dealStatusByTitle(deal.crm_type, DEAL_DOCS_STAGE_TITLE)
+      : deal.status
     : dealLossStatus(deal.crm_type);
 
   if (status && status !== deal.status) {
@@ -1190,6 +1208,22 @@ function applyCommitteeResultToDeal(committee, result, { userId, decidedAt }) {
         userId: null,
         action: 'deal_status',
         description: `Сделка переведена в «${DEAL_STATUS_LABELS[status] ?? status}»`,
+      },
+      decidedAt,
+    );
+  }
+
+  // Одобрено, но предмет лизинга не заполнен: сделка осталась на «Комитете».
+  // Причина фиксируется в журнале комитета — карточка сделки показывает плашку.
+  if (approved && !leaseItemReady) {
+    insertCommitteeHistory(
+      getDb(),
+      {
+        committeeId: committee.id,
+        userId: null,
+        action: 'lease_item_missing',
+        description:
+          'Предмет лизинга не заполнен: сделка не переведена на «Подготовка документов»',
       },
       decidedAt,
     );

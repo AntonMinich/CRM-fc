@@ -238,6 +238,7 @@ import {
   createCommitteeMember,
   createCommitteeMessage,
   createCommitteeSubstitution,
+  dealCommitteeOnReview,
   dealCommitteePending,
   deleteCommitteeMember,
   deleteCommitteeSubstitution,
@@ -1615,6 +1616,30 @@ function handleDealCommittees(res, dealId) {
   sendJson(res, 200, { items: listDealCommittees(dealId) });
 }
 
+/**
+ * Перезапуск комитета: новое рассмотрение по свежему снимку сделки. Доступно на
+ * этапе «Комитет», когда последний комитет уже принял решение (например,
+ * одобрение без заполненного предмета лизинга). Прежние комитеты сохраняются.
+ */
+function handleRestartDealCommittee(res, dealId, actorUserId) {
+  const deal = getDealById(dealId);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+  const stage = dealCommitteeStage(deal.crm_type);
+  if (!stage || deal.status !== stage) {
+    throw new HttpError(409, 'Перезапуск комитета доступен на этапе «Комитет»');
+  }
+  if (dealCommitteeOnReview(deal.id)) {
+    throw new HttpError(409, 'Комитет ещё не принял решение');
+  }
+  const committee = createCommitteeForDeal(deal, { userId: actorUserId });
+  if (!committee) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      status: 'Для этапа «Комитет» нужен действующий график',
+    });
+  }
+  sendJson(res, 201, committee);
+}
+
 /** Проверенные параметры графика из сохранённой сделки: ошибки — 422. */
 function readDealScheduleParams(deal) {
   const fieldErrors = {};
@@ -1741,6 +1766,9 @@ async function handleUpdateDeal(req, res, id, actorUserId = null) {
 
   // Перевод на этап «Комитет» возможен только при действующем графике.
   assertCommitteeStageAllowed(id, existing.crm_type, validation.data.status);
+  // Пока комитет на рассмотрении, сделка только для просмотра: исключение —
+  // перевод в «Проиграна».
+  assertCommitteeReviewLock(existing, validation.data.status);
   // Пока комитет не принял решение, следующие этапы недоступны.
   assertCommitteeDecisionForMove(existing, validation.data.status);
 
@@ -1909,6 +1937,20 @@ function assertCommitteeStageAllowed(dealId, crmType, status) {
   throw new HttpError(422, 'Проверьте заполнение полей', {
     status: 'Для этапа «Комитет» нужен действующий график',
   });
+}
+
+/**
+ * Комитет на рассмотрении: сделка доступна только для просмотра. Любые
+ * изменения полей и этапа отклоняются; перевод в «Проиграна» остаётся
+ * разрешённым.
+ */
+function assertCommitteeReviewLock(existing, nextStatus) {
+  const stage = dealCommitteeStage(existing.crm_type);
+  if (!stage || existing.status !== stage) return;
+  if (nextStatus === dealLossStatus(existing.crm_type)) return;
+  if (dealCommitteeOnReview(existing.id)) {
+    throw new HttpError(409, 'Комитет ещё не принял решение: сделка доступна только для просмотра');
+  }
 }
 
 /**
@@ -2542,6 +2584,11 @@ export async function handleApiRequest(req, res, url) {
     const dealCommitteesMatch = DEAL_COMMITTEES_PATTERN.exec(pathname);
     if (dealCommitteesMatch && req.method === 'GET') {
       handleDealCommittees(res, decodeURIComponent(dealCommitteesMatch[1]));
+      return true;
+    }
+    // Перезапуск комитета: новое рассмотрение по свежему снимку сделки.
+    if (dealCommitteesMatch && req.method === 'POST') {
+      handleRestartDealCommittee(res, decodeURIComponent(dealCommitteesMatch[1]), sessionUser.id);
       return true;
     }
 

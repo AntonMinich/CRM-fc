@@ -21,7 +21,7 @@ import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import { InteractionsPanel } from '../../../interactions/components/InteractionsPanel/InteractionsPanel';
 import { DealHistoryPanel } from '../DealHistoryPanel/DealHistoryPanel';
 import { CommitteeVotesList } from '../../../committees/components/CommitteeCardModal/CommitteeVotesList';
-import { fetchDealCommittees } from '../../../committees/api/committeesApi';
+import { fetchDealCommittees, restartDealCommittee } from '../../../committees/api/committeesApi';
 import {
   committeeStatusTone,
   formatCommitteeMoment,
@@ -49,6 +49,7 @@ import {
 } from '../../api/dealsApi';
 import {
   DEALS_LOSS_STATUS,
+  dealCommitteeStageId,
   dealLeaseItemRequired,
   dealScheduleAvailable,
   dealScheduleCostEditable,
@@ -266,6 +267,46 @@ export function DealCreateModal({
   const hasCommitteeDecision = dealCommittees.some(
     (committee) => committee.status !== 'pending',
   );
+
+  /** Последний комитет сделки: список приходит от новых к старым. */
+  const lastCommittee = dealCommittees[0] ?? null;
+  /** Сделка стоит на этапе «Комитет». */
+  const onCommitteeStage = dealCommitteeStageId(crmType) === status;
+  /**
+   * Комитет рассматривает сделку: изменения запрещены, карточка открыта только
+   * для просмотра. Исключение на сервере — перевод в «Проиграна».
+   */
+  const committeeOnReview = onCommitteeStage && lastCommittee?.status === 'pending';
+  /**
+   * Комитет одобрил сделку, но перехода на «Подготовку документов» не было
+   * (например, предмет лизинга не заполнен): карточка показывает жёлтую плашку
+   * и кнопку «Перезапустить комитет».
+   */
+  const committeeApproved =
+    onCommitteeStage &&
+    (lastCommittee?.status === 'approved' || lastCommittee?.status === 'approved_with_conditions');
+  /** Поля карточки недоступны, пока комитет не принял решение. */
+  const locked = committeeOnReview;
+  const [restarting, setRestarting] = useState(false);
+
+  /**
+   * Перезапуск комитета: новое рассмотрение по свежему снимку сделки. Нужен,
+   * когда одобренная сделка не перешла на «Подготовку документов».
+   */
+  const handleRestartCommittee = async () => {
+    if (savedDealId === null || restarting) return;
+    setRestarting(true);
+    setFormError(null);
+    try {
+      await restartDealCommittee(savedDealId);
+      setCommitteesReload((token) => token + 1);
+      onScheduleChanged();
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Не удалось перезапустить комитет');
+    } finally {
+      setRestarting(false);
+    }
+  };
 
   /** Выбранный комитет: показывается его информация о голосовавших. */
   const selectedCommittee =
@@ -938,6 +979,21 @@ export function DealCreateModal({
         Сделка
       </h2>
 
+      {/* Жёлтая плашка: комитет одобрил, но сделка не переведена на «Подготовку
+          документов» — нужен перезапуск комитета после заполнения предмета. */}
+      {committeeApproved ? (
+        <p className="deal-form__banner" role="status">
+          Комитет одобрил сделку, но перехода на «Подготовку документов» не было: проверьте
+          предмет лизинга и перезапустите комитет.
+        </p>
+      ) : null}
+      {/* Комитет рассматривает сделку: карточка открыта только для просмотра. */}
+      {committeeOnReview ? (
+        <p className="deal-form__banner" role="status">
+          Комитет рассматривает сделку: изменения недоступны, карточка открыта только для просмотра.
+        </p>
+      ) : null}
+
       <form className="client-form" onSubmit={handleSubmit} noValidate>
         <div className="client-tabs" role="tablist" aria-label="Разделы карточки сделки">
           <button
@@ -1070,7 +1126,7 @@ export function DealCreateModal({
                 aria-required="true"
                 aria-invalid={Boolean(errors.title)}
                 aria-describedby={errors.title ? 'deal-title-error' : undefined}
-                disabled={submitting}
+                disabled={submitting || locked}
               />
               <FieldErrorTip id="deal-title-error" message={errors.title ?? null} />
             </span>
@@ -1095,7 +1151,7 @@ export function DealCreateModal({
                   }}
                   aria-invalid={Boolean(errors.potential)}
                   aria-describedby={errors.potential ? 'deal-potential-error' : undefined}
-                  disabled={submitting}
+                  disabled={submitting || locked}
                 />
                 <span className="deal-form__potential-suffix" aria-hidden="true">
                   BYN
@@ -1120,7 +1176,7 @@ export function DealCreateModal({
                   getLabel={formatClientName}
                   getSecondary={formatClientPhone}
                   loadOptions={loadClientOptions}
-                  disabled={submitting}
+                  disabled={submitting || locked}
                   invalid={Boolean(errors.clientId)}
                   onSelect={(selected) => {
                     setClient(selected);
@@ -1141,7 +1197,7 @@ export function DealCreateModal({
                 type="button"
                 className="client-button client-button--secondary deal-form__new-client"
                 onClick={() => setCreateClientOpen(true)}
-                disabled={submitting}
+                disabled={submitting || locked}
                 title="Создать клиента"
                 aria-label="Создать клиента"
               >
@@ -1191,7 +1247,7 @@ export function DealCreateModal({
                   getKey={(item) => item.id}
                   getLabel={(item) => item.name}
                   loadOptions={loadSupplierOptions}
-                  disabled={submitting}
+                  disabled={submitting || locked}
                   invalid={Boolean(errors.supplierId)}
                   onSelect={(selected) => {
                     setSupplier(selected);
@@ -1206,7 +1262,7 @@ export function DealCreateModal({
                 type="button"
                 className="client-button client-button--secondary deal-form__new-supplier"
                 onClick={() => setSupplierModal({ id: null })}
-                disabled={submitting}
+                disabled={submitting || locked}
                 title="Создать поставщика"
                 aria-label="Создать поставщика"
               >
@@ -1239,7 +1295,7 @@ export function DealCreateModal({
                   setChannelValueId(event.target.value);
                   clearError('channelValueId');
                 }}
-                disabled={submitting || channelsStatus !== 'ready'}
+                disabled={submitting || locked || channelsStatus !== 'ready'}
               >
                 <option value="">Не выбран</option>
                 {channels.map((item) => (
@@ -1278,7 +1334,7 @@ export function DealCreateModal({
                   setManagerUserId(event.target.value);
                   clearError('managerUserId');
                 }}
-                disabled={submitting || usersStatus !== 'ready'}
+                disabled={submitting || locked || usersStatus !== 'ready'}
                 required
                 aria-required="true"
                 aria-invalid={Boolean(errors.managerUserId)}
@@ -1315,7 +1371,7 @@ export function DealCreateModal({
                 className="client-field__input"
                 value={status}
                 onChange={(event) => handleStatusChange(event.target.value)}
-                disabled={submitting}
+                disabled={submitting || locked}
                 aria-invalid={Boolean(errors.status)}
                 aria-describedby={errors.status ? 'deal-status-error' : undefined}
               >
@@ -1345,7 +1401,7 @@ export function DealCreateModal({
                     setLossReasonValueId(event.target.value);
                     clearError('lossReasonValueId');
                   }}
-                  disabled={submitting || lossReasonsStatus !== 'ready'}
+                  disabled={submitting || locked || lossReasonsStatus !== 'ready'}
                   required
                   aria-required="true"
                   aria-invalid={Boolean(errors.lossReasonValueId)}
@@ -1389,7 +1445,7 @@ export function DealCreateModal({
               onChange={(event) => setComment(event.target.value)}
               rows={3}
               maxLength={DEAL_LIMITS.comment}
-              disabled={submitting}
+              disabled={submitting || locked}
             />
             <span className="client-field__counter">
               {comment.length} / {DEAL_LIMITS.comment}
@@ -1437,7 +1493,7 @@ export function DealCreateModal({
                 clearError('leaseItemYear');
                 clearError('leaseItemMileage');
               }}
-              disabled={submitting}
+              disabled={submitting || locked}
             />
             Предмет лизинга неизвестен
           </label>
@@ -1456,7 +1512,7 @@ export function DealCreateModal({
                 getKey={(item) => item.id}
                 getLabel={(item) => item.name}
                 loadOptions={loadMarkOptions}
-                disabled={submitting}
+                disabled={submitting || locked}
                 invalid={Boolean(errors.leaseItemMarkId)}
                 onSelect={(selected) => {
                   setLeaseMark(selected);
@@ -1485,7 +1541,7 @@ export function DealCreateModal({
                 getKey={(item) => item.id}
                 getLabel={(item) => item.name}
                 loadOptions={loadModelOptions}
-                disabled={submitting || leaseMark === null}
+                disabled={submitting || locked || leaseMark === null}
                 invalid={Boolean(errors.leaseItemModelId)}
                 onSelect={(selected) => {
                   setLeaseModel(selected);
@@ -1513,7 +1569,7 @@ export function DealCreateModal({
                   clearError('leaseItemYear');
                 }}
                 maxLength={4}
-                disabled={submitting}
+                disabled={submitting || locked}
                 aria-invalid={Boolean(errors.leaseItemYear)}
                 aria-describedby={errors.leaseItemYear ? 'deal-lease-year-error' : undefined}
               />
@@ -1537,7 +1593,7 @@ export function DealCreateModal({
                   setLeaseMileage(event.target.value.replace(/\D/g, ''));
                   clearError('leaseItemMileage');
                 }}
-                disabled={submitting}
+                disabled={submitting || locked}
                 aria-invalid={Boolean(errors.leaseItemMileage)}
                 aria-describedby={errors.leaseItemMileage ? 'deal-lease-mileage-error' : undefined}
               />
@@ -1713,10 +1769,20 @@ export function DealCreateModal({
           >
             Отмена
           </button>
+          {committeeApproved ? (
+            <button
+              type="button"
+              className="client-button client-button--secondary"
+              onClick={() => void handleRestartCommittee()}
+              disabled={submitting || restarting}
+            >
+              {restarting ? 'Перезапуск…' : 'Перезапустить комитет'}
+            </button>
+          ) : null}
           <button
             type="submit"
             className="client-button client-button--primary"
-            disabled={submitting}
+            disabled={submitting || locked}
           >
             {submitting ? 'Сохранение…' : deal ? 'Сохранить' : 'Сохранить сделку'}
           </button>

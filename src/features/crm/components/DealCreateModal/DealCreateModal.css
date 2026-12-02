@@ -152,6 +152,19 @@
   font-weight: 500;
 }
 
+/* Жёлтая плашка карточки сделки: комитет одобрил сделку без перехода на
+   «Подготовку документов» либо сделка открыта только для просмотра. */
+.deal-form__banner {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #e0b164;
+  border-radius: 10px;
+  background-color: rgba(224, 177, 100, 0.16);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 /* «Предмет лизинга неизвестен»: поля марки, модели, года и пробега скрыты. */
 .deal-form__lease-item--unknown .client-field {
   display: none;

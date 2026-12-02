@@ -222,6 +222,18 @@ try {
     lease_item_mileage: 30000,
   };
 
+  /** Причина проигрыша «Комитет»: нужна для ручного перевода в «Проиграна». */
+  const lossReasonId = withDb(
+    (db) =>
+      db
+        .prepare(
+          `SELECT v.id FROM dictionary_values v
+             JOIN dictionaries d ON d.id = v.dictionary_id
+            WHERE d.code = 'loss_reasons' AND v.value = 'Комитет'`,
+        )
+        .get()?.id ?? null,
+  );
+
   const deal = await api(ADMIN, 'POST', '/api/deals', { ...dealBase, status: 'auto-2' });
   check(deal.status === 201, 'Сделка создана на этапе «Коммерческое предложение»', `статус ${deal.status}`);
 
@@ -644,8 +656,18 @@ try {
     `${resultRecipients.length} получателей`,
   );
 
-  /** Возврат сделки на этап «Комитет»: создаётся новая запись комитета. */
+  /**
+   * Возврат сделки на этап «Комитет»: создаётся новая запись комитета. Пока
+   * комитет на рассмотрении, сделка доступна только для просмотра, поэтому
+   * сначала уводим её в «Проиграна» (этот переход разрешён), затем — на
+   * «Коммерческое предложение» и «Комитет».
+   */
   const reopenCommittee = async () => {
+    await api(ADMIN, 'PATCH', `/api/deals/${deal.payload.id}`, {
+      ...dealBase,
+      status: 'auto-5-loss',
+      loss_reason_value_id: lossReasonId,
+    });
     await api(ADMIN, 'PATCH', `/api/deals/${deal.payload.id}`, { ...dealBase, status: 'auto-2' });
     await api(ADMIN, 'PATCH', `/api/deals/${deal.payload.id}`, {
       ...dealBase,
@@ -681,7 +703,7 @@ try {
   });
   check(
     blockedMove.status === 409 &&
-      blockedMove.payload?.error?.message === 'Комитет ещё не принял решение',
+      /Комитет ещё не принял решение/.test(blockedMove.payload?.error?.message ?? ''),
     'Пока комитет не принял решение, переход на «Подготовку документов» отклонён',
     `${blockedMove.status} ${blockedMove.payload?.error?.message}`,
   );
@@ -1177,6 +1199,127 @@ try {
     (bySearch.payload?.items ?? []).length === 6,
     'Поиск по клиенту в списке комитетов',
     `элементов ${(bySearch.payload?.items ?? []).length}`,
+  );
+
+  // --- Комитет без предмета лизинга, повторный запуск и блокировка правок -----
+  /** Сделка без предмета лизинга: создаётся на этапе «Коммерческое предложение». */
+  const noItemBase = {
+    ...dealBase,
+    title: 'Комитет без предмета',
+    lease_item_mark_id: null,
+    lease_item_model_id: null,
+    lease_item_year: null,
+    lease_item_mileage: null,
+  };
+  const noItemDeal = await api(ADMIN, 'POST', '/api/deals', { ...noItemBase, status: 'auto-2' });
+  await api(ADMIN, 'POST', `/api/deals/${noItemDeal.payload.id}/schedules`);
+  const toCommittee = await api(ADMIN, 'PATCH', `/api/deals/${noItemDeal.payload.id}`, {
+    ...noItemBase,
+    status: 'auto-komitet',
+  });
+  check(
+    toCommittee.status === 200 && toCommittee.payload?.status === 'auto-komitet',
+    'На «Комитет» можно отправить сделку без предмета лизинга',
+    `статус ${toCommittee.status}`,
+  );
+
+  // Комитет на рассмотрении: изменения сделки запрещены, только просмотр.
+  const blockedEdit = await api(ADMIN, 'PATCH', `/api/deals/${noItemDeal.payload.id}`, {
+    ...noItemBase,
+    title: 'Правка при комитете',
+    status: 'auto-komitet',
+  });
+  check(
+    blockedEdit.status === 409 &&
+      /только для просмотра/.test(blockedEdit.payload?.error?.message ?? ''),
+    'При комитете на рассмотрении изменения сделки запрещены',
+    `${blockedEdit.status} ${blockedEdit.payload?.error?.message}`,
+  );
+
+  // Перевод в «Проиграна» при комитете на рассмотрении остаётся разрешённым.
+  const lossBase = { ...dealBase, title: 'Комитет и отказ' };
+  const lossDeal = await api(ADMIN, 'POST', '/api/deals', { ...lossBase, status: 'auto-2' });
+  await api(ADMIN, 'POST', `/api/deals/${lossDeal.payload.id}/schedules`);
+  await api(ADMIN, 'PATCH', `/api/deals/${lossDeal.payload.id}`, {
+    ...lossBase,
+    status: 'auto-komitet',
+  });
+  const manualLoss = await api(ADMIN, 'PATCH', `/api/deals/${lossDeal.payload.id}`, {
+    ...lossBase,
+    status: 'auto-5-loss',
+    loss_reason_value_id: lossReasonId,
+  });
+  check(
+    manualLoss.status === 200 && manualLoss.payload?.status === 'auto-5-loss',
+    'При комитете на рассмотрении перевод в «Проиграна» разрешён',
+    `статус ${manualLoss.status}`,
+  );
+
+  // Одобрение без предмета лизинга: сделка остаётся на «Комитете».
+  const noItemCommitteeId = withDb(
+    (db) =>
+      db
+        .prepare('SELECT id FROM committees WHERE deal_id = ? ORDER BY created_at DESC, id DESC')
+        .get(noItemDeal.payload.id)?.id ?? null,
+  );
+  await api(VOTER_2, 'POST', `/api/committees/${noItemCommitteeId}/vote`, { decision: 'approved' });
+  const approvedNoItem = await api(VOTER_3, 'POST', `/api/committees/${noItemCommitteeId}/vote`, {
+    decision: 'approved',
+  });
+  const dealAfterApproval = await api(ADMIN, 'GET', `/api/deals/${noItemDeal.payload.id}`);
+  check(
+    approvedNoItem.payload?.status === 'approved' &&
+      dealAfterApproval.payload?.status === 'auto-komitet',
+    'Одобрение без предмета лизинга не переводит сделку на «Подготовку документов»',
+    `итог ${approvedNoItem.payload?.status}, статус ${dealAfterApproval.payload?.status}`,
+  );
+  check(
+    (approvedNoItem.payload?.history ?? []).some((entry) => entry.action === 'lease_item_missing'),
+    'Журнал комитета отмечает неперевод сделки из-за предмета лизинга',
+  );
+
+  // Предмет заполняется после решения, затем комитет перезапускается заново.
+  const fillItem = await api(ADMIN, 'PATCH', `/api/deals/${noItemDeal.payload.id}`, {
+    ...dealBase,
+    title: 'Комитет без предмета',
+    status: 'auto-komitet',
+  });
+  check(
+    fillItem.status === 200,
+    'После решения комитета предмет лизинга можно заполнить',
+    `статус ${fillItem.status}`,
+  );
+  const restarted = await api(ADMIN, 'POST', `/api/deals/${noItemDeal.payload.id}/committees`);
+  const restartList = await api(ADMIN, 'GET', `/api/deals/${noItemDeal.payload.id}/committees`);
+  check(
+    restarted.status === 201 &&
+      restarted.payload?.status === 'pending' &&
+      (restartList.payload?.items ?? []).length === 2 &&
+      (restartList.payload?.items ?? []).some((item) => item.id === noItemCommitteeId),
+    'Перезапуск комитета создаёт новое рассмотрение, прежнее сохраняется',
+    `статус ${restarted.status}, комитетов ${(restartList.payload?.items ?? []).length}`,
+  );
+  const blockedAfterRestart = await api(ADMIN, 'PATCH', `/api/deals/${noItemDeal.payload.id}`, {
+    ...dealBase,
+    title: 'Правка после перезапуска',
+    status: 'auto-komitet',
+  });
+  check(
+    blockedAfterRestart.status === 409,
+    'После перезапуска сделка снова открыта только для просмотра',
+    `статус ${blockedAfterRestart.status}`,
+  );
+  await api(VOTER_2, 'POST', `/api/committees/${restarted.payload.id}/vote`, {
+    decision: 'approved',
+  });
+  const finalVote = await api(VOTER_3, 'POST', `/api/committees/${restarted.payload.id}/vote`, {
+    decision: 'approved',
+  });
+  const dealAfterFinal = await api(ADMIN, 'GET', `/api/deals/${noItemDeal.payload.id}`);
+  check(
+    finalVote.payload?.status === 'approved' && dealAfterFinal.payload?.status === 'auto-3',
+    'Решение комитета с заполненным предметом переводит сделку на «Подготовку документов»',
+    `итог ${finalVote.payload?.status}, статус ${dealAfterFinal.payload?.status}`,
   );
 } catch (error) {
   // Сценарий прерывается, но отчёт печатается: видно, на каком шаге сбой.

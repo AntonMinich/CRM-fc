@@ -567,7 +567,7 @@ try {
 
   const lossReasons = await api('GET', '/api/dictionaries/loss_reasons/values');
   check(
-    lossReasons.payload?.items?.length === 13,
+    lossReasons.payload?.items?.length === 14,
     'Значения справочника «Причины проигрыша» отдаются',
     `items ${lossReasons.payload?.items?.length}`,
   );
@@ -1678,7 +1678,8 @@ try {
     `статус ${newStageDeal.status}`,
   );
 
-  // Перевод на «Коммерческое предложение» без полей отклоняется.
+  // Перевод на «Коммерческое предложение» без предмета лизинга разрешён:
+  // предмет обязателен только с этапа «Подготовка документов».
   const noLeaseItem = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
     body: {
       title: 'Без предмета',
@@ -1687,15 +1688,30 @@ try {
       status: 'auto-2',
     },
   });
-  const noLeaseErrors = noLeaseItem.payload?.error?.fieldErrors ?? {};
   check(
-    noLeaseItem.status === 422 &&
-      Boolean(noLeaseErrors.lease_item_mark_id) &&
-      Boolean(noLeaseErrors.lease_item_model_id) &&
-      Boolean(noLeaseErrors.lease_item_year) &&
-      Boolean(noLeaseErrors.lease_item_mileage),
-    'Перевод на «Коммерческое предложение» без предмета лизинга отклонён',
-    `${noLeaseItem.status} ${JSON.stringify(noLeaseErrors)}`,
+    noLeaseItem.status === 200 && noLeaseItem.payload?.status === 'auto-2',
+    'Перевод на «Коммерческое предложение» без предмета лизинга разрешён',
+    `статус ${noLeaseItem.status}`,
+  );
+
+  // Этап «Подготовка документов»: без предмета лизинга переход отклоняется.
+  const docsWithoutLeaseItem = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
+    body: {
+      title: 'Без предмета',
+      client_id: client.payload.id,
+      manager_user_id: manager.id,
+      status: 'auto-3',
+    },
+  });
+  const docsErrors = docsWithoutLeaseItem.payload?.error?.fieldErrors ?? {};
+  check(
+    docsWithoutLeaseItem.status === 422 &&
+      Boolean(docsErrors.lease_item_mark_id) &&
+      Boolean(docsErrors.lease_item_model_id) &&
+      Boolean(docsErrors.lease_item_year) &&
+      Boolean(docsErrors.lease_item_mileage),
+    'Перевод на «Подготовка документов» без предмета лизинга отклонён',
+    `${docsWithoutLeaseItem.status} ${JSON.stringify(docsErrors)}`,
   );
 
   const withLeaseItem = await api('PATCH', `/api/deals/${newStageDeal.payload.id}`, {
