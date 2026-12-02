@@ -123,28 +123,29 @@ export function HomePanel() {
       </header>
 
       <div className="home__blocks">
-        <section className="home-block" aria-label="Задачи">
+        <section className="home-block" aria-label="Задачи на сегодня">
           <h3 className="home-block__title">
-            Задачи <span className="home-block__count">— {activeTasks.length} шт.</span>
+            На сегодня <span className="home-block__count">{todayTasks.length} шт.</span>
           </h3>
           <div className="home-block__body">
-            {todayTasks.length > 0 ? (
-              <>
-                <p className="home-block__subtitle">На сегодня</p>
-                {todayTasks.map((task) => (
-                  <TaskRow key={task.id} task={task} onOpen={setTaskId} />
-                ))}
-              </>
+            {todayTasks.map((task) => (
+              <TaskRow key={task.id} task={task} onOpen={setTaskId} />
+            ))}
+            {loaded && todayTasks.length === 0 ? (
+              <p className="home-block__empty">Нет задач на сегодня</p>
             ) : null}
-            {otherTasks.length > 0 ? (
-              <>
-                {todayTasks.length > 0 ? <p className="home-block__subtitle">Остальные</p> : null}
-                {otherTasks.map((task) => (
-                  <TaskRow key={task.id} task={task} onOpen={setTaskId} />
-                ))}
-              </>
-            ) : null}
-            {loaded && activeTasks.length === 0 ? (
+          </div>
+        </section>
+
+        <section className="home-block" aria-label="Задачи">
+          <h3 className="home-block__title">
+            Задачи <span className="home-block__count">{otherTasks.length} шт.</span>
+          </h3>
+          <div className="home-block__body">
+            {otherTasks.map((task) => (
+              <TaskRow key={task.id} task={task} onOpen={setTaskId} />
+            ))}
+            {loaded && otherTasks.length === 0 ? (
               <p className="home-block__empty">Нет активных задач</p>
             ) : null}
           </div>
@@ -152,7 +153,7 @@ export function HomePanel() {
 
         <section className="home-block" aria-label="Просроченные задачи">
           <h3 className="home-block__title">
-            Просроченные <span className="home-block__count">— {overdueTasks.length} шт.</span>
+            Просроченные <span className="home-block__count">{overdueTasks.length} шт.</span>
           </h3>
           <div className="home-block__body">
             {overdueTasks.map((task) => (
@@ -167,7 +168,7 @@ export function HomePanel() {
         {committeesVisible ? (
           <section className="home-block" aria-label="Комитеты">
             <h3 className="home-block__title">
-              Комитеты <span className="home-block__count">— {committees.length} шт.</span>
+              Комитеты <span className="home-block__count">{committees.length} шт.</span>
             </h3>
             <div className="home-block__body">
               {committees.map((committee) => (
@@ -194,7 +195,7 @@ export function HomePanel() {
         <section className="home-block" aria-label="Взаимодействия на сегодня">
           <h3 className="home-block__title">
             Взаимодействия на сегодня{' '}
-            <span className="home-block__count">— {interactions.length} шт.</span>
+            <span className="home-block__count">{interactions.length} шт.</span>
           </h3>
           <div className="home-block__body">
             {interactions.map((item) => (
@@ -226,8 +227,11 @@ export function HomePanel() {
 
         {hasCrmAccess ? (
           <section className="home-block" aria-label="Сделки без движения">
-            <h3 className="home-block__title">
-              Сделки без движения <span className="home-block__count">— {deals.length} шт.</span>
+            <h3
+              className="home-block__title"
+              title="Сюда попадают сделки без изменений (правок, смены этапа, записей истории) более 24 часов"
+            >
+              Сделки без движения <span className="home-block__count">{deals.length} шт.</span>
             </h3>
             <div className="home-block__body">
               {deals.map((deal) => (
