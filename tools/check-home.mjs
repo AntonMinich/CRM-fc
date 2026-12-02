@@ -174,28 +174,12 @@ try {
     `сделок ${dealIds.length}`,
   );
 
-  // Пользователь без доступа к CRM видит блок «Сделки без движения» со своими сделками.
-  const dikanDeal = await api(MINICH, 'POST', '/api/deals', {
-    ...dealBase,
-    title: 'Дикан без движения',
-    manager_user_id: dikanId,
-  });
-  withDb((db) => {
-    const at = new Date(Date.now() - hours(25)).toISOString();
-    db.prepare('UPDATE deals SET updated_at = ? WHERE id = ?').run(at, dikanDeal.payload.id);
-    db.prepare('UPDATE deal_history SET created_at = ? WHERE deal_id = ?').run(
-      at,
-      dikanDeal.payload.id,
-    );
-  });
+  // Пользователь без доступа к CRM: блок «Сделки без движения» не показывается.
   const dikanDeals = await api(DIKAN, 'GET', '/api/home/deals');
-  const dikanIds = (dikanDeals.payload?.items ?? []).map((item) => item.id);
   check(
-    dikanDeals.status === 200 &&
-      dikanIds.includes(dikanDeal.payload.id) &&
-      !dikanIds.includes(staleDeal.payload.id),
-    'Блок «Сделки без движения» доступен без доступа к CRM и отбирает по пользователю',
-    `статус ${dikanDeals.status}, сделок ${dikanIds.length}`,
+    dikanDeals.status === 403,
+    'У пользователя без доступа к CRM блок «Сделки без движения» недоступен',
+    `статус ${dikanDeals.status}`,
   );
 
   // --- Блок «Комитеты»: только для участников, без голоса --------------------

@@ -93,22 +93,27 @@ export function HomePanel() {
     return () => observer.disconnect();
   }, []);
 
+  const hasCrmAccess = user?.hasCrmAccess === true;
+
   /** Загрузка всех блоков: отбор по пользователю выполняется на сервере. */
-  const reload = useCallback(async (signal?: AbortSignal) => {
-    const [taskList, committeePage, interactionList, dealList] = await Promise.all([
-      fetchHomeTasks(signal).catch(() => []),
-      fetchHomeCommittees(signal).catch(() => ({ visible: false, items: [] })),
-      fetchHomeInteractions(signal).catch(() => []),
-      fetchHomeDeals(signal).catch(() => []),
-    ]);
-    if (signal?.aborted) return;
-    setTasks(taskList);
-    setCommitteesVisible(committeePage.visible);
-    setCommittees(committeePage.items);
-    setInteractions(interactionList);
-    setDeals(dealList);
-    setLoaded(true);
-  }, []);
+  const reload = useCallback(
+    async (signal?: AbortSignal) => {
+      const [taskList, committeePage, interactionList, dealList] = await Promise.all([
+        fetchHomeTasks(signal).catch(() => []),
+        fetchHomeCommittees(signal).catch(() => ({ visible: false, items: [] })),
+        fetchHomeInteractions(signal).catch(() => []),
+        hasCrmAccess ? fetchHomeDeals(signal).catch(() => []) : Promise.resolve([]),
+      ]);
+      if (signal?.aborted) return;
+      setTasks(taskList);
+      setCommitteesVisible(committeePage.visible);
+      setCommittees(committeePage.items);
+      setInteractions(interactionList);
+      setDeals(dealList);
+      setLoaded(true);
+    },
+    [hasCrmAccess],
+  );
 
   // Загрузка при открытии страницы и при возврате на вкладку браузера.
   useEffect(() => {
@@ -132,9 +137,10 @@ export function HomePanel() {
   const otherTasks = activeTasks.filter((task) => !dueToday(task));
 
   // Последний блок растягивается на пустые места неполного последнего ряда.
-  const blockCount = 3 + (committeesVisible ? 1 : 0) + 2;
+  const blockCount = 3 + (committeesVisible ? 1 : 0) + 1 + (hasCrmAccess ? 1 : 0);
   const lastRowCount = blockCount % columns;
   const lastSpan = lastRowCount === 0 ? 1 : columns - lastRowCount + 1;
+  const lastBlockStyle = lastSpan > 1 ? { gridColumn: `span ${lastSpan}` } : undefined;
 
   return (
     <div className="home">
@@ -217,7 +223,11 @@ export function HomePanel() {
           </section>
         ) : null}
 
-        <section className="home-block" aria-label="Взаимодействия на сегодня">
+        <section
+          className="home-block"
+          aria-label="Взаимодействия на сегодня"
+          style={hasCrmAccess ? undefined : lastBlockStyle}
+        >
           <h3 className="home-block__title">
             <span className="home-block__name">Взаимодействия на сегодня</span>
             <span className="home-block__count">{interactions.length} шт.</span>
@@ -250,11 +260,8 @@ export function HomePanel() {
           </div>
         </section>
 
-        <section
-          className="home-block"
-          aria-label="Сделки без движения"
-          style={lastSpan > 1 ? { gridColumn: `span ${lastSpan}` } : undefined}
-        >
+        {hasCrmAccess ? (
+          <section className="home-block" aria-label="Сделки без движения" style={lastBlockStyle}>
           <h3 className="home-block__title">
             <span className="home-block__name">
               Сделки без движения
@@ -287,7 +294,8 @@ export function HomePanel() {
               <p className="home-block__empty">Все сделки обновлялись недавно</p>
             ) : null}
           </div>
-        </section>
+          </section>
+        ) : null}
       </div>
 
       <TaskCardModal
