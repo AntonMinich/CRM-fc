@@ -206,3 +206,76 @@ export function validateProjectPayload(body, { partial = false } = {}) {
   if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
   return { ok: true, data };
 }
+
+/** Типы заявок, для которых платформа обязательна. */
+const PLATFORM_REQUIRED_TYPES = ['new_functionality', 'improvement', 'bug'];
+
+/** Взятие в работу: тип, проект и обязательные поля выбранного типа. */
+export function validateTakeToWork(body) {
+  const fieldErrors = {};
+  const ticketTypeCode = asText(body.ticket_type_code).trim();
+  if (ticketTypeCode === '') fieldErrors.ticket_type_code = 'Выберите тип';
+
+  const projectId = asText(body.project_id).trim();
+  if (projectId === '') fieldErrors.project_id = 'Выберите проект';
+
+  const platformCode = asText(body.platform_code).trim();
+  if (PLATFORM_REQUIRED_TYPES.includes(ticketTypeCode) && platformCode === '') {
+    fieldErrors.platform_code = 'Выберите платформу';
+  }
+
+  const equipmentKindCode = asText(body.equipment_kind_code).trim();
+  const workKindCode = asText(body.work_kind_code).trim();
+  if (ticketTypeCode === 'hardware' && equipmentKindCode === '') {
+    fieldErrors.equipment_kind_code = 'Выберите вид оборудования';
+  }
+  if (ticketTypeCode === 'hardware' && workKindCode === '') {
+    fieldErrors.work_kind_code = 'Выберите вид работ';
+  }
+
+  const responsibleUserId = asText(body.responsible_user_id).trim();
+  if (responsibleUserId === '') fieldErrors.responsible_user_id = 'Выберите ответственного';
+
+  const subjectType = asText(body.subject_type).trim();
+  if (subjectType !== '' && !['deal', 'client', 'committee', 'supplier'].includes(subjectType)) {
+    fieldErrors.subject_type = 'Неизвестный предмет взаимодействия';
+  }
+
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return {
+    ok: true,
+    data: {
+      ticketTypeCode,
+      projectId,
+      platformCode: platformCode === '' ? null : platformCode,
+      sectionCode: asText(body.section_code).trim() || null,
+      equipmentKindCode: equipmentKindCode === '' ? null : equipmentKindCode,
+      workKindCode: workKindCode === '' ? null : workKindCode,
+      location: asText(body.location).trim() || null,
+      inventoryNumber: asText(body.inventory_number).trim() || null,
+      subjectType: subjectType === '' ? null : subjectType,
+      subjectId: subjectType === '' ? null : asText(body.subject_id).trim() || null,
+      responsibleUserId,
+    },
+  };
+}
+
+/** Смена статуса: код статуса, комментарий и ссылка на дубликат. */
+export function validateStatusPayload(body) {
+  const fieldErrors = {};
+  const statusCode = asText(body.status_code).trim();
+  if (statusCode === '') fieldErrors.status_code = 'Выберите статус';
+  const comment = asText(body.comment).trim();
+  if (comment.length > MAX_DESCRIPTION) {
+    fieldErrors.comment = `Не более ${MAX_DESCRIPTION} символов`;
+  }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return {
+    ok: true,
+    data: {
+      nextCode: statusCode,
+      comment: comment === '' ? null : comment,
+      duplicateTicketId: asText(body.duplicate_ticket_id).trim() || null,
+    },
+  };
+}

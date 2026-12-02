@@ -218,3 +218,107 @@
 .sd-ticket__mention {
   color: var(--accent);
 }
+
+.sd-ticket__status-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.sd-ticket__status-comment {
+  flex: 1 1 240px;
+}
+
+/** Канбан заявок: колонки по статусам выбранного типа. */
+.sd-kanban {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.sd-kanban__column {
+  flex: 0 0 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-workspace, transparent);
+  max-height: 64vh;
+}
+
+.sd-kanban__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sd-kanban__count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sd-kanban__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+}
+
+.sd-kanban__card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-sidebar, #fff);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sd-kanban__card--locked {
+  cursor: default;
+}
+
+.sd-kanban__card--dragging {
+  opacity: 0.5;
+}
+
+.sd-kanban__number {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.sd-kanban__title {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.sd-kanban__meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.sd-kanban__notice {
+  margin: 0;
+  font-size: 12px;
+  color: #c0392b;
+}
+
+.sd-kanban__empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}

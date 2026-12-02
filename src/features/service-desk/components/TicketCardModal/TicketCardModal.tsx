@@ -12,6 +12,8 @@ import type { ServiceDeskTicket } from '../../types';
 import { TicketCommentsTab } from './TicketCommentsTab';
 import { TicketDescriptionTab } from './TicketDescriptionTab';
 import { TicketHistoryTab } from './TicketHistoryTab';
+import { TicketStatusControl } from './TicketStatusControl';
+import { TakeToWorkModal } from '../TakeToWorkModal/TakeToWorkModal';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './TicketCardModal.css';
 
@@ -38,6 +40,8 @@ export function TicketCardModal({ ticketId, onClose, onChanged }: TicketCardModa
   const [status, setStatus] = useState<Status>('loading');
   const [tab, setTab] = useState<Tab>('description');
   const [reloadToken, setReloadToken] = useState(0);
+  /** Открыто окно «Взять в работу». */
+  const [takeOpen, setTakeOpen] = useState(false);
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
@@ -152,6 +156,12 @@ export function TicketCardModal({ ticketId, onClose, onChanged }: TicketCardModa
             </div>
           </dl>
 
+          <TicketStatusControl
+            ticket={ticket}
+            onChanged={handleChanged}
+            onTake={() => setTakeOpen(true)}
+          />
+
           <div className="client-tabs" role="tablist" aria-label="Разделы карточки заявки">
             {TABS.map((item) => (
               <button
@@ -184,6 +194,12 @@ export function TicketCardModal({ ticketId, onClose, onChanged }: TicketCardModa
             ) : null}
             {tab === 'history' ? <TicketHistoryTab ticketId={ticket.id} /> : null}
           </div>
+
+          <TakeToWorkModal
+            ticket={takeOpen ? ticket : null}
+            onClose={() => setTakeOpen(false)}
+            onChanged={handleChanged}
+          />
         </>
       ) : null}
     </dialog>

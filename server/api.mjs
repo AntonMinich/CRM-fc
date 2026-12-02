@@ -244,7 +244,7 @@ import {
   updateSlaGoal,
   writeSetting,
 } from './serviceDeskRepository.mjs';
-import { canEditDictionaries, canEditComment, canEditTicketContent, canEditTicketFields, canViewTicket, isFinalStatus } from './serviceDeskAccess.mjs';
+import { canEditDictionaries, canEditComment, canEditTicketContent, canEditTicketFields, canViewTicket, isFinalStatus, isServiceDeskStaff } from './serviceDeskAccess.mjs';
 import {
   validateAttachmentPayload,
   validateCalendarException,
@@ -253,11 +253,20 @@ import {
   validateProjectPayload,
   validateRiskThreshold,
   validateSlaHours,
+  validateStatusPayload,
+  validateTakeToWork,
   validateTicketCreate,
   validateTicketPatch,
 } from './serviceDeskValidation.mjs';
 import {
+  boardColumns,
+  canTakeTicket,
+  statusTitle,
+} from './serviceDeskWorkflow.mjs';
+import {
   addTicketObserver,
+  changeTicketStatus,
+  closeExpiredDoneTickets,
   createAttachment,
   createProject,
   createTicket,
@@ -275,6 +284,8 @@ import {
   projectTitleTaken,
   readTicketFilters,
   removeTicketObserver,
+  takeTicketToWork,
+  ticketTransitions,
   updateProject,
   updateTicketComment,
   updateTicketFields,
@@ -428,6 +439,10 @@ const SD_TICKET_HISTORY_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/histo
 const SD_TICKET_COMMENTS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/comments$/;
 const SD_TICKET_OBSERVERS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/observers$/;
 const SD_TICKET_OBSERVER_ITEM_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/observers\/([^/]+)$/;
+const SD_TICKET_TAKE_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/take$/;
+const SD_TICKET_STATUS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/status$/;
+const SD_TICKET_TRANSITIONS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/transitions$/;
+const SD_BOARD_PATTERN = /^\/api\/service-desk\/board$/;
 const SD_COMMENT_ITEM_PATTERN = /^\/api\/service-desk\/comments\/([^/]+)$/;
 const SD_ATTACHMENTS_PATTERN = /^\/api\/service-desk\/attachments$/;
 const SD_ATTACHMENT_ITEM_PATTERN = /^\/api\/service-desk\/attachments\/([^/]+)$/;
@@ -977,6 +992,8 @@ const TICKET_CLASSIFICATION_FIELDS = [
 
 /** Список заявок: состав строк по функции видимости. */
 function handleListServiceDeskTickets(url, res, actorUserId) {
+  // Заявки «Выполнена» без ответа инициатора за 5 рабочих дней закрываются.
+  closeExpiredDoneTickets();
   sendJson(res, 200, { items: listTickets(readTicketFilters(url.searchParams), actorUserId) });
 }
 
@@ -1032,6 +1049,7 @@ async function handleUpdateServiceDeskTicket(req, res, id, actorUserId) {
 
   const result = updateTicketFields(id, patch, actorUserId);
   if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
+  if (result.status === 'type_locked') throw new HttpError(409, result.message);
   sendJson(res, 200, result.ticket);
 }
 
@@ -1211,6 +1229,71 @@ async function handleUpdateServiceDeskProject(req, res, id, actorUserId) {
     changes,
   });
   sendJson(res, 200, project);
+}
+
+/** Взятие заявки в работу: доступно сотруднику IT и полному доступу. */
+async function handleTakeServiceDeskTicket(req, res, id, actorUserId) {
+  const found = assertTicketVisible(id, actorUserId);
+  if (!canTakeTicket(found.ticket, actorUserId)) {
+    throw new HttpError(403, 'Нет прав на взятие заявки в работу');
+  }
+  const body = await readJsonBody(req);
+  const validation = validateTakeToWork(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const data = validation.data;
+  if (!isServiceDeskStaff(data.responsibleUserId)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      responsible_user_id: 'Ответственным может быть сотрудник IT или полный доступ',
+    });
+  }
+  if (!getProjectById(data.projectId)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { project_id: 'Проект не найден' });
+  }
+
+  const result = takeTicketToWork(id, data, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
+  if (result.status === 'invalid_status') throw new HttpError(409, result.message);
+  if (result.status === 'no_chain') {
+    throw new HttpError(409, 'Для выбранного типа не настроена цепочка статусов');
+  }
+  sendJson(res, 200, result.ticket);
+}
+
+/** Допустимые переходы заявки: список отдаётся интерфейсу. */
+function handleServiceDeskTicketTransitions(res, id, actorUserId) {
+  const found = assertTicketVisible(id, actorUserId);
+  sendJson(res, 200, { items: ticketTransitions(found.ticket, actorUserId) });
+}
+
+/** Смена статуса заявки: только по разрешённым переходам. */
+async function handleChangeServiceDeskTicketStatus(req, res, id, actorUserId) {
+  assertTicketVisible(id, actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateStatusPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const result = changeTicketStatus(id, validation.data, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
+  if (result.status === 'forbidden') throw new HttpError(403, result.message);
+  if (result.status === 'invalid') {
+    throw new HttpError(422, 'Проверьте заполнение полей', result.fieldErrors);
+  }
+  sendJson(res, 200, result.ticket);
+}
+
+/** Канбан заявок: колонки по статусам выбранного типа. */
+function handleServiceDeskBoard(url, res, actorUserId) {
+  const filters = readTicketFilters(url.searchParams);
+  const items = listTickets(filters, actorUserId);
+  const columns = boardColumns(filters.type === 'all' ? null : filters.type).map((code) => ({
+    status_code: code,
+    title: statusTitle(code),
+    items: items.filter((ticket) => ticket.status_code === code),
+  }));
+  sendJson(res, 200, { columns });
 }
 
 /**
@@ -3323,6 +3406,43 @@ export async function handleApiRequest(req, res, url) {
         sessionUser.id,
         url.searchParams.get('download') === '1',
       );
+      return true;
+    }
+
+    const sdTicketTakeMatch = SD_TICKET_TAKE_PATTERN.exec(pathname);
+    if (sdTicketTakeMatch && req.method === 'POST') {
+      await handleTakeServiceDeskTicket(
+        req,
+        res,
+        decodeURIComponent(sdTicketTakeMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdTicketStatusMatch = SD_TICKET_STATUS_PATTERN.exec(pathname);
+    if (sdTicketStatusMatch && req.method === 'POST') {
+      await handleChangeServiceDeskTicketStatus(
+        req,
+        res,
+        decodeURIComponent(sdTicketStatusMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdTicketTransitionsMatch = SD_TICKET_TRANSITIONS_PATTERN.exec(pathname);
+    if (sdTicketTransitionsMatch && req.method === 'GET') {
+      handleServiceDeskTicketTransitions(
+        res,
+        decodeURIComponent(sdTicketTransitionsMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    if (SD_BOARD_PATTERN.test(pathname) && req.method === 'GET') {
+      handleServiceDeskBoard(url, res, sessionUser.id);
       return true;
     }
 

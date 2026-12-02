@@ -12,9 +12,13 @@ import { useDebouncedValue } from '../../../clients/hooks/useDebouncedValue';
 import type { ResponsibleUser } from '../../../clients/types';
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import {
+  fetchServiceDeskBoard,
   fetchServiceDeskCatalogs,
   fetchServiceDeskProjects,
   fetchServiceDeskTickets,
+  changeServiceDeskStatus,
+  ServiceDeskApiError,
+  type ServiceDeskBoardColumn,
 } from '../../api/serviceDeskApi';
 import type {
   ServiceDeskCatalogs,
@@ -62,6 +66,13 @@ export function TicketsPanel() {
   const [cardId, setCardId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; version: number } | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  /** Вид страницы: таблица или канбан. */
+  const [view, setView] = useState<'table' | 'kanban'>('table');
+  const [board, setBoard] = useState<ServiceDeskBoardColumn[]>([]);
+  /** Карточка, которую перетаскивают: для канбана. */
+  const [dragId, setDragId] = useState<string | null>(null);
+  /** Причина отклонённого перехода: показывается над канбаном. */
+  const [notice, setNotice] = useState<string | null>(null);
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
@@ -88,6 +99,25 @@ export function TicketsPanel() {
     return () => controller.abort();
   }, [activeFilters, reloadToken]);
 
+  // Канбан: колонки по статусам выбранного типа.
+  useEffect(() => {
+    if (view !== 'kanban') return;
+    const controller = new AbortController();
+    setStatus('loading');
+    void fetchServiceDeskBoard(activeFilters, controller.signal)
+      .then((columns) => {
+        if (controller.signal.aborted) return;
+        setBoard(columns);
+        setStatus('ready');
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setBoard([]);
+        setStatus('error');
+      });
+    return () => controller.abort();
+  }, [activeFilters, reloadToken, view]);
+
   // Справочники для фильтров: типы, платформы, статусы и проекты.
   useEffect(() => {
     const controller = new AbortController();
@@ -111,6 +141,25 @@ export function TicketsPanel() {
 
   const patchFilters = (patch: Partial<ServiceDeskTicketFilters>) =>
     setFilters((previous) => ({ ...previous, ...patch }));
+
+  /** Перетаскивание карточки канбана: переход проверяет сервер. */
+  const dropOn = (column: ServiceDeskBoardColumn) => {
+    const ticketId = dragId;
+    setDragId(null);
+    if (!ticketId) return;
+    const ticket = board.flatMap((item) => item.items).find((item) => item.id === ticketId);
+    if (!ticket || ticket.statusCode === column.statusCode) return;
+    setNotice(null);
+    void changeServiceDeskStatus(ticketId, { status_code: column.statusCode })
+      .then(() => reload())
+      .catch((caught) => {
+        setNotice(
+          caught instanceof ServiceDeskApiError && caught.status === 403
+            ? 'Переход недоступен: нет права на смену статуса'
+            : 'Переход недоступен: откройте карточку и укажите обязательные поля',
+        );
+      });
+  };
 
   const hasActiveFilters =
     search.trim() !== '' ||
@@ -144,6 +193,27 @@ export function TicketsPanel() {
               Новые без ответственного
             </button>
           ) : null}
+
+          <div className="tasks-view" role="group" aria-label="Вид раздела">
+            {(
+              [
+                { id: 'table', label: 'Таблица' },
+                { id: 'kanban', label: 'Канбан' },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className={`tasks-view__button${
+                  view === option.id ? ' tasks-view__button--active' : ''
+                }`}
+                aria-pressed={view === option.id}
+                onClick={() => setView(option.id)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <input
@@ -372,6 +442,60 @@ export function TicketsPanel() {
             </tbody>
           </table>
         </div>
+      ) : null}
+
+      {view === 'kanban' && status === 'ready' ? (
+        <>
+          {notice ? (
+            <p className="sd-kanban__notice" role="alert">
+              {notice}
+            </p>
+          ) : null}
+
+          {filters.type === 'all' ? (
+            <p className="dictionaries__state">Выберите тип в фильтре, чтобы увидеть канбан</p>
+          ) : (
+            <div className="sd-kanban">
+              {board.map((column) => (
+                <section
+                  className="sd-kanban__column"
+                  key={column.statusCode}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={() => dropOn(column)}
+                >
+                  <header className="sd-kanban__head">
+                    <span>{column.title}</span>
+                    <span className="sd-kanban__count">{column.items.length}</span>
+                  </header>
+
+                  <div className="sd-kanban__body">
+                    {column.items.length === 0 ? (
+                      <p className="sd-kanban__empty">Нет заявок</p>
+                    ) : (
+                      column.items.map((ticket) => (
+                        <div
+                          key={ticket.id}
+                          className={`sd-kanban__card${
+                            ticket.statusCode === 'new' ? ' sd-kanban__card--locked' : ''
+                          }${dragId === ticket.id ? ' sd-kanban__card--dragging' : ''}`}
+                          draggable={ticket.statusCode !== 'new'}
+                          onDragStart={() => setDragId(ticket.id)}
+                          onClick={() => setCardId(ticket.id)}
+                        >
+                          <span className="sd-kanban__number">{ticket.numberLabel}</span>
+                          <span className="sd-kanban__title">{ticket.title}</span>
+                          <span className="sd-kanban__meta">
+                            {ticket.responsibleFullName ?? 'Без ответственного'}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </>
       ) : null}
 
       <CreateTicketModal

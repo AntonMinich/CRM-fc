@@ -717,3 +717,89 @@ export async function updateServiceDeskProject(
   );
   return toProject(dto);
 }
+
+/** Сотрудники Service Desk: признак `it` или `full` — выбираются ответственным. */
+export async function fetchServiceDeskStaff(signal?: AbortSignal): Promise<ServiceDeskUser[]> {
+  const dto = await request<{ items: ServiceDeskUserDto[] }>('/users', { signal });
+  return (dto.items ?? [])
+    .filter((user) => user.sd_role === 'it' || user.sd_role === 'full')
+    .map(toServiceDeskUser);
+}
+
+/** Взятие заявки в работу: классификация, ответственный и первый рабочий статус. */
+export async function takeServiceDeskTicket(
+  id: string,
+  payload: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicket> {
+  const dto = await request<ServiceDeskTicketDto>(
+    `/service-desk/tickets/${encodeURIComponent(id)}/take`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  return toTicket(dto);
+}
+
+/** Переход заявки: код статуса, подпись и обязательные поля. */
+export interface ServiceDeskTransition {
+  code: string;
+  title: string;
+  requires_comment?: boolean;
+  requires_ticket?: boolean;
+}
+
+/** Допустимые переходы заявки для текущего пользователя. */
+export async function fetchServiceDeskTransitions(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskTransition[]> {
+  const dto = await request<{ items: ServiceDeskTransition[] }>(
+    `/service-desk/tickets/${encodeURIComponent(id)}/transitions`,
+    { signal },
+  );
+  return dto.items ?? [];
+}
+
+/** Смена статуса заявки. */
+export async function changeServiceDeskStatus(
+  id: string,
+  payload: { status_code: string; comment?: string | null; duplicate_ticket_id?: string | null },
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicket> {
+  const dto = await request<ServiceDeskTicketDto>(
+    `/service-desk/tickets/${encodeURIComponent(id)}/status`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  return toTicket(dto);
+}
+
+/** Колонка канбана заявок. */
+export interface ServiceDeskBoardColumn {
+  statusCode: string;
+  title: string;
+  items: ServiceDeskTicket[];
+}
+
+/** Канбан заявок: колонки по статусам выбранного типа. */
+export async function fetchServiceDeskBoard(
+  filters: ServiceDeskTicketFilters,
+  signal?: AbortSignal,
+): Promise<ServiceDeskBoardColumn[]> {
+  const dto = await request<{
+    columns: { status_code: string; title: string; items: ServiceDeskTicketDto[] }[];
+  }>(`/service-desk/board?${ticketParams(filters).toString()}`, { signal });
+  return (dto.columns ?? []).map((column) => ({
+    statusCode: column.status_code,
+    title: column.title,
+    items: (column.items ?? []).map(toTicket),
+  }));
+}

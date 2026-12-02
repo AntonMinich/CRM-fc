@@ -9,8 +9,25 @@
 import { randomUUID } from 'node:crypto';
 
 import { getDb } from './db.mjs';
-import { canViewTicket, serviceDeskStatus } from './serviceDeskAccess.mjs';
+import {
+  SD_STATUS_AWAITING_AUTHOR,
+  SD_STATUS_NEW,
+  canViewTicket,
+  serviceDeskStatus,
+} from './serviceDeskAccess.mjs';
 import { fullName } from './serviceDeskNames.mjs';
+import { addWorkHours } from './serviceDeskWorkCalendar.mjs';
+import {
+  SD_STATUS_CLOSED,
+  SD_STATUS_DONE,
+  SD_STATUS_DUPLICATE,
+  SD_STATUS_REJECTED,
+  SD_STATUS_REOPENED,
+  allowedTransitions,
+  canChangeTicketType,
+  firstWorkStatus,
+  transitionError,
+} from './serviceDeskWorkflow.mjs';
 
 const TICKET_SELECT = `
   SELECT t.*,
@@ -99,6 +116,9 @@ export function toTicketResponse(row) {
     subject_id: row.subject_id ?? null,
     planned_due_at: row.planned_due_at ?? null,
     planned_due_manual: row.planned_due_manual === 1,
+    /** Статус, из которого заявка ушла в паузу: нужен для возврата. */
+    pause_from_status_code: row.pause_from_status_code ?? null,
+    status_changed_at: row.status_changed_at ?? row.updated_at,
     closed_at: row.closed_at ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -350,6 +370,14 @@ export function updateTicketFields(id, patch, userId) {
   const found = getTicketById(id);
   if (!found) return { status: 'not_found' };
   const before = found.ticket;
+  // Смена типа разрешена только в первом рабочем статусе типа.
+  if (
+    patch.ticketTypeCode !== undefined &&
+    patch.ticketTypeCode !== before.ticket_type_code &&
+    !canChangeTicketType(before)
+  ) {
+    return { status: 'type_locked', message: 'Сменить тип можно только в первом рабочем статусе' };
+  }
   const db = getDb();
   const now = new Date().toISOString();
   const changes = [];
@@ -556,6 +584,7 @@ export function createTicketComment({ ticketId, text, attachments = [], mentionU
   const db = getDb();
   const now = new Date().toISOString();
   const id = randomUUID();
+  const before = getTicketById(ticketId)?.ticket ?? null;
   db.exec('BEGIN');
   try {
     db.prepare(
@@ -574,6 +603,39 @@ export function createTicketComment({ ticketId, text, attachments = [], mentionU
       { ticketId, userId: authorId, action: 'comment', description: 'Добавил комментарий' },
       now,
     );
+
+    // Ответ инициатора в статусе «Ожидаем ответ автора» возвращает заявку в работу.
+    if (
+      before &&
+      before.status_code === SD_STATUS_AWAITING_AUTHOR &&
+      before.initiator_user_id === authorId
+    ) {
+      const target = before.pause_from_status_code ?? firstWorkStatus(before.ticket_type_code);
+      if (target) {
+        db.prepare(
+          `UPDATE sd_tickets
+              SET status_code = ?, status_changed_at = ?, pause_from_status_code = NULL, updated_at = ?
+            WHERE id = ?`,
+        ).run(target, now, now, ticketId);
+        insertTicketHistory(
+          db,
+          {
+            ticketId,
+            userId: null,
+            action: 'status',
+            description: 'Заявка возвращена в работу: ответ инициатора',
+            changes: [
+              {
+                field: 'Статус',
+                before: serviceDeskStatus(before.status_code)?.title ?? before.status_code,
+                after: serviceDeskStatus(target)?.title ?? target,
+              },
+            ],
+          },
+          now,
+        );
+      }
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -674,6 +736,220 @@ export function updateProject(id, patch, userId) {
     );
   return { status: 'ok', project: getProjectById(id), before: current, userId };
 }
+
+/** Допустимые переходы заявки: список отдаётся интерфейсу. */
+export function ticketTransitions(ticket, actorUserId) {
+  return allowedTransitions(ticket, actorUserId);
+}
+
+/**
+ * Взятие заявки в работу: сохраняются поля, назначается ответственный,
+ * статус переходит в первый рабочий статус типа.
+ */
+export function takeTicketToWork(ticketId, data, actorUserId) {
+  const found = getTicketById(ticketId);
+  if (!found) return { status: 'not_found' };
+  if (found.ticket.status_code !== SD_STATUS_NEW) {
+    return { status: 'invalid_status', message: 'Заявка уже взята в работу' };
+  }
+  const first = firstWorkStatus(data.ticketTypeCode);
+  if (!first) return { status: 'no_chain' };
+
+  const db = getDb();
+  const now = new Date().toISOString();
+  const before = found.ticket;
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `UPDATE sd_tickets
+          SET ticket_type_code = ?, project_id = ?, platform_code = ?, section_code = ?,
+              equipment_kind_code = ?, work_kind_code = ?, location = ?, inventory_number = ?,
+              subject_type = ?, subject_id = ?, responsible_user_id = ?, status_code = ?,
+              status_changed_at = ?, pause_from_status_code = NULL, updated_at = ?
+        WHERE id = ?`,
+    ).run(
+      data.ticketTypeCode,
+      data.projectId ?? null,
+      data.platformCode ?? null,
+      data.sectionCode ?? null,
+      data.equipmentKindCode ?? null,
+      data.workKindCode ?? null,
+      data.location ?? null,
+      data.inventoryNumber ?? null,
+      data.subjectType ?? null,
+      data.subjectId ?? null,
+      data.responsibleUserId,
+      first,
+      now,
+      now,
+      ticketId,
+    );
+
+    const changes = [];
+    if (before.responsible_user_id !== data.responsibleUserId) {
+      changes.push({
+        field: 'Ответственный',
+        before: before.responsible_full_name ?? 'Не назначен',
+        after: userFullName(data.responsibleUserId),
+      });
+    }
+    changes.push({
+      field: 'Статус',
+      before: before.status_title,
+      after: serviceDeskStatus(first)?.title ?? first,
+    });
+    insertTicketHistory(
+      db,
+      { ticketId, userId: actorUserId, action: 'take', description: 'Взял заявку в работу', changes },
+      now,
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { status: 'ok', ticket: getTicketById(ticketId).ticket };
+}
+
+/** ФИО пользователя по идентификатору: для истории изменений. */
+function userFullName(userId) {
+  const row = getDb()
+    .prepare('SELECT last_name, first_name, middle_name FROM users WHERE id = ?')
+    .get(userId);
+  return fullName(row?.last_name, row?.first_name, row?.middle_name) || 'Не назначен';
+}
+
+/** Номер заявки в читаемом виде: для ссылки на дубликат в истории. */
+function ticketLabel(ticketId) {
+  const row = getDb().prepare('SELECT number FROM sd_tickets WHERE id = ?').get(ticketId);
+  return row ? ticketNumberLabel(row.number) : '—';
+}
+
+/**
+ * Смена статуса заявки: только по разрешённым переходам и при наличии права.
+ * Итоговый статус «Выполнена» ставит фактический срок, переоткрытие его снимает.
+ */
+export function changeTicketStatus(ticketId, { nextCode, comment, duplicateTicketId }, actorUserId) {
+  const found = getTicketById(ticketId);
+  if (!found) return { status: 'not_found' };
+  const ticket = found.ticket;
+
+  const error = transitionError(ticket, nextCode, actorUserId);
+  if (error) return { status: 'forbidden', message: error };
+
+  const allowed = allowedTransitions(ticket, actorUserId).find(
+    (transition) => transition.code === nextCode,
+  );
+  if (allowed?.requires_comment && !comment) {
+    return { status: 'invalid', fieldErrors: { comment: 'Укажите причину' } };
+  }
+  if (allowed?.requires_ticket && !duplicateTicketId) {
+    return { status: 'invalid', fieldErrors: { duplicate_ticket_id: 'Выберите заявку' } };
+  }
+
+  const status = serviceDeskStatus(nextCode);
+  const isPause = status?.group === 'pause';
+  /** Переоткрытие возвращает заявку в первый рабочий статус типа. */
+  const reopenTarget = nextCode === SD_STATUS_REOPENED ? firstWorkStatus(ticket.ticket_type_code) : null;
+  const nextStatus = reopenTarget ?? nextCode;
+
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      `UPDATE sd_tickets
+          SET status_code = ?, status_changed_at = ?, pause_from_status_code = ?, closed_at = ?,
+              updated_at = ?
+        WHERE id = ?`,
+    ).run(
+      nextStatus,
+      now,
+      isPause ? ticket.status_code : null,
+      nextStatus === SD_STATUS_DONE
+        ? now
+        : nextCode === SD_STATUS_REOPENED
+          ? null
+          : (found.row.closed_at ?? null),
+      now,
+      ticketId,
+    );
+
+    const description =
+      nextCode === SD_STATUS_REOPENED
+        ? 'Переоткрыл заявку'
+        : nextCode === SD_STATUS_DUPLICATE
+          ? `Отметил дубликатом заявки ${ticketLabel(duplicateTicketId)}`
+          : nextCode === SD_STATUS_REJECTED
+            ? 'Отклонил заявку'
+            : 'Изменил статус заявки';
+    const changes = [
+      {
+        field: 'Статус',
+        before: ticket.status_title,
+        after: serviceDeskStatus(nextStatus)?.title ?? nextStatus,
+      },
+    ];
+    if (comment) changes.push({ field: 'Комментарий', before: '—', after: comment });
+    insertTicketHistory(
+      db,
+      { ticketId, userId: actorUserId, action: 'status', description, changes },
+      now,
+    );
+    db.exec('COMMIT');
+  } catch (caught) {
+    db.exec('ROLLBACK');
+    throw caught;
+  }
+  return { status: 'ok', ticket: getTicketById(ticketId).ticket };
+}
+
+/** Срок ожидания ответа инициатора после «Выполнена»: 5 рабочих дней. */
+export const INITIATOR_REPLY_WORK_HOURS = 5 * 8.5;
+
+/**
+ * Автоматическое закрытие заявок, по которым инициатор не ответил за 5 рабочих
+ * дней. Проверка выполняется при обращении к списку заявок — отдельного
+ * фонового сервиса нет.
+ * @returns {number} число закрытых заявок
+ */
+export function closeExpiredDoneTickets(now = new Date().toISOString()) {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT id, number, status_changed_at FROM sd_tickets WHERE status_code = ?`,
+    )
+    .all(SD_STATUS_DONE);
+  let closed = 0;
+  for (const row of rows) {
+    const limit = addWorkHours(row.status_changed_at, INITIATOR_REPLY_WORK_HOURS);
+    if (!limit || Date.parse(limit) > Date.parse(now)) continue;
+    db.prepare(
+      'UPDATE sd_tickets SET status_code = ?, status_changed_at = ?, updated_at = ? WHERE id = ?',
+    ).run(SD_STATUS_CLOSED, now, now, row.id);
+    insertTicketHistory(
+      db,
+      {
+        ticketId: row.id,
+        userId: null,
+        action: 'status',
+        description: 'Заявка закрыта автоматически: инициатор не ответил в течение 5 рабочих дней',
+        changes: [
+          {
+            field: 'Статус',
+            before: serviceDeskStatus(SD_STATUS_DONE)?.title ?? SD_STATUS_DONE,
+            after: serviceDeskStatus(SD_STATUS_CLOSED)?.title ?? SD_STATUS_CLOSED,
+          },
+        ],
+      },
+      now,
+    );
+    closed += 1;
+  }
+  return closed;
+}
+
+
 
 
 
