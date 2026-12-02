@@ -185,6 +185,51 @@ export interface ServiceDeskUploadFile {
   dataBase64: string;
 }
 
+/** Состояние индикатора SLA. */
+export type ServiceDeskSlaState =
+  | 'run'
+  | 'risk'
+  | 'pause'
+  | 'violated'
+  | 'met'
+  | 'met_late'
+  | 'none';
+
+/** Индикатор одной цели SLA: реакция или решение. */
+export interface ServiceDeskSlaIndicator {
+  state: ServiceDeskSlaState;
+  goalHours: number | null;
+  dueAt: string | null;
+  remainingHours: number | null;
+  overdueHours: number;
+}
+
+/** SLA заявки: индикаторы реакции и решения и номер цикла. */
+export interface ServiceDeskSla {
+  reaction: ServiceDeskSlaIndicator;
+  solution: ServiceDeskSlaIndicator;
+  cycle: number;
+}
+
+/** Ответ сервера: SLA заявки. */
+export interface ServiceDeskSlaDto {
+  reaction: {
+    state: ServiceDeskSlaState;
+    goal_hours: number | null;
+    due_at: string | null;
+    remaining_hours: number | null;
+    overdue_hours: number;
+  };
+  solution: {
+    state: ServiceDeskSlaState;
+    goal_hours: number | null;
+    due_at: string | null;
+    remaining_hours: number | null;
+    overdue_hours: number;
+  };
+  cycle: number;
+}
+
 /** Заявка Service Desk. */
 export interface ServiceDeskTicket {
   id: string;
@@ -225,6 +270,8 @@ export interface ServiceDeskTicket {
   ageDays: number;
   /** Вложения заявки: приходят в карточке. */
   attachments: ServiceDeskAttachment[];
+  /** Индикаторы SLA: реакция и решение. */
+  sla: ServiceDeskSla;
 }
 
 /** Ответ сервера: заявка. */
@@ -266,6 +313,8 @@ export interface ServiceDeskTicketDto {
   age_days?: number;
   /** Вложения заявки: приходят в карточке. */
   attachments?: ServiceDeskAttachmentDto[];
+  /** SLA заявки: индикаторы реакции и решения. */
+  sla?: ServiceDeskSlaDto;
 }
 
 /** Комментарий заявки. */

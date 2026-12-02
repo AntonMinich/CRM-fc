@@ -28,6 +28,7 @@ import type {
 } from '../../types';
 import { CreateTicketModal } from '../CreateTicketModal/CreateTicketModal';
 import { TicketCardModal } from '../TicketCardModal/TicketCardModal';
+import { slaIndicatorText, slaStateClass } from '../../utils/slaDisplay';
 import '../../../interactions/components/InteractionsPanel/InteractionsPanel.css';
 import './TicketsPanel.css';
 
@@ -406,6 +407,7 @@ export function TicketsPanel() {
                 <th scope="col">Ответственный</th>
                 <th scope="col">Инициатор</th>
                 <th scope="col">Плановый срок</th>
+                <th scope="col">SLA</th>
               </tr>
             </thead>
             <tbody>
@@ -437,6 +439,16 @@ export function TicketsPanel() {
                   <td>{ticket.responsibleFullName ?? '—'}</td>
                   <td>{ticket.initiatorFullName}</td>
                   <td>{ticket.plannedDueAt ? formatDateTime(ticket.plannedDueAt) : '—'}</td>
+                  <td>
+                    <span className="sd-tickets__sla">
+                      <span className={`sd-sla ${slaStateClass(ticket.sla.reaction.state)}`}>
+                        {slaIndicatorText(ticket.sla.reaction)}
+                      </span>
+                      <span className={`sd-sla ${slaStateClass(ticket.sla.solution.state)}`}>
+                        {slaIndicatorText(ticket.sla.solution)}
+                      </span>
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>

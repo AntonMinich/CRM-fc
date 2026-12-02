@@ -14,6 +14,7 @@ import { TicketDescriptionTab } from './TicketDescriptionTab';
 import { TicketHistoryTab } from './TicketHistoryTab';
 import { TicketStatusControl } from './TicketStatusControl';
 import { TakeToWorkModal } from '../TakeToWorkModal/TakeToWorkModal';
+import { slaIndicatorText, slaStateClass } from '../../utils/slaDisplay';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './TicketCardModal.css';
 
@@ -153,6 +154,22 @@ export function TicketCardModal({ ticketId, onClose, onChanged }: TicketCardModa
             <div className="sd-ticket__fact">
               <dt>Фактический срок</dt>
               <dd>{ticket.closedAt ? formatDateTime(ticket.closedAt) : '—'}</dd>
+            </div>
+            <div className="sd-ticket__fact">
+              <dt>SLA реакции</dt>
+              <dd>
+                <span className={`sd-sla ${slaStateClass(ticket.sla.reaction.state)}`}>
+                  {slaIndicatorText(ticket.sla.reaction)}
+                </span>
+              </dd>
+            </div>
+            <div className="sd-ticket__fact">
+              <dt>SLA решения</dt>
+              <dd>
+                <span className={`sd-sla ${slaStateClass(ticket.sla.solution.state)}`}>
+                  {slaIndicatorText(ticket.sla.solution)}
+                </span>
+              </dd>
             </div>
           </dl>
 

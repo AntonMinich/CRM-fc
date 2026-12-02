@@ -235,7 +235,6 @@ import {
   listSlaGoals,
   listStatusChains,
   readSetting,
-  recalculateTicketsForCalendarChange,
   reorderCatalogItems,
   setServiceDeskRole,
   slaRiskThreshold,
@@ -256,6 +255,7 @@ import {
   validateStatusPayload,
   validateSubtaskPayload,
   validateTakeToWork,
+  validateTicketDue,
   validateTicketCreate,
   validateTicketPatch,
 } from './serviceDeskValidation.mjs';
@@ -272,6 +272,7 @@ import {
   setSubtaskStatus,
   updateSubtask,
 } from './serviceDeskSubtasksRepository.mjs';
+import { recalculateTicketsForCalendarChange } from './serviceDeskSlaRepository.mjs';
 import {
   addTicketObserver,
   changeTicketStatus,
@@ -293,6 +294,7 @@ import {
   projectTitleTaken,
   readTicketFilters,
   removeTicketObserver,
+  setTicketPlannedDue,
   takeTicketToWork,
   ticketTransitions,
   updateProject,
@@ -449,6 +451,7 @@ const SD_TICKET_COMMENTS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/comm
 const SD_TICKET_OBSERVERS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/observers$/;
 const SD_TICKET_OBSERVER_ITEM_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/observers\/([^/]+)$/;
 const SD_TICKET_TAKE_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/take$/;
+const SD_TICKET_DUE_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/due$/;
 const SD_TICKET_STATUS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/status$/;
 const SD_TICKET_TRANSITIONS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/transitions$/;
 const SD_BOARD_PATTERN = /^\/api\/service-desk\/board$/;
@@ -1271,6 +1274,22 @@ async function handleTakeServiceDeskTicket(req, res, id, actorUserId) {
   if (result.status === 'no_chain') {
     throw new HttpError(409, 'Для выбранного типа не настроена цепочка статусов');
   }
+  sendJson(res, 200, result.ticket);
+}
+
+/** Смена планового срока вручную: ответственный и полный доступ. */
+async function handleChangeServiceDeskTicketDue(req, res, id, actorUserId) {
+  const found = assertTicketVisible(id, actorUserId);
+  if (!canEditTicketFields(actorUserId, found.ticket)) {
+    throw new HttpError(403, 'Нет прав на изменение планового срока');
+  }
+  const body = await readJsonBody(req);
+  const validation = validateTicketDue(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const result = setTicketPlannedDue(id, validation.data, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
   sendJson(res, 200, result.ticket);
 }
 
@@ -3537,6 +3556,17 @@ export async function handleApiRequest(req, res, url) {
         req,
         res,
         decodeURIComponent(sdTicketTakeMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdTicketDueMatch = SD_TICKET_DUE_PATTERN.exec(pathname);
+    if (sdTicketDueMatch && req.method === 'POST') {
+      await handleChangeServiceDeskTicketDue(
+        req,
+        res,
+        decodeURIComponent(sdTicketDueMatch[1]),
         sessionUser.id,
       );
       return true;

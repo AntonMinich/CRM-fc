@@ -14,6 +14,7 @@ import {
   nextWorkMoment,
   workHoursBetween,
 } from '../server/serviceDeskWorkCalendar.mjs';
+import { slaStateFor } from '../server/serviceDeskSla.mjs';
 
 let failures = 0;
 let checks = 0;
@@ -153,6 +154,144 @@ check(
   workHoursBetween(minsk(2027, 5, 3, 18, 0), minsk(2027, 5, 3, 20, 0), CALENDAR) === 0,
   'Вечернее нерабочее время не засчитывается',
   String(workHoursBetween(minsk(2027, 5, 3, 18, 0), minsk(2027, 5, 3, 20, 0), CALENDAR)),
+);
+
+console.log('');
+console.log('SLA');
+
+// Старт вне рабочего времени: отсчёт начинается с ближайшего рабочего момента.
+check(
+  slaStateFor({
+    startIso: minsk(2027, 5, 3, 9, 0),
+    goalHours: 8.5,
+    nowIso: minsk(2027, 5, 3, 12, 0),
+    calendar: CALENDAR,
+    threshold: 0.2,
+  }).due_at === minsk(2027, 5, 3, 17, 30),
+  'Цель 8,5 часа от 09:00 — срок 17:30 того же дня',
+);
+
+check(
+  slaStateFor({
+    startIso: minsk(2027, 5, 3, 9, 0),
+    goalHours: 4,
+    nowIso: minsk(2027, 5, 3, 12, 30),
+    calendar: CALENDAR,
+    threshold: 0.2,
+  }).state === 'risk',
+  'Остаток меньше порога — риск нарушения',
+);
+
+check(
+  slaStateFor({
+    startIso: minsk(2027, 5, 3, 9, 0),
+    goalHours: 4,
+    nowIso: minsk(2027, 5, 4, 10, 0),
+    calendar: CALENDAR,
+    threshold: 0.2,
+  }).overdue_hours === 5.5,
+  'Просрочка считается в рабочих часах',
+  String(
+    slaStateFor({
+      startIso: minsk(2027, 5, 3, 9, 0),
+      goalHours: 4,
+      nowIso: minsk(2027, 5, 4, 10, 0),
+      calendar: CALENDAR,
+      threshold: 0.2,
+    }).overdue_hours,
+  ),
+);
+
+// Пауза останавливает таймер и не засчитывается во время решения.
+check(
+  slaStateFor({
+    startIso: minsk(2027, 5, 3, 9, 0),
+    goalHours: 4,
+    nowIso: minsk(2027, 5, 3, 15, 0),
+    pauses: [{ started_at: minsk(2027, 5, 3, 11, 0), ended_at: null }],
+    calendar: CALENDAR,
+    threshold: 0.2,
+  }).state === 'pause',
+  'Открытая пауза — состояние «пауза»',
+);
+
+check(
+  slaStateFor({
+    startIso: minsk(2027, 5, 3, 9, 0),
+    goalHours: 8,
+    nowIso: minsk(2027, 5, 3, 17, 30),
+    pauses: [{ started_at: minsk(2027, 5, 3, 12, 0), ended_at: minsk(2027, 5, 3, 15, 0) }],
+    calendar: CALENDAR,
+    threshold: 0.2,
+  }).remaining_hours === 2.5,
+  'Время паузы не засчитывается: остаток 2,5 часа',
+  String(
+    slaStateFor({
+      startIso: minsk(2027, 5, 3, 9, 0),
+      goalHours: 8,
+      nowIso: minsk(2027, 5, 3, 17, 30),
+      pauses: [{ started_at: minsk(2027, 5, 3, 12, 0), ended_at: minsk(2027, 5, 3, 15, 0) }],
+      calendar: CALENDAR,
+      threshold: 0.2,
+    }).remaining_hours,
+  ),
+);
+
+// Итог: в срок и с нарушением; переоткрытие начинает новый цикл.
+check(
+  slaStateFor({
+    startIso: minsk(2027, 5, 3, 9, 0),
+    goalHours: 4,
+    nowIso: minsk(2027, 5, 3, 12, 0),
+    finishedAtIso: minsk(2027, 5, 3, 12, 0),
+    calendar: CALENDAR,
+    threshold: 0.2,
+  }).state === 'met',
+  'Решение в срок',
+);
+
+check(
+  slaStateFor({
+    startIso: minsk(2027, 5, 3, 9, 0),
+    goalHours: 4,
+    nowIso: minsk(2027, 5, 4, 10, 0),
+    finishedAtIso: minsk(2027, 5, 4, 10, 0),
+    calendar: CALENDAR,
+    threshold: 0.2,
+  }).state === 'met_late',
+  'Решение с нарушением срока',
+);
+
+check(
+  slaStateFor({
+    startIso: minsk(2027, 5, 4, 9, 0),
+    goalHours: 25.5,
+    nowIso: minsk(2027, 5, 4, 17, 30),
+    calendar: CALENDAR,
+    threshold: 0.2,
+  }).remaining_hours === 17,
+  'Переоткрытие: новый цикл считает цель заново',
+  String(
+    slaStateFor({
+      startIso: minsk(2027, 5, 4, 9, 0),
+      goalHours: 25.5,
+      nowIso: minsk(2027, 5, 4, 17, 30),
+      calendar: CALENDAR,
+      threshold: 0.2,
+    }).remaining_hours,
+  ),
+);
+
+// Пересчёт при изменении календаря: другой рабочий день даёт другой срок.
+const SHORT_DAY = buildCalendar({
+  workday: { start: '10:00', end: '15:00' },
+  weekdays: [1, 2, 3, 4, 5],
+  exceptions: [],
+});
+check(
+  addWorkHours(minsk(2027, 5, 3, 10, 0), 8.5, SHORT_DAY) === minsk(2027, 5, 4, 13, 30),
+  'Смена календаря сдвигает плановый срок',
+  localText(addWorkHours(minsk(2027, 5, 3, 10, 0), 8.5, SHORT_DAY)),
 );
 
 console.log('');

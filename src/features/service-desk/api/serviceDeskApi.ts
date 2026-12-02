@@ -18,6 +18,7 @@ import type {
   ServiceDeskJournalEntry,
   ServiceDeskProject,
   ServiceDeskRole,
+  ServiceDeskSlaDto,
   ServiceDeskSubtask,
   ServiceDeskSubtaskDto,
   ServiceDeskTicket,
@@ -329,6 +330,17 @@ export async function fetchServiceDeskJournal(
   }));
 }
 
+/** Ответ сервера -> индикатор SLA. */
+function toSlaIndicator(dto: ServiceDeskSlaDto['reaction'] | undefined) {
+  return {
+    state: dto?.state ?? ('none' as const),
+    goalHours: dto?.goal_hours ?? null,
+    dueAt: dto?.due_at ?? null,
+    remainingHours: dto?.remaining_hours ?? null,
+    overdueHours: dto?.overdue_hours ?? 0,
+  };
+}
+
 /** Ответ сервера -> заявка. */
 function toTicket(dto: ServiceDeskTicketDto): ServiceDeskTicket {
   return {
@@ -368,6 +380,11 @@ function toTicket(dto: ServiceDeskTicketDto): ServiceDeskTicket {
     updatedAt: dto.updated_at,
     ageDays: typeof dto.age_days === 'number' ? dto.age_days : 0,
     attachments: (dto.attachments ?? []).map(toAttachment),
+    sla: {
+      reaction: toSlaIndicator(dto.sla?.reaction),
+      solution: toSlaIndicator(dto.sla?.solution),
+      cycle: dto.sla?.cycle ?? 1,
+    },
   };
 }
 
@@ -774,6 +791,24 @@ export async function changeServiceDeskStatus(
 ): Promise<ServiceDeskTicket> {
   const dto = await request<ServiceDeskTicketDto>(
     `/service-desk/tickets/${encodeURIComponent(id)}/status`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  return toTicket(dto);
+}
+
+/** Смена планового срока вручную: причина обязательна. */
+export async function changeServiceDeskTicketDue(
+  id: string,
+  payload: { planned_due_at: string; reason: string },
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicket> {
+  const dto = await request<ServiceDeskTicketDto>(
+    `/service-desk/tickets/${encodeURIComponent(id)}/due`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

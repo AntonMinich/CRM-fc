@@ -16,7 +16,16 @@ import {
   serviceDeskStatus,
 } from './serviceDeskAccess.mjs';
 import { fullName } from './serviceDeskNames.mjs';
-import { addWorkHours } from './serviceDeskWorkCalendar.mjs';
+import { addWorkHours, loadCalendar } from './serviceDeskWorkCalendar.mjs';
+import { listTicketPauses, readSlaGoals, slaStateFor, solutionGoalHours } from './serviceDeskSla.mjs';
+import {
+  closePause,
+  currentCycle,
+  finishCycle,
+  openPause,
+  startCycle,
+} from './serviceDeskSlaRepository.mjs';
+import { slaRiskThreshold } from './serviceDeskRepository.mjs';
 import {
   SD_STATUS_CLOSED,
   SD_STATUS_DONE,
@@ -116,6 +125,11 @@ export function toTicketResponse(row) {
     subject_id: row.subject_id ?? null,
     planned_due_at: row.planned_due_at ?? null,
     planned_due_manual: row.planned_due_manual === 1,
+    /** Цели SLA, сохранённые на заявке в момент расчёта. */
+    sla_reaction_goal_hours: row.sla_reaction_goal_hours ?? null,
+    sla_solution_goal_hours: row.sla_solution_goal_hours ?? null,
+    reaction_at: row.reaction_at ?? null,
+    sla_cycle: row.sla_cycle ?? 1,
     /** Статус, из которого заявка ушла в паузу: нужен для возврата. */
     pause_from_status_code: row.pause_from_status_code ?? null,
     status_changed_at: row.status_changed_at ?? row.updated_at,
@@ -128,7 +142,48 @@ export function toTicketResponse(row) {
 /** Заявка по идентификатору: строка базы и объект API. */
 export function getTicketById(id) {
   const row = getDb().prepare(`${TICKET_SELECT} WHERE t.id = ?`).get(id);
-  return row ? { row, ticket: toTicketResponse(row) } : null;
+  return row ? { row, ticket: withSla(toTicketResponse(row)) } : null;
+}
+
+/**
+ * Индикаторы SLA заявки: реакция (до взятия в работу) и решение (до итогового
+ * статуса). Пока тип не указан, решение не считается.
+ */
+export function withSla(ticket) {
+  const calendar = loadCalendar();
+  const threshold = slaRiskThreshold();
+  const pauses = listTicketPauses(ticket.id);
+  const nowIso = new Date().toISOString();
+  const isFinal = ticket.status_group === 'final';
+
+  const reactionGoal = ticket.sla_reaction_goal_hours ?? readSlaGoals().reaction;
+  const reaction = slaStateFor({
+    startIso: ticket.created_at,
+    goalHours: reactionGoal,
+    nowIso,
+    finishedAtIso: ticket.reaction_at ?? null,
+    pauses: [],
+    calendar,
+    threshold,
+  });
+
+  const solutionGoal = ticket.sla_solution_goal_hours ?? solutionGoalHours(ticket.ticket_type_code);
+  const cycle = currentCycle(ticket.id);
+  const solutionStart = cycle?.started_at ?? ticket.created_at;
+  const solution =
+    solutionGoal === null || solutionGoal === undefined
+      ? { state: 'none', goal_hours: null, due_at: null, remaining_hours: null, overdue_hours: 0 }
+      : slaStateFor({
+          startIso: solutionStart,
+          goalHours: solutionGoal,
+          nowIso,
+          finishedAtIso: isFinal ? (ticket.closed_at ?? ticket.status_changed_at) : null,
+          pauses,
+          calendar,
+          threshold,
+        });
+
+  return { ...ticket, sla: { reaction, solution, cycle: cycle?.cycle_no ?? 1 } };
 }
 
 /** Следующий сквозной номер заявки. */
@@ -174,6 +229,7 @@ export function listTickets(filters, actorUserId) {
     .prepare(`${TICKET_SELECT} ORDER BY t.number DESC`)
     .all()
     .map(toTicketResponse)
+    .map(withSla)
     .filter((ticket) => canViewTicket(actorUserId, ticket))
     .filter((ticket) => {
       if (filters.unassigned && !(ticket.status_code === 'new' && !ticket.responsible_user_id)) {
@@ -767,6 +823,12 @@ export function takeTicketToWork(ticketId, data, actorUserId) {
   const db = getDb();
   const now = new Date().toISOString();
   const before = found.ticket;
+  // Цели SLA сохраняются на заявке: изменение справочника действует только на новые.
+  const reactionGoal = readSlaGoals().reaction;
+  const solutionGoal = solutionGoalHours(data.ticketTypeCode);
+  const plannedDue = solutionGoal
+    ? addWorkHours(before.created_at, solutionGoal, loadCalendar())
+    : null;
   db.exec('BEGIN');
   try {
     db.prepare(
@@ -774,7 +836,9 @@ export function takeTicketToWork(ticketId, data, actorUserId) {
           SET ticket_type_code = ?, project_id = ?, platform_code = ?, section_code = ?,
               equipment_kind_code = ?, work_kind_code = ?, location = ?, inventory_number = ?,
               subject_type = ?, subject_id = ?, responsible_user_id = ?, status_code = ?,
-              status_changed_at = ?, pause_from_status_code = NULL, updated_at = ?
+              status_changed_at = ?, pause_from_status_code = NULL, reaction_at = ?,
+              sla_reaction_goal_hours = ?, sla_solution_goal_hours = ?, planned_due_at = ?,
+              planned_due_manual = 0, updated_at = ?
         WHERE id = ?`,
     ).run(
       data.ticketTypeCode,
@@ -791,8 +855,14 @@ export function takeTicketToWork(ticketId, data, actorUserId) {
       first,
       now,
       now,
+      reactionGoal,
+      solutionGoal,
+      plannedDue,
+      now,
       ticketId,
     );
+    // Цикл решения начинается с создания заявки: цель типа известна с этого момента.
+    startCycle(db, ticketId, { startedAt: before.created_at, goalHours: solutionGoal });
 
     const changes = [];
     if (before.responsible_user_id !== data.responsibleUserId) {
@@ -884,6 +954,30 @@ export function changeTicketStatus(ticketId, { nextCode, comment, duplicateTicke
       ticketId,
     );
 
+    // Паузы: интервал открывается при входе в паузу и закрывается при выходе.
+    if (isPause) openPause(db, ticketId, nextStatus, now);
+    else closePause(db, ticketId, now);
+
+    // Итоговый статус завершает цикл решения, переоткрытие начинает новый.
+    if (serviceDeskStatus(nextStatus)?.group === 'final') {
+      const goal = ticket.sla_solution_goal_hours ?? solutionGoalHours(ticket.ticket_type_code);
+      const cycle = currentCycle(ticketId);
+      const result = slaStateFor({
+        startIso: cycle?.started_at ?? ticket.created_at,
+        goalHours: goal ?? 0,
+        nowIso: now,
+        finishedAtIso: now,
+        pauses: listTicketPauses(ticketId),
+        calendar: loadCalendar(),
+        threshold: slaRiskThreshold(),
+      });
+      finishCycle(db, ticketId, { finishedAt: now, result: result.state });
+    }
+    if (nextCode === SD_STATUS_REOPENED) {
+      const goal = ticket.sla_solution_goal_hours ?? solutionGoalHours(ticket.ticket_type_code);
+      startCycle(db, ticketId, { startedAt: now, goalHours: goal });
+    }
+
     const description =
       nextCode === SD_STATUS_REOPENED
         ? 'Переоткрыл заявку'
@@ -953,9 +1047,42 @@ export function closeExpiredDoneTickets(now = new Date().toISOString()) {
       },
       now,
     );
+    // Цикл решения завершается вместе с автоматическим закрытием.
+    finishCycle(db, row.id, { finishedAt: now, result: 'met' });
     closed += 1;
   }
   return closed;
+}
+
+/** Смена планового срока вручную: причина обязательна, цель SLA не меняется. */
+export function setTicketPlannedDue(ticketId, { plannedDueAt, reason }, actorUserId) {
+  const found = getTicketById(ticketId);
+  if (!found) return { status: 'not_found' };
+  const before = found.ticket;
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    'UPDATE sd_tickets SET planned_due_at = ?, planned_due_manual = 1, updated_at = ? WHERE id = ?',
+  ).run(plannedDueAt, now, ticketId);
+  insertTicketHistory(
+    db,
+    {
+      ticketId,
+      userId: actorUserId,
+      action: 'due',
+      description: 'Изменил плановый срок закрытия',
+      changes: [
+        {
+          field: 'Плановый срок',
+          before: before.planned_due_at ?? '—',
+          after: plannedDueAt,
+        },
+        { field: 'Причина', before: '—', after: reason },
+      ],
+    },
+    now,
+  );
+  return { status: 'ok', ticket: getTicketById(ticketId).ticket };
 }
 
 

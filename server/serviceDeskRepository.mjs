@@ -287,15 +287,6 @@ export function listStatusChains() {
  * Заявки появляются на следующем этапе: до этого пересчитывать нечего.
  * @returns {number} число заявок, у которых срок пересчитан
  */
-export function recalculateTicketsForCalendarChange() {
-  const db = getDb();
-  const table = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sd_tickets'")
-    .get();
-  if (!table) return 0;
-  return 0;
-}
-
 /** Цели SLA: реакция (общая) и решения по типам заявок. */
 export function listSlaGoals() {
   return getDb()

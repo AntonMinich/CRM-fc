@@ -1,5 +1,4 @@
 /** Карточка заявки Service Desk: шапка, вкладки и списки. */
-
 .sd-ticket {
   max-width: 1040px;
 }
@@ -232,6 +231,46 @@
 
 .sd-ticket__status-comment {
   flex: 1 1 240px;
+}
+
+/** Индикаторы SLA: идёт, риск, пауза, нарушение. */
+.sd-sla {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.sd-sla--ok {
+  background: rgba(30, 142, 62, 0.14);
+  color: #1e8e3e;
+}
+
+.sd-sla--risk {
+  background: rgba(184, 134, 11, 0.16);
+  color: #b8860b;
+}
+
+.sd-sla--pause {
+  background: rgba(129, 137, 156, 0.18);
+  color: var(--text-muted);
+}
+
+.sd-sla--violated {
+  background: rgba(192, 57, 43, 0.14);
+  color: #c0392b;
+}
+
+.sd-sla--none {
+  color: var(--text-muted);
+}
+
+.sd-sla__label {
+  color: inherit;
+  opacity: 0.85;
 }
 
 /** Канбан заявок: колонки по статусам выбранного типа. */

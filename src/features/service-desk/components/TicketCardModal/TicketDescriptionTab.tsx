@@ -14,10 +14,16 @@ import { fetchCommittees } from '../../../committees/api/committeesApi';
 import { fetchDealOptions } from '../../../crm/api/dealsApi';
 import { SearchSelect } from '../../../crm/components/SearchSelect/SearchSelect';
 import { fetchSuppliers } from '../../../suppliers/api/suppliersApi';
+import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
+import {
+  fromDateTimeLocalValue,
+  toDateTimeLocalValue,
+} from '../../../interactions/utils/interactionDisplay';
 import {
   ServiceDeskApiError,
   addServiceDeskObserver,
   attachmentUrl,
+  changeServiceDeskTicketDue,
   fetchServiceDeskCatalogs,
   fetchServiceDeskObservers,
   fetchServiceDeskProjects,
@@ -77,6 +83,10 @@ export function TicketDescriptionTab({ ticket, onChanged }: TicketDescriptionTab
   const [observerToAdd, setObserverToAdd] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Правка планового срока вручную: значение и обязательная причина. */
+  const [dueValue, setDueValue] = useState(toDateTimeLocalValue(ticket.plannedDueAt));
+  const [dueReason, setDueReason] = useState('');
+  const [dueError, setDueError] = useState<string | null>(null);
 
   const [title, setTitle] = useState(ticket.title);
   const [description, setDescription] = useState(ticket.description);
@@ -208,6 +218,32 @@ export function TicketDescriptionTab({ ticket, onChanged }: TicketDescriptionTab
   const observersAvailable = users.filter(
     (item) => !observers.some((observer) => observer.userId === item.id),
   );
+
+  /** Правка планового срока: причина обязательна, цель SLA не меняется. */
+  const saveDue = () => {
+    const iso = fromDateTimeLocalValue(dueValue);
+    if (!iso || dueReason.trim() === '') {
+      setDueError('Укажите срок и причину изменения');
+      return;
+    }
+    setBusy(true);
+    setDueError(null);
+    void changeServiceDeskTicketDue(ticket.id, { planned_due_at: iso, reason: dueReason.trim() })
+      .then(() => {
+        setDueReason('');
+        onChanged();
+      })
+      .catch((caught) => {
+        setDueError(
+          caught instanceof ServiceDeskApiError
+            ? (caught.fieldErrors?.reason ??
+              caught.fieldErrors?.planned_due_at ??
+              caught.message)
+            : 'Не удалось сохранить плановый срок',
+        );
+      })
+      .finally(() => setBusy(false));
+  };
 
   return (
     <div className="sd-ticket__block">
@@ -517,6 +553,55 @@ export function TicketDescriptionTab({ ticket, onChanged }: TicketDescriptionTab
           </dl>
         )}
       </section>
+
+      {canEditFields ? (
+        <section className="sd-ticket__block">
+          <h3 className="sd-ticket__block-title">Плановый срок закрытия</h3>
+          <p className="sd-ticket__empty">
+            Текущий срок: {ticket.plannedDueAt ? formatDateTime(ticket.plannedDueAt) : '—'}
+            {ticket.plannedDueManual ? ' (изменён вручную)' : ' (по норме SLA)'}
+          </p>
+          <div className="sd-ticket__grid">
+            <label className="sd-ticket__field" htmlFor="sd-ticket-due">
+              <span className="sd-ticket__label">Новый срок</span>
+              <input
+                id="sd-ticket-due"
+                className="client-field__input"
+                type="datetime-local"
+                value={dueValue}
+                onChange={(event) => setDueValue(event.target.value)}
+                disabled={busy}
+              />
+            </label>
+            <label className="sd-ticket__field" htmlFor="sd-ticket-due-reason">
+              <span className="sd-ticket__label">Причина (обязательно)</span>
+              <input
+                id="sd-ticket-due-reason"
+                className="client-field__input"
+                value={dueReason}
+                onChange={(event) => setDueReason(event.target.value)}
+                maxLength={1000}
+                disabled={busy}
+              />
+            </label>
+          </div>
+          {dueError ? (
+            <p className="dictionaries__error" role="alert">
+              {dueError}
+            </p>
+          ) : null}
+          <div className="sd-ticket__actions">
+            <button
+              type="button"
+              className="client-button client-button--secondary"
+              onClick={saveDue}
+              disabled={busy}
+            >
+              Сохранить срок
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       <TicketSubtasksBlock ticket={ticket} onChanged={onChanged} />
 

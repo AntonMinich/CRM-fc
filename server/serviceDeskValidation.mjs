@@ -283,6 +283,19 @@ export function validateStatusPayload(body) {
 /** Статусы подзадачи. */
 const SUBTASK_STATUSES = ['new', 'in_progress', 'done', 'cancelled'];
 
+/** Плановый срок закрытия: дата и обязательная причина. */
+export function validateTicketDue(body) {
+  const fieldErrors = {};
+  const raw = asText(body.planned_due_at).trim();
+  const time = Date.parse(raw);
+  if (!Number.isFinite(time)) fieldErrors.planned_due_at = 'Укажите плановый срок';
+  const reason = asText(body.reason).trim();
+  if (reason === '') fieldErrors.reason = 'Укажите причину';
+  else if (reason.length > 1000) fieldErrors.reason = 'Не более 1000 символов';
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data: { plannedDueAt: new Date(time).toISOString(), reason } };
+}
+
 /**
  * Подзадача заявки: тема и ответственный обязательны; при правке передаются
  * только изменяемые поля.
