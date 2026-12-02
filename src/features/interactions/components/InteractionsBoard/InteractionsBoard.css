@@ -251,7 +251,17 @@
   overflow-wrap: normal;
 }
 
+/* Поле поиска — точка отсчёта для списка: список открывается поверх полей. */
+.interaction-counterparty__search {
+  position: relative;
+}
+
 .interaction-counterparty__options {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 20;
   margin: 0;
   padding: 4px;
   list-style: none;
@@ -260,6 +270,7 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background-color: var(--surface);
+  box-shadow: 0 12px 32px rgb(4 11 28 / 30%);
 }
 
 .interaction-counterparty__option {

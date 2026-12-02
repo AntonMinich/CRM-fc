@@ -4,7 +4,7 @@
  * CRM («Взаимодействия» → «Запланировать») и из раздела «Мои задачи».
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { fetchClients } from '../../../clients/api/clientsApi';
 import { useDebouncedValue } from '../../../clients/hooks/useDebouncedValue';
@@ -51,10 +51,21 @@ export function InteractionCounterpartyField({
   const [options, setOptions] = useState<{ id: string; name: string }[]>([]);
   const [open, setOpen] = useState(false);
   const debouncedQuery = useDebouncedValue(query, SEARCH_DELAY_MS);
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
-  // Поиск контрагента: используются существующие списки клиентов и поставщиков.
+  // Клик вне поля закрывает выпадающий список.
   useEffect(() => {
-    if (!open || debouncedQuery.trim() === '') {
+    if (!open) return;
+    const handle = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handle);
+    return () => document.removeEventListener('mousedown', handle);
+  }, [open]);
+
+  // Список контрагентов: показывается сразу при открытии поля, поиск его сужает.
+  useEffect(() => {
+    if (!open) {
       setOptions([]);
       return;
     }
@@ -108,7 +119,7 @@ export function InteractionCounterpartyField({
   };
 
   return (
-    <div className="interaction-counterparty">
+    <div className="interaction-counterparty" ref={rootRef}>
       <label
         className="client-field interaction-field--span-4"
         htmlFor="interaction-counterparty-type"
@@ -136,7 +147,7 @@ export function InteractionCounterpartyField({
           {type === 'client' ? 'ФИО клиента' : 'Наименование поставщика'}
         </span>
         <span
-          className={`field-error-tip__control${
+          className={`field-error-tip__control interaction-counterparty__search${
             error ? ' field-error-tip__control--invalid' : ''
           }`}
         >
@@ -150,6 +161,7 @@ export function InteractionCounterpartyField({
               onErrorClear();
               setOpen(true);
             }}
+            onFocus={() => setOpen(true)}
             placeholder="Начните вводить для поиска"
             autoComplete="off"
             aria-invalid={Boolean(error)}
@@ -159,26 +171,27 @@ export function InteractionCounterpartyField({
             disabled={disabled}
           />
           <FieldErrorTip id="interaction-counterparty-search-error" message={error} />
+
+          {/* Список открывается поверх полей и не сдвигает содержимое окна. */}
+          {open && options.length > 0 ? (
+            <ul className="interaction-counterparty__options" role="listbox">
+              {options.map((option) => (
+                <li key={option.id}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={value?.id === option.id}
+                    className="interaction-counterparty__option"
+                    onClick={() => select(option)}
+                  >
+                    {option.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </span>
       </label>
-
-      {open && options.length > 0 ? (
-        <ul className="interaction-counterparty__options" role="listbox">
-          {options.map((option) => (
-            <li key={option.id}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={value?.id === option.id}
-                className="interaction-counterparty__option"
-                onClick={() => select(option)}
-              >
-                {option.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </div>
   );
 }
