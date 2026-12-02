@@ -120,6 +120,11 @@ export function HomePanel() {
     [hasCrmAccess],
   );
 
+  /** Изменения в карточке комитета: блоки «Главной» перечитываются. */
+  const handleCommitteeChange = useCallback(() => {
+    void reload();
+  }, [reload]);
+
   // Загрузка при открытии страницы и при возврате на вкладку браузера.
   useEffect(() => {
     const controller = new AbortController();
@@ -353,8 +358,18 @@ export function HomePanel() {
         onClose={() => setTaskId(null)}
         onChanged={() => void reload()}
       />
-      <CommitteeCardModal committeeId={committeeId} onClose={() => setCommitteeId(null)} />
-      <InteractionOverlay interactionId={interactionId} onClose={() => setInteractionId(null)} />
+      <CommitteeCardModal
+        committeeId={committeeId}
+        onClose={() => setCommitteeId(null)}
+        // Голосование меняет состав блока «Комитеты»: обновляем без перезагрузки.
+        onCommitteeChange={handleCommitteeChange}
+      />
+      <InteractionOverlay
+        interactionId={interactionId}
+        onClose={() => setInteractionId(null)}
+        // Результат взаимодействия убирает запись из блока «на сегодня».
+        onSaved={() => void reload()}
+      />
       <DealOverlay dealId={dealId} onClose={() => setDealId(null)} onChanged={() => void reload()} />
     </div>
   );
