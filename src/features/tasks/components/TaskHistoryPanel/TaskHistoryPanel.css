@@ -1,37 +1,58 @@
-/* Вкладка «История» карточки задачи: каждая запись — одной строкой. */
+/* Вкладка «История» карточки задачи: запись — дата и строка «ФИО — действие». */
 
+/* Содержимое вкладки занимает всю ширину панели (сетка карточки — 6 колонок). */
 .task-history {
-  display: grid;
-  gap: 8px;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.task-history__list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.task-history__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  font-size: 13px;
-  line-height: 1.4;
+/* Запись: дата, под ней «ФИО — действие»; между записями — тонкая линия. */
+.task-history__item {
+  display: grid;
+  gap: 4px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
 }
 
+.task-history__item:first-child {
+  padding-top: 0;
+}
+
+.task-history__item:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+/* Дата и время: мелким приглушённым шрифтом. */
 .task-history__date {
-  flex: none;
   color: var(--text-muted);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
+/* Строка «ФИО — действие»: ФИО жирным, описание обычным, всё в потоке. */
+.task-history__text {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
 .task-history__user {
-  flex: none;
   color: var(--text-primary);
   font-weight: 600;
 }
 
-.task-history__action {
-  flex: 1 1 240px;
-  min-width: 0;
-  color: var(--text-muted);
-  word-break: break-word;
+/* Значения «было → стало» и стрелка между ними не разрываются. */
+.task-history__value,
+.task-history__arrow {
+  white-space: nowrap;
 }
+
