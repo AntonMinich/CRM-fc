@@ -147,13 +147,16 @@ export function SettingsPanel() {
     if (!confirmDelete && dialog.open) dialog.close();
   }, [confirmDelete]);
 
-  // Переименование шаблона: фокус в поле с выделением текста — можно сразу печатать.
+  // Переименование шаблона: фокус в поле с курсором в конце текста. Выделение
+  // не навязывается — сколько символов заменить, пользователь выбирает сам
+  // (мышью или Shift+стрелками), полностью выделить можно сочетанием Ctrl+A.
   useEffect(() => {
     if (!editingTemplateId) return;
     const input = renameRef.current;
     if (!input) return;
     input.focus();
-    input.select();
+    const end = input.value.length;
+    input.setSelectionRange(end, end);
   }, [editingTemplateId]);
 
   /** Перестановка направлений перетаскиванием. */
