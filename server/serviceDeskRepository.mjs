@@ -162,35 +162,40 @@ export function listServiceDeskJournal(limit = 100) {
     });
 }
 
-/** Столбец заявки, в котором хранится значение справочника. */
+/** Столбец заявки, в котором хранится код значения справочника. */
 const TICKET_CATALOG_COLUMNS = {
-  ticket_type: 'ticket_type_id',
-  status: 'status_id',
-  platform: 'platform_id',
-  section: 'section_id',
-  equipment_kind: 'equipment_kind_id',
-  work_kind: 'work_kind_id',
+  ticket_type: 'ticket_type_code',
+  status: 'status_code',
+  platform: 'platform_code',
+  section: 'section_code',
+  equipment_kind: 'equipment_kind_code',
+  work_kind: 'work_kind_code',
 };
 
 /** Значение справочника используется в открытой заявке: деактивация запрещена. */
 export function catalogItemUsedInOpenTicket(kind, id) {
   const db = getDb();
-  // Заявки появляются на следующем этапе: до этого деактивировать нечего.
+  // Заявки появляются на этапе «Заявки»: до этого деактивировать нечего.
   const table = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sd_tickets'")
     .get();
   if (!table) return false;
   const column = TICKET_CATALOG_COLUMNS[kind];
   if (!column) return false;
+  const item = getCatalogItem(kind, id);
+  if (!item) return false;
   const row = db
     .prepare(
       `SELECT 1 AS ok
          FROM sd_tickets t
-         JOIN sd_catalog_items s ON s.id = t.status_id
-        WHERE t.${column} = ? AND s.meta_json NOT LIKE '%"group":"final"%'
+        WHERE t.${column} = ?
+          AND t.status_code NOT IN (
+                SELECT code FROM sd_catalog_items
+                 WHERE kind = 'status' AND meta_json LIKE '%"group":"final"%'
+              )
         LIMIT 1`,
     )
-    .get(id);
+    .get(item.code);
   return Boolean(row);
 }
 

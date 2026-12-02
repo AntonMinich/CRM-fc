@@ -1,5 +1,5 @@
 /**
- * Раздел «Service Desk»: вкладки «Заявки» и «Настройки Service Desk».
+ * Раздел «Service Desk»: вкладки «Заявки», «Проекты» и «Настройки Service Desk».
  * Настройки показываются только при полном доступе (признак `full`).
  */
 
@@ -8,10 +8,12 @@ import { useState } from 'react';
 import { useAuth } from '../../../auth/AuthContext';
 // Вкладки оформлены общим стилем карточек (как в карточке сделки).
 import '../../../clients/components/ClientForm/ClientForm.css';
+import { ProjectsPanel } from '../ProjectsPanel/ProjectsPanel';
 import { SettingsPanel } from '../SettingsPanel/SettingsPanel';
+import { TicketsPanel } from '../TicketsPanel/TicketsPanel';
 import './ServiceDeskSection.css';
 
-type Tab = 'tickets' | 'settings';
+type Tab = 'tickets' | 'projects' | 'settings';
 
 export function ServiceDeskSection() {
   const { user } = useAuth();
@@ -21,6 +23,7 @@ export function ServiceDeskSection() {
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'tickets', label: 'Заявки' },
+    { id: 'projects', label: 'Проекты' },
     ...(canSettings ? [{ id: 'settings' as Tab, label: 'Настройки Service Desk' }] : []),
   ];
 
@@ -50,8 +53,9 @@ export function ServiceDeskSection() {
         id={`sd-panel-${tab}`}
         aria-labelledby={`sd-tab-${tab}`}
       >
+        {tab === 'tickets' ? <TicketsPanel /> : null}
+        {tab === 'projects' ? <ProjectsPanel /> : null}
         {tab === 'settings' && canSettings ? <SettingsPanel /> : null}
-        {tab === 'tickets' ? <div className="sd-section__tickets" /> : null}
       </div>
     </div>
   );

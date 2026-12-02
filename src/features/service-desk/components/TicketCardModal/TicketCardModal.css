@@ -1,0 +1,220 @@
+/** Карточка заявки Service Desk: шапка, вкладки и списки. */
+
+.sd-ticket {
+  max-width: 1040px;
+}
+
+.sd-ticket__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.sd-ticket__head-main {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sd-ticket__number {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.sd-ticket__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sd-ticket__status {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.sd-ticket__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.sd-ticket__fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 150px;
+}
+
+.sd-ticket__fact dt {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.sd-ticket__fact dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.sd-ticket__body {
+  margin-top: 12px;
+  max-height: 62vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sd-ticket__block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sd-ticket__block-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sd-ticket__text {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+
+.sd-ticket__empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.sd-ticket__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.sd-ticket__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sd-ticket__label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sd-ticket__value {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.sd-ticket__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sd-ticket__files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sd-ticket__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.sd-ticket__file a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.sd-ticket__file a:hover {
+  text-decoration: underline;
+}
+
+.sd-ticket__observers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.sd-ticket__observer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.sd-ticket__observer button {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.sd-ticket__comment {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.sd-ticket__comment-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sd-ticket__comment-author {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sd-ticket__comment-text {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+
+.sd-ticket__mention {
+  color: var(--accent);
+}

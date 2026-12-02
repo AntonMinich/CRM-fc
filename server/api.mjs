@@ -244,13 +244,41 @@ import {
   updateSlaGoal,
   writeSetting,
 } from './serviceDeskRepository.mjs';
-import { canEditDictionaries } from './serviceDeskAccess.mjs';
+import { canEditDictionaries, canEditComment, canEditTicketContent, canEditTicketFields, canViewTicket, isFinalStatus } from './serviceDeskAccess.mjs';
 import {
+  validateAttachmentPayload,
   validateCalendarException,
   validateCatalogTitle,
+  validateCommentPayload,
+  validateProjectPayload,
   validateRiskThreshold,
   validateSlaHours,
+  validateTicketCreate,
+  validateTicketPatch,
 } from './serviceDeskValidation.mjs';
+import {
+  addTicketObserver,
+  createAttachment,
+  createProject,
+  createTicket,
+  createTicketComment,
+  getAttachmentContent,
+  getProjectById,
+  getTicketById,
+  getTicketComment,
+  listAttachments,
+  listProjects,
+  listTicketComments,
+  listTicketHistory,
+  listTicketObservers,
+  listTickets,
+  projectTitleTaken,
+  readTicketFilters,
+  removeTicketObserver,
+  updateProject,
+  updateTicketComment,
+  updateTicketFields,
+} from './serviceDeskTicketsRepository.mjs';
 import {
   createVehicleMark,
   createVehicleModel,
@@ -312,6 +340,9 @@ import { DEAL_DOCS_STAGE_TITLE, DEAL_CRM_COLUMNS, dealCommitteeApprovalRequired,
 
 /** Ограничение размера тела запроса. */
 const MAX_BODY_BYTES = 64 * 1024;
+
+/** Ограничение для запросов с вложениями: файлы передаются в base64. */
+const MAX_ATTACHMENT_BODY_BYTES = 32 * 1024 * 1024;
 
 /** Путь карточки клиента: /api/clients/{id}. */
 const CLIENT_ITEM_PATTERN = /^\/api\/clients\/([^/]+)$/;
@@ -389,6 +420,19 @@ const SD_SETTINGS_PATTERN = /^\/api\/service-desk\/settings$/;
 const SD_CALENDAR_PATTERN = /^\/api\/service-desk\/calendar-exceptions$/;
 const SD_CALENDAR_ITEM_PATTERN = /^\/api\/service-desk\/calendar-exceptions\/([^/]+)$/;
 const SD_JOURNAL_PATTERN = /^\/api\/service-desk\/journal$/;
+
+/** Service Desk: заявки, проекты, комментарии, наблюдатели и вложения. */
+const SD_TICKETS_PATTERN = /^\/api\/service-desk\/tickets$/;
+const SD_TICKET_ITEM_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)$/;
+const SD_TICKET_HISTORY_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/history$/;
+const SD_TICKET_COMMENTS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/comments$/;
+const SD_TICKET_OBSERVERS_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/observers$/;
+const SD_TICKET_OBSERVER_ITEM_PATTERN = /^\/api\/service-desk\/tickets\/([^/]+)\/observers\/([^/]+)$/;
+const SD_COMMENT_ITEM_PATTERN = /^\/api\/service-desk\/comments\/([^/]+)$/;
+const SD_ATTACHMENTS_PATTERN = /^\/api\/service-desk\/attachments$/;
+const SD_ATTACHMENT_ITEM_PATTERN = /^\/api\/service-desk\/attachments\/([^/]+)$/;
+const SD_PROJECTS_PATTERN = /^\/api\/service-desk\/projects$/;
+const SD_PROJECT_ITEM_PATTERN = /^\/api\/service-desk\/projects\/([^/]+)$/;
 
 /** Справочник марок и моделей предмета лизинга. */
 const VEHICLE_MARKS_PATTERN = /^\/api\/vehicle-marks$/;
@@ -475,12 +519,12 @@ function sendError(res, error) {
   sendJson(res, 500, { error: { message: 'Внутренняя ошибка сервера' } });
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, maxBytes = MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       throw new HttpError(413, 'Слишком большой запрос');
     }
     chunks.push(chunk);
@@ -909,6 +953,264 @@ function handleServiceDeskJournal(url, res, actorUserId) {
   assertServiceDeskSettings(actorUserId);
   const limit = Number.parseInt(url.searchParams.get('limit') ?? '', 10);
   sendJson(res, 200, { items: listServiceDeskJournal(Number.isInteger(limit) ? limit : 100) });
+}
+
+/** Заявка видна пользователю: иначе «Нет доступа». */
+function assertTicketVisible(id, actorUserId) {
+  const found = getTicketById(id);
+  if (!found) throw new HttpError(404, 'Заявка не найдена');
+  if (!canViewTicket(actorUserId, found.ticket)) throw new HttpError(403, 'Нет доступа');
+  return found;
+}
+
+/** Поля классификации заявки: код в запросе и имя в репозитории. */
+const TICKET_CLASSIFICATION_FIELDS = [
+  ['ticket_type_code', 'ticketTypeCode'],
+  ['platform_code', 'platformCode'],
+  ['section_code', 'sectionCode'],
+  ['equipment_kind_code', 'equipmentKindCode'],
+  ['work_kind_code', 'workKindCode'],
+  ['location', 'location'],
+  ['inventory_number', 'inventoryNumber'],
+  ['project_id', 'projectId'],
+];
+
+/** Список заявок: состав строк по функции видимости. */
+function handleListServiceDeskTickets(url, res, actorUserId) {
+  sendJson(res, 200, { items: listTickets(readTicketFilters(url.searchParams), actorUserId) });
+}
+
+/** Карточка заявки: чужая заявка по прямой ссылке не открывается. */
+function handleGetServiceDeskTicket(res, id, actorUserId) {
+  const found = assertTicketVisible(id, actorUserId);
+  sendJson(res, 200, { ...found.ticket, attachments: listAttachments({ ticketId: id }) });
+}
+
+/** Создание заявки: только наименование, описание проблемы и вложения. */
+async function handleCreateServiceDeskTicket(req, res, actorUserId) {
+  const body = await readJsonBody(req, MAX_ATTACHMENT_BODY_BYTES);
+  const validation = validateTicketCreate(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  sendJson(res, 201, createTicket(validation.data, actorUserId));
+}
+
+/** Правка заявки: содержание — по правам, классификация — ответственным. */
+async function handleUpdateServiceDeskTicket(req, res, id, actorUserId) {
+  const found = assertTicketVisible(id, actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateTicketPatch(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const data = validation.data;
+  const patch = {};
+  if (data.title !== undefined || data.description !== undefined) {
+    if (!canEditTicketContent(actorUserId, found.ticket)) {
+      throw new HttpError(403, 'Нет прав на изменение наименования и описания');
+    }
+    if (data.title !== undefined) patch.title = data.title;
+    if (data.description !== undefined) patch.description = data.description;
+  }
+
+  const hasClassification = TICKET_CLASSIFICATION_FIELDS.some(
+    ([code]) => data[code] !== undefined,
+  );
+  if (hasClassification || data.subjectType !== undefined) {
+    if (!canEditTicketFields(actorUserId, found.ticket)) {
+      throw new HttpError(403, 'Нет прав на изменение классификации заявки');
+    }
+    for (const [code, key] of TICKET_CLASSIFICATION_FIELDS) {
+      if (data[code] !== undefined) patch[key] = data[code];
+    }
+    if (data.subjectType !== undefined) {
+      patch.subjectType = data.subjectType;
+      patch.subjectId = data.subjectId ?? null;
+    }
+  }
+
+  const result = updateTicketFields(id, patch, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
+  sendJson(res, 200, result.ticket);
+}
+
+/** История заявки: только чтение, от новых к старым. */
+function handleServiceDeskTicketHistory(res, id, actorUserId) {
+  assertTicketVisible(id, actorUserId);
+  sendJson(res, 200, { items: listTicketHistory(id) });
+}
+
+/** Комментарии заявки: видящий заявку пользователь читает их все. */
+function handleListServiceDeskComments(res, id, actorUserId) {
+  assertTicketVisible(id, actorUserId);
+  sendJson(res, 200, { items: listTicketComments(id) });
+}
+
+/** Добавление комментария: в закрытую заявку новые комментарии не пишутся. */
+async function handleCreateServiceDeskComment(req, res, id, actorUserId) {
+  const found = assertTicketVisible(id, actorUserId);
+  if (isFinalStatus(found.ticket.status_code)) {
+    throw new HttpError(409, 'В закрытую заявку комментарии не добавляются');
+  }
+  const body = await readJsonBody(req, MAX_ATTACHMENT_BODY_BYTES);
+  const validation = validateCommentPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  sendJson(res, 201, createTicketComment({ ticketId: id, ...validation.data }, actorUserId));
+}
+
+/** Правка комментария: автор, пока заявка не в итоговом статусе. */
+async function handleUpdateServiceDeskComment(req, res, commentId, actorUserId) {
+  const comment = getTicketComment(commentId);
+  if (!comment) throw new HttpError(404, 'Комментарий не найден');
+  const found = assertTicketVisible(comment.ticket_id, actorUserId);
+  if (!canEditComment(actorUserId, comment, found.ticket)) {
+    throw new HttpError(403, 'Нет прав на изменение комментария');
+  }
+  const body = await readJsonBody(req);
+  const validation = validateCommentPayload({ text: body.text });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  sendJson(res, 200, updateTicketComment(commentId, validation.data.text, actorUserId));
+}
+
+/** Наблюдатели заявки. */
+function handleListServiceDeskObservers(res, id, actorUserId) {
+  assertTicketVisible(id, actorUserId);
+  sendJson(res, 200, { items: listTicketObservers(id) });
+}
+
+/** Добавление наблюдателя: доступно любому, кто видит заявку. */
+async function handleAddServiceDeskObserver(req, res, id, actorUserId) {
+  assertTicketVisible(id, actorUserId);
+  const body = await readJsonBody(req);
+  const userId = serviceDeskText(body.user_id).trim();
+  if (userId === '') {
+    throw new HttpError(422, 'Проверьте заполнение полей', { user_id: 'Выберите пользователя' });
+  }
+  const result = addTicketObserver(id, userId, actorUserId);
+  if (result.status === 'user_not_found') {
+    throw new HttpError(422, 'Проверьте заполнение полей', { user_id: 'Пользователь не найден' });
+  }
+  if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
+  sendJson(res, 200, { items: listTicketObservers(id) });
+}
+
+/** Удаление наблюдателя заявки. */
+function handleRemoveServiceDeskObserver(res, id, observerUserId, actorUserId) {
+  assertTicketVisible(id, actorUserId);
+  const result = removeTicketObserver(id, observerUserId, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Наблюдатель не найден');
+  sendJson(res, 200, { items: listTicketObservers(id) });
+}
+
+/** Загрузка вложения к заявке: файл передаётся в base64. */
+async function handleCreateServiceDeskAttachment(req, res, actorUserId) {
+  const body = await readJsonBody(req, MAX_ATTACHMENT_BODY_BYTES);
+  const ticketId = serviceDeskText(body.ticket_id).trim();
+  if (ticketId === '') {
+    throw new HttpError(422, 'Проверьте заполнение полей', { ticket_id: 'Заявка не указана' });
+  }
+  assertTicketVisible(ticketId, actorUserId);
+  const validation = validateAttachmentPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const attachment = createAttachment(getDb(), {
+    ticketId,
+    commentId: null,
+    ...validation.data,
+    userId: actorUserId,
+  });
+  sendJson(res, 201, { item: attachment });
+}
+
+/** Отдача вложения: файл доступен тем, кто видит заявку. */
+function handleServiceDeskAttachment(res, id, actorUserId, download = false) {
+  const attachment = getAttachmentContent(id);
+  if (!attachment) throw new HttpError(404, 'Файл не найден');
+  const found = getTicketById(attachment.ticket_id);
+  if (!found || !canViewTicket(actorUserId, found.ticket)) {
+    throw new HttpError(403, 'Нет доступа');
+  }
+  res.writeHead(200, {
+    'Content-Type': attachment.mime_type,
+    'Content-Length': attachment.content.length,
+    'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(attachment.file_name)}`,
+    'Cache-Control': 'no-store',
+  });
+  res.end(attachment.content);
+}
+
+/** Проекты: архивные показываются только по запросу. */
+function handleListServiceDeskProjects(url, res) {
+  const includeArchived = url.searchParams.get('includeArchived') !== 'false';
+  sendJson(res, 200, { items: listProjects({ includeArchived }) });
+}
+
+/** Создание проекта: доступно любому пользователю. */
+async function handleCreateServiceDeskProject(req, res, actorUserId) {
+  const body = await readJsonBody(req);
+  const validation = validateProjectPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  if (projectTitleTaken(validation.data.title)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      title: 'Такое название уже есть',
+    });
+  }
+  const project = createProject(validation.data, actorUserId);
+  journalServiceDesk({
+    entity: 'project',
+    entityId: project.id,
+    userId: actorUserId,
+    action: 'create',
+    description: `Создан проект «${project.title}»`,
+  });
+  sendJson(res, 201, project);
+}
+
+/** Правка проекта и перевод в архив: только полный доступ. */
+async function handleUpdateServiceDeskProject(req, res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const current = getProjectById(id);
+  if (!current) throw new HttpError(404, 'Проект не найден');
+  const body = await readJsonBody(req);
+  const validation = validateProjectPayload(body, { partial: true });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  if (validation.data.title && projectTitleTaken(validation.data.title, id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', {
+      title: 'Такое название уже есть',
+    });
+  }
+  const result = updateProject(id, validation.data, actorUserId);
+  const project = result.project;
+  const changes = [];
+  if (current.title !== project.title) {
+    changes.push({ field: 'Название', before: current.title, after: project.title });
+  }
+  if (current.state !== project.state) {
+    changes.push({
+      field: 'Состояние',
+      before: current.state === 'archived' ? 'Архивный' : 'Активный',
+      after: project.state === 'archived' ? 'Архивный' : 'Активный',
+    });
+  }
+  journalServiceDesk({
+    entity: 'project',
+    entityId: id,
+    userId: actorUserId,
+    action: 'update',
+    description: `Изменён проект «${project.title}»`,
+    changes,
+  });
+  sendJson(res, 200, project);
 }
 
 /**
@@ -2935,6 +3237,127 @@ export async function handleApiRequest(req, res, url) {
 
     if (SD_JOURNAL_PATTERN.test(pathname) && req.method === 'GET') {
       handleServiceDeskJournal(url, res, sessionUser.id);
+      return true;
+    }
+
+    // Заявки Service Desk: список, создание, карточка, история, комментарии и наблюдатели.
+    if (SD_TICKETS_PATTERN.test(pathname)) {
+      if (req.method === 'GET') {
+        handleListServiceDeskTickets(url, res, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateServiceDeskTicket(req, res, sessionUser.id);
+        return true;
+      }
+    }
+
+    const sdTicketHistoryMatch = SD_TICKET_HISTORY_PATTERN.exec(pathname);
+    if (sdTicketHistoryMatch && req.method === 'GET') {
+      handleServiceDeskTicketHistory(
+        res,
+        decodeURIComponent(sdTicketHistoryMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdTicketCommentsMatch = SD_TICKET_COMMENTS_PATTERN.exec(pathname);
+    if (sdTicketCommentsMatch) {
+      const ticketId = decodeURIComponent(sdTicketCommentsMatch[1]);
+      if (req.method === 'GET') {
+        handleListServiceDeskComments(res, ticketId, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateServiceDeskComment(req, res, ticketId, sessionUser.id);
+        return true;
+      }
+    }
+
+    const sdTicketObserversMatch = SD_TICKET_OBSERVERS_PATTERN.exec(pathname);
+    if (sdTicketObserversMatch) {
+      const ticketId = decodeURIComponent(sdTicketObserversMatch[1]);
+      if (req.method === 'GET') {
+        handleListServiceDeskObservers(res, ticketId, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleAddServiceDeskObserver(req, res, ticketId, sessionUser.id);
+        return true;
+      }
+    }
+
+    const sdTicketObserverItemMatch = SD_TICKET_OBSERVER_ITEM_PATTERN.exec(pathname);
+    if (sdTicketObserverItemMatch && req.method === 'DELETE') {
+      handleRemoveServiceDeskObserver(
+        res,
+        decodeURIComponent(sdTicketObserverItemMatch[1]),
+        decodeURIComponent(sdTicketObserverItemMatch[2]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdCommentItemMatch = SD_COMMENT_ITEM_PATTERN.exec(pathname);
+    if (sdCommentItemMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskComment(
+        req,
+        res,
+        decodeURIComponent(sdCommentItemMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    if (SD_ATTACHMENTS_PATTERN.test(pathname) && req.method === 'POST') {
+      await handleCreateServiceDeskAttachment(req, res, sessionUser.id);
+      return true;
+    }
+
+    const sdAttachmentItemMatch = SD_ATTACHMENT_ITEM_PATTERN.exec(pathname);
+    if (sdAttachmentItemMatch && req.method === 'GET') {
+      handleServiceDeskAttachment(
+        res,
+        decodeURIComponent(sdAttachmentItemMatch[1]),
+        sessionUser.id,
+        url.searchParams.get('download') === '1',
+      );
+      return true;
+    }
+
+    const sdTicketItemMatch = SD_TICKET_ITEM_PATTERN.exec(pathname);
+    if (sdTicketItemMatch) {
+      const ticketId = decodeURIComponent(sdTicketItemMatch[1]);
+      if (req.method === 'GET') {
+        handleGetServiceDeskTicket(res, ticketId, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'PATCH') {
+        await handleUpdateServiceDeskTicket(req, res, ticketId, sessionUser.id);
+        return true;
+      }
+    }
+
+    if (SD_PROJECTS_PATTERN.test(pathname)) {
+      if (req.method === 'GET') {
+        handleListServiceDeskProjects(url, res);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateServiceDeskProject(req, res, sessionUser.id);
+        return true;
+      }
+    }
+
+    const sdProjectItemMatch = SD_PROJECT_ITEM_PATTERN.exec(pathname);
+    if (sdProjectItemMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskProject(
+        req,
+        res,
+        decodeURIComponent(sdProjectItemMatch[1]),
+        sessionUser.id,
+      );
       return true;
     }
     if (pathname === '/api/clients' && req.method === 'GET') {

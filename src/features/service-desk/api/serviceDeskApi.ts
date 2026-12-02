@@ -4,6 +4,8 @@
  */
 
 import type {
+  ServiceDeskAttachment,
+  ServiceDeskAttachmentDto,
   ServiceDeskCalendarException,
   ServiceDeskCalendarExceptionDto,
   ServiceDeskCalendarPayload,
@@ -12,8 +14,16 @@ import type {
   ServiceDeskCatalogKind,
   ServiceDeskCatalogs,
   ServiceDeskCatalogsDto,
+  ServiceDeskComment,
   ServiceDeskJournalEntry,
+  ServiceDeskProject,
   ServiceDeskRole,
+  ServiceDeskTicket,
+  ServiceDeskTicketDto,
+  ServiceDeskTicketFilters,
+  ServiceDeskTicketHistoryEntry,
+  ServiceDeskTicketObserver,
+  ServiceDeskUploadFile,
   ServiceDeskUser,
   ServiceDeskUserDto,
 } from '../types';
@@ -315,4 +325,395 @@ export async function fetchServiceDeskJournal(
     createdAt: entry.created_at,
     changes: entry.changes ?? [],
   }));
+}
+
+/** Ответ сервера -> заявка. */
+function toTicket(dto: ServiceDeskTicketDto): ServiceDeskTicket {
+  return {
+    id: dto.id,
+    number: dto.number,
+    numberLabel: dto.number_label,
+    title: dto.title,
+    description: dto.description ?? '',
+    initiatorUserId: dto.initiator_user_id,
+    initiatorFullName: dto.initiator_full_name,
+    statusCode: dto.status_code,
+    statusTitle: dto.status_title,
+    statusGroup: dto.status_group,
+    statusColor: dto.status_color ?? null,
+    responsibleUserId: dto.responsible_user_id ?? null,
+    responsibleFullName: dto.responsible_full_name ?? null,
+    projectId: dto.project_id ?? null,
+    projectTitle: dto.project_title ?? null,
+    ticketTypeCode: dto.ticket_type_code ?? null,
+    ticketTypeTitle: dto.ticket_type_title ?? null,
+    platformCode: dto.platform_code ?? null,
+    platformTitle: dto.platform_title ?? null,
+    sectionCode: dto.section_code ?? null,
+    sectionTitle: dto.section_title ?? null,
+    equipmentKindCode: dto.equipment_kind_code ?? null,
+    equipmentKindTitle: dto.equipment_kind_title ?? null,
+    workKindCode: dto.work_kind_code ?? null,
+    workKindTitle: dto.work_kind_title ?? null,
+    location: dto.location ?? null,
+    inventoryNumber: dto.inventory_number ?? null,
+    subjectType: dto.subject_type ?? null,
+    subjectId: dto.subject_id ?? null,
+    plannedDueAt: dto.planned_due_at ?? null,
+    plannedDueManual: dto.planned_due_manual === true,
+    closedAt: dto.closed_at ?? null,
+    createdAt: dto.created_at,
+    updatedAt: dto.updated_at,
+    ageDays: typeof dto.age_days === 'number' ? dto.age_days : 0,
+    attachments: (dto.attachments ?? []).map(toAttachment),
+  };
+}
+
+/** Ответ сервера -> вложение. */
+function toAttachment(dto: ServiceDeskAttachmentDto): ServiceDeskAttachment {
+  return {
+    id: dto.id,
+    ticketId: dto.ticket_id,
+    commentId: dto.comment_id ?? null,
+    fileName: dto.file_name,
+    mimeType: dto.mime_type,
+    size: dto.size,
+    createdAt: dto.created_at,
+  };
+}
+
+/** Ссылка на файл заявки: открывается в браузере или скачивается. */
+export function attachmentUrl(id: string, download = false): string {
+  return `${API_BASE}/service-desk/attachments/${encodeURIComponent(id)}${download ? '?download=1' : ''}`;
+}
+
+/** Параметры строки запроса для фильтров списка заявок. */
+function ticketParams(filters: ServiceDeskTicketFilters): URLSearchParams {
+  const params = new URLSearchParams({
+    search: filters.search,
+    project: filters.project,
+    type: filters.type,
+    platform: filters.platform,
+    status: filters.status,
+    responsible: filters.responsible,
+    initiator: filters.initiator,
+  });
+  if (filters.dateFrom) params.set('dateFrom', filters.dateFrom);
+  if (filters.dateTo) params.set('dateTo', filters.dateTo);
+  if (filters.unassigned) params.set('unassigned', 'true');
+  return params;
+}
+
+/** Список заявок: состав строк определяет сервер по функции видимости. */
+export async function fetchServiceDeskTickets(
+  filters: ServiceDeskTicketFilters,
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicket[]> {
+  const dto = await request<{ items: ServiceDeskTicketDto[] }>(
+    `/service-desk/tickets?${ticketParams(filters).toString()}`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toTicket);
+}
+
+/** Карточка заявки: чужая заявка недоступна — сервер отвечает «Нет доступа». */
+export async function fetchServiceDeskTicket(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicket> {
+  return toTicket(
+    await request<ServiceDeskTicketDto>(`/service-desk/tickets/${encodeURIComponent(id)}`, {
+      signal,
+    }),
+  );
+}
+
+/** Создание заявки: наименование, описание проблемы и вложения. */
+export async function createServiceDeskTicket(
+  payload: { title: string; description: string; attachments: ServiceDeskUploadFile[] },
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicket> {
+  const dto = await request<ServiceDeskTicketDto>('/service-desk/tickets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: payload.title,
+      description: payload.description,
+      attachments: payload.attachments.map((file) => ({
+        file_name: file.fileName,
+        mime_type: file.mimeType,
+        data_base64: file.dataBase64,
+      })),
+    }),
+    signal,
+  });
+  return toTicket(dto);
+}
+
+/** Правка заявки: содержание и классификация. */
+export async function updateServiceDeskTicket(
+  id: string,
+  payload: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicket> {
+  const dto = await request<ServiceDeskTicketDto>(
+    `/service-desk/tickets/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  return toTicket(dto);
+}
+
+/** История заявки: от новых к старым. */
+export async function fetchServiceDeskTicketHistory(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicketHistoryEntry[]> {
+  const dto = await request<{
+    items: {
+      id: string;
+      action: string;
+      description: string;
+      user_full_name: string;
+      created_at: string;
+      changes: { field: string; before: string; after: string }[];
+    }[];
+  }>(`/service-desk/tickets/${encodeURIComponent(id)}/history`, { signal });
+  return (dto.items ?? []).map((entry) => ({
+    id: entry.id,
+    action: entry.action,
+    description: entry.description,
+    userFullName: entry.user_full_name,
+    createdAt: entry.created_at,
+    changes: entry.changes ?? [],
+  }));
+}
+
+/** Ответ сервера -> комментарий. */
+function toComment(dto: {
+  id: string;
+  ticket_id: string;
+  author_user_id: string;
+  author_full_name: string;
+  text: string;
+  edited: boolean;
+  created_at: string;
+  attachments?: ServiceDeskAttachmentDto[];
+  mentions?: { user_id: string; full_name: string }[];
+}): ServiceDeskComment {
+  return {
+    id: dto.id,
+    ticketId: dto.ticket_id,
+    authorUserId: dto.author_user_id,
+    authorFullName: dto.author_full_name,
+    text: dto.text,
+    edited: dto.edited === true,
+    createdAt: dto.created_at,
+    attachments: (dto.attachments ?? []).map(toAttachment),
+    mentions: (dto.mentions ?? []).map((mention) => ({
+      userId: mention.user_id,
+      fullName: mention.full_name,
+    })),
+  };
+}
+
+/** Комментарии заявки: от старых к новым. */
+export async function fetchServiceDeskComments(
+  ticketId: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskComment[]> {
+  const dto = await request<{ items: Parameters<typeof toComment>[0][] }>(
+    `/service-desk/tickets/${encodeURIComponent(ticketId)}/comments`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toComment);
+}
+
+/** Добавление комментария с вложениями и упоминаниями. */
+export async function createServiceDeskComment(
+  ticketId: string,
+  payload: { text: string; attachments: ServiceDeskUploadFile[]; mentionUserIds: string[] },
+  signal?: AbortSignal,
+): Promise<ServiceDeskComment> {
+  const dto = await request<Parameters<typeof toComment>[0]>(
+    `/service-desk/tickets/${encodeURIComponent(ticketId)}/comments`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: payload.text,
+        mention_user_ids: payload.mentionUserIds,
+        attachments: payload.attachments.map((file) => ({
+          file_name: file.fileName,
+          mime_type: file.mimeType,
+          data_base64: file.dataBase64,
+        })),
+      }),
+      signal,
+    },
+  );
+  return toComment(dto);
+}
+
+/** Правка комментария автором. */
+export async function updateServiceDeskComment(
+  commentId: string,
+  text: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskComment> {
+  const dto = await request<Parameters<typeof toComment>[0]>(
+    `/service-desk/comments/${encodeURIComponent(commentId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal,
+    },
+  );
+  return toComment(dto);
+}
+
+/** Наблюдатели заявки. */
+export async function fetchServiceDeskObservers(
+  ticketId: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicketObserver[]> {
+  const dto = await request<{
+    items: { user_id: string; full_name: string; created_at: string }[];
+  }>(`/service-desk/tickets/${encodeURIComponent(ticketId)}/observers`, { signal });
+  return (dto.items ?? []).map((item) => ({
+    userId: item.user_id,
+    fullName: item.full_name,
+    createdAt: item.created_at,
+  }));
+}
+
+/** Добавление наблюдателя: доступно любому, кто видит заявку. */
+export async function addServiceDeskObserver(
+  ticketId: string,
+  userId: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicketObserver[]> {
+  const dto = await request<{
+    items: { user_id: string; full_name: string; created_at: string }[];
+  }>(`/service-desk/tickets/${encodeURIComponent(ticketId)}/observers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user_id: userId }),
+    signal,
+  });
+  return (dto.items ?? []).map((item) => ({
+    userId: item.user_id,
+    fullName: item.full_name,
+    createdAt: item.created_at,
+  }));
+}
+
+/** Удаление наблюдателя заявки. */
+export async function removeServiceDeskObserver(
+  ticketId: string,
+  userId: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskTicketObserver[]> {
+  const dto = await request<{
+    items: { user_id: string; full_name: string; created_at: string }[];
+  }>(
+    `/service-desk/tickets/${encodeURIComponent(ticketId)}/observers/${encodeURIComponent(userId)}`,
+    { method: 'DELETE', signal },
+  );
+  return (dto.items ?? []).map((item) => ({
+    userId: item.user_id,
+    fullName: item.full_name,
+    createdAt: item.created_at,
+  }));
+}
+
+/** Загрузка вложения к заявке отдельным запросом. */
+export async function uploadServiceDeskAttachment(
+  ticketId: string,
+  file: ServiceDeskUploadFile,
+  signal?: AbortSignal,
+): Promise<ServiceDeskAttachment> {
+  const dto = await request<{ item: ServiceDeskAttachmentDto }>('/service-desk/attachments', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ticket_id: ticketId,
+      file_name: file.fileName,
+      mime_type: file.mimeType,
+      data_base64: file.dataBase64,
+    }),
+    signal,
+  });
+  return toAttachment(dto.item);
+}
+
+/** Ответ сервера -> проект. */
+function toProject(dto: {
+  id: string;
+  title: string;
+  code: string;
+  description: string;
+  state: 'active' | 'archived';
+  created_at: string;
+  updated_at: string;
+}): ServiceDeskProject {
+  return {
+    id: dto.id,
+    title: dto.title,
+    code: dto.code ?? '',
+    description: dto.description ?? '',
+    state: dto.state,
+    createdAt: dto.created_at,
+    updatedAt: dto.updated_at,
+  };
+}
+
+/** Проекты: архивные показываются только по запросу. */
+export async function fetchServiceDeskProjects(
+  { includeArchived = true }: { includeArchived?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<ServiceDeskProject[]> {
+  const query = includeArchived ? '' : '?includeArchived=false';
+  const dto = await request<{ items: Parameters<typeof toProject>[0][] }>(
+    `/service-desk/projects${query}`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toProject);
+}
+
+/** Создание проекта: доступно любому пользователю. */
+export async function createServiceDeskProject(
+  payload: { title: string; code: string; description: string },
+  signal?: AbortSignal,
+): Promise<ServiceDeskProject> {
+  const dto = await request<Parameters<typeof toProject>[0]>('/service-desk/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  return toProject(dto);
+}
+
+/** Правка проекта и перевод в архив: только полный доступ. */
+export async function updateServiceDeskProject(
+  id: string,
+  payload: { title?: string; code?: string; description?: string; state?: 'active' | 'archived' },
+  signal?: AbortSignal,
+): Promise<ServiceDeskProject> {
+  const dto = await request<Parameters<typeof toProject>[0]>(
+    `/service-desk/projects/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  return toProject(dto);
 }

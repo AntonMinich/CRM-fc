@@ -70,3 +70,139 @@ export function validateCalendarException(body) {
   if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
   return { ok: true, data: { date, kind, startTime, endTime, title } };
 }
+
+const MAX_TICKET_TITLE = 200;
+const MAX_DESCRIPTION = 5000;
+
+/** Вложения: имя, тип и содержимое в base64; лимитов размера и типа нет. */
+function normalizeAttachments(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => ({
+      fileName: asText(item.file_name ?? item.fileName).trim() || 'файл',
+      mimeType: asText(item.mime_type ?? item.mimeType).trim() || 'application/octet-stream',
+      dataBase64: asText(item.data_base64 ?? item.dataBase64),
+    }))
+    .filter((item) => item.dataBase64 !== '');
+}
+
+/** Новая заявка: обязательны наименование и описание проблемы. */
+export function validateTicketCreate(body) {
+  const fieldErrors = {};
+  const title = asText(body.title).trim();
+  if (title === '') fieldErrors.title = 'Введите наименование';
+  else if (title.length > MAX_TICKET_TITLE) {
+    fieldErrors.title = `Не более ${MAX_TICKET_TITLE} символов`;
+  }
+  const description = asText(body.description).trim();
+  if (description === '') fieldErrors.description = 'Опишите проблему';
+  else if (description.length > MAX_DESCRIPTION) {
+    fieldErrors.description = `Не более ${MAX_DESCRIPTION} символов`;
+  }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return {
+    ok: true,
+    data: { title, description, attachments: normalizeAttachments(body.attachments) },
+  };
+}
+
+/** Правка заявки: передаются только изменяемые поля. */
+export function validateTicketPatch(body) {
+  const fieldErrors = {};
+  const data = {};
+  const check = (key, max, label) => {
+    if (body[key] === undefined) return;
+    const value = asText(body[key]).trim();
+    if (value.length > max) fieldErrors[key] = `Не более ${max} символов`;
+    else data[key] = value === '' ? null : value;
+  };
+  if (body.title !== undefined) {
+    const title = asText(body.title).trim();
+    if (title === '') fieldErrors.title = 'Введите наименование';
+    else if (title.length > MAX_TICKET_TITLE) {
+      fieldErrors.title = `Не более ${MAX_TICKET_TITLE} символов`;
+    } else data.title = title;
+  }
+  if (body.description !== undefined) {
+    const description = asText(body.description).trim();
+    if (description.length > MAX_DESCRIPTION) {
+      fieldErrors.description = `Не более ${MAX_DESCRIPTION} символов`;
+    } else data.description = description;
+  }
+  check('ticket_type_code', 60, 'Тип');
+  check('platform_code', 60, 'Платформа');
+  check('section_code', 120, 'Раздел или модуль');
+  check('equipment_kind_code', 60, 'Вид оборудования');
+  check('work_kind_code', 60, 'Вид работ');
+  check('location', 200, 'Местонахождение');
+  check('inventory_number', 60, 'Инвентарный номер');
+  check('project_id', 80, 'Проект');
+  if (body.subject_type !== undefined) {
+    const type = asText(body.subject_type).trim();
+    if (!['', 'deal', 'client', 'committee', 'supplier'].includes(type)) {
+      fieldErrors.subject_type = 'Неизвестный предмет взаимодействия';
+    } else {
+      data.subjectType = type === '' ? null : type;
+      data.subjectId = type === '' ? null : asText(body.subject_id).trim() || null;
+    }
+  }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data };
+}
+
+/** Комментарий: текст обязателен, вложения и упоминания — необязательны. */
+export function validateCommentPayload(body) {
+  const text = asText(body.text).trim();
+  if (text === '') return { ok: false, fieldErrors: { text: 'Введите текст комментария' } };
+  if (text.length > MAX_DESCRIPTION) {
+    return { ok: false, fieldErrors: { text: `Не более ${MAX_DESCRIPTION} символов` } };
+  }
+  const mentionUserIds = Array.isArray(body.mention_user_ids)
+    ? body.mention_user_ids.map((id) => asText(id)).filter((id) => id !== '')
+    : [];
+  return {
+    ok: true,
+    data: { text, attachments: normalizeAttachments(body.attachments), mentionUserIds },
+  };
+}
+
+/** Вложение, отправленное отдельным запросом. */
+export function validateAttachmentPayload(body) {
+  const attachments = normalizeAttachments([body]);
+  if (attachments.length === 0) {
+    return { ok: false, fieldErrors: { file: 'Выберите файл' } };
+  }
+  return { ok: true, data: attachments[0] };
+}
+
+/** Проект: название обязательно; состояние — активный или архивный. */
+export function validateProjectPayload(body, { partial = false } = {}) {
+  const fieldErrors = {};
+  const data = {};
+  if (!partial || body.title !== undefined) {
+    const title = asText(body.title).trim();
+    if (title === '') fieldErrors.title = 'Введите название';
+    else if (title.length > MAX_TICKET_TITLE) {
+      fieldErrors.title = `Не более ${MAX_TICKET_TITLE} символов`;
+    } else data.title = title;
+  }
+  if (body.code !== undefined) {
+    const code = asText(body.code).trim();
+    if (code.length > 50) fieldErrors.code = 'Не более 50 символов';
+    else data.code = code;
+  }
+  if (body.description !== undefined) {
+    const description = asText(body.description).trim();
+    if (description.length > 2000) fieldErrors.description = 'Не более 2000 символов';
+    else data.description = description;
+  }
+  if (body.state !== undefined) {
+    const state = asText(body.state).trim();
+    if (state !== 'active' && state !== 'archived') {
+      fieldErrors.state = 'Неизвестное состояние проекта';
+    } else data.state = state;
+  }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data };
+}

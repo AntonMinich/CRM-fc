@@ -155,3 +155,171 @@ export interface ServiceDeskJournalEntry {
   createdAt: string;
   changes: { field: string; before: string; after: string }[];
 }
+
+/** Вложение заявки или комментария. */
+export interface ServiceDeskAttachment {
+  id: string;
+  ticketId: string;
+  commentId: string | null;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+}
+
+/** Ответ сервера: вложение. */
+export interface ServiceDeskAttachmentDto {
+  id: string;
+  ticket_id: string;
+  comment_id: string | null;
+  file_name: string;
+  mime_type: string;
+  size: number;
+  created_at: string;
+}
+
+/** Файл, подготовленный к отправке: содержимое в base64. */
+export interface ServiceDeskUploadFile {
+  fileName: string;
+  mimeType: string;
+  dataBase64: string;
+}
+
+/** Заявка Service Desk. */
+export interface ServiceDeskTicket {
+  id: string;
+  number: number;
+  numberLabel: string;
+  title: string;
+  description: string;
+  initiatorUserId: string;
+  initiatorFullName: string;
+  statusCode: string;
+  statusTitle: string;
+  statusGroup: string;
+  statusColor: string | null;
+  responsibleUserId: string | null;
+  responsibleFullName: string | null;
+  projectId: string | null;
+  projectTitle: string | null;
+  ticketTypeCode: string | null;
+  ticketTypeTitle: string | null;
+  platformCode: string | null;
+  platformTitle: string | null;
+  sectionCode: string | null;
+  sectionTitle: string | null;
+  equipmentKindCode: string | null;
+  equipmentKindTitle: string | null;
+  workKindCode: string | null;
+  workKindTitle: string | null;
+  location: string | null;
+  inventoryNumber: string | null;
+  subjectType: string | null;
+  subjectId: string | null;
+  plannedDueAt: string | null;
+  plannedDueManual: boolean;
+  closedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Сколько дней заявка в работе: приходит только в списке. */
+  ageDays: number;
+  /** Вложения заявки: приходят в карточке. */
+  attachments: ServiceDeskAttachment[];
+}
+
+/** Ответ сервера: заявка. */
+export interface ServiceDeskTicketDto {
+  id: string;
+  number: number;
+  number_label: string;
+  title: string;
+  description: string;
+  initiator_user_id: string;
+  initiator_full_name: string;
+  status_code: string;
+  status_title: string;
+  status_group: string;
+  status_color: string | null;
+  responsible_user_id: string | null;
+  responsible_full_name: string | null;
+  project_id: string | null;
+  project_title: string | null;
+  ticket_type_code: string | null;
+  ticket_type_title: string | null;
+  platform_code: string | null;
+  platform_title: string | null;
+  section_code: string | null;
+  section_title: string | null;
+  equipment_kind_code: string | null;
+  equipment_kind_title: string | null;
+  work_kind_code: string | null;
+  work_kind_title: string | null;
+  location: string | null;
+  inventory_number: string | null;
+  subject_type: string | null;
+  subject_id: string | null;
+  planned_due_at: string | null;
+  planned_due_manual: boolean;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  age_days?: number;
+  /** Вложения заявки: приходят в карточке. */
+  attachments?: ServiceDeskAttachmentDto[];
+}
+
+/** Комментарий заявки. */
+export interface ServiceDeskComment {
+  id: string;
+  ticketId: string;
+  authorUserId: string;
+  authorFullName: string;
+  text: string;
+  edited: boolean;
+  createdAt: string;
+  attachments: ServiceDeskAttachment[];
+  mentions: { userId: string; fullName: string }[];
+}
+
+/** Запись истории заявки. */
+export interface ServiceDeskTicketHistoryEntry {
+  id: string;
+  action: string;
+  description: string;
+  userFullName: string;
+  createdAt: string;
+  changes: { field: string; before: string; after: string }[];
+}
+
+/** Наблюдатель заявки. */
+export interface ServiceDeskTicketObserver {
+  userId: string;
+  fullName: string;
+  createdAt: string;
+}
+
+/** Проект Service Desk. */
+export interface ServiceDeskProject {
+  id: string;
+  title: string;
+  code: string;
+  description: string;
+  state: 'active' | 'archived';
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Фильтры списка заявок. */
+export interface ServiceDeskTicketFilters {
+  search: string;
+  project: string;
+  type: string;
+  platform: string;
+  status: string;
+  responsible: string;
+  initiator: string;
+  dateFrom: string;
+  dateTo: string;
+  /** Быстрый фильтр «Новые без ответственного». */
+  unassigned: boolean;
+}
