@@ -673,6 +673,8 @@ export function createTicketComment({ ticketId, text, attachments = [], mentionU
               SET status_code = ?, status_changed_at = ?, pause_from_status_code = NULL, updated_at = ?
             WHERE id = ?`,
         ).run(target, now, now, ticketId);
+        // Пауза закрывается: таймер SLA снова идёт.
+        closePause(db, ticketId, now);
         insertTicketHistory(
           db,
           {

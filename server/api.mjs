@@ -274,6 +274,14 @@ import {
 } from './serviceDeskSubtasksRepository.mjs';
 import { recalculateTicketsForCalendarChange } from './serviceDeskSlaRepository.mjs';
 import {
+  notifyAssignment,
+  notifyComment,
+  notifyInitiatorReply,
+  notifyNewTicket,
+  notifySlaIssues,
+  notifyStatusChange,
+} from './serviceDeskNotifications.mjs';
+import {
   addTicketObserver,
   changeTicketStatus,
   closeExpiredDoneTickets,
@@ -1010,7 +1018,10 @@ const TICKET_CLASSIFICATION_FIELDS = [
 function handleListServiceDeskTickets(url, res, actorUserId) {
   // Заявки «Выполнена» без ответа инициатора за 5 рабочих дней закрываются.
   closeExpiredDoneTickets();
-  sendJson(res, 200, { items: listTickets(readTicketFilters(url.searchParams), actorUserId) });
+  const items = listTickets(readTicketFilters(url.searchParams), actorUserId);
+  // Риск и нарушение SLA, просрочка планового срока: уведомления ответственным.
+  notifySlaIssues(items);
+  sendJson(res, 200, { items });
 }
 
 /** Карточка заявки: чужая заявка по прямой ссылке не открывается. */
@@ -1026,7 +1037,10 @@ async function handleCreateServiceDeskTicket(req, res, actorUserId) {
   if (!validation.ok) {
     throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
   }
-  sendJson(res, 201, createTicket(validation.data, actorUserId));
+  const ticket = createTicket(validation.data, actorUserId);
+  // Новая заявка: уведомления сотрудникам IT и полному доступу.
+  notifyNewTicket(ticket);
+  sendJson(res, 201, ticket);
 }
 
 /** Правка заявки: содержание — по правам, классификация — ответственным. */
@@ -1092,7 +1106,21 @@ async function handleCreateServiceDeskComment(req, res, id, actorUserId) {
   if (!validation.ok) {
     throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
   }
-  sendJson(res, 201, createTicketComment({ ticketId: id, ...validation.data }, actorUserId));
+  const comment = createTicketComment({ ticketId: id, ...validation.data }, actorUserId);
+  // Новый комментарий и упоминания: уведомления участникам заявки.
+  notifyComment(found.ticket, {
+    authorUserId: actorUserId,
+    mentionUserIds: validation.data.mentionUserIds,
+    text: validation.data.text,
+  });
+  // Ответ инициатора в паузе «Ожидаем ответ автора» возвращает заявку в работу.
+  if (
+    found.ticket.status_code === 'awaiting_author' &&
+    found.ticket.initiator_user_id === actorUserId
+  ) {
+    notifyInitiatorReply(found.ticket);
+  }
+  sendJson(res, 201, comment);
 }
 
 /** Правка комментария: автор, пока заявка не в итоговом статусе. */
@@ -1274,6 +1302,12 @@ async function handleTakeServiceDeskTicket(req, res, id, actorUserId) {
   if (result.status === 'no_chain') {
     throw new HttpError(409, 'Для выбранного типа не настроена цепочка статусов');
   }
+  // Назначение ответственного и взятие в работу: уведомления участникам.
+  notifyAssignment(result.ticket, result.ticket.responsible_user_id);
+  notifyStatusChange(result.ticket, {
+    actorUserId,
+    statusTitle: `взята в работу: ${result.ticket.status_title}`,
+  });
   sendJson(res, 200, result.ticket);
 }
 
@@ -1313,6 +1347,8 @@ async function handleChangeServiceDeskTicketStatus(req, res, id, actorUserId) {
   if (result.status === 'invalid') {
     throw new HttpError(422, 'Проверьте заполнение полей', result.fieldErrors);
   }
+  // Смена статуса: уведомления инициатору, ответственному и наблюдателям.
+  notifyStatusChange(result.ticket, { actorUserId });
   sendJson(res, 200, result.ticket);
 }
 
@@ -1356,7 +1392,10 @@ async function handleCreateServiceDeskSubtask(req, res, ticketId, actorUserId) {
   }
   assertSubtaskDueWithinTicket(data.plannedDueAt, found.ticket);
 
-  sendJson(res, 201, createSubtask(found.ticket.id, data, actorUserId));
+  const subtask = createSubtask(found.ticket.id, data, actorUserId);
+  // Назначение ответственным в подзадаче: уведомляется назначенный.
+  notifyAssignment(found.ticket, subtask.responsible_user_id, { subtaskTitle: subtask.title });
+  sendJson(res, 201, subtask);
 }
 
 /** Плановый срок подзадачи не позже планового срока заявки. */
@@ -1398,6 +1437,13 @@ async function handleUpdateServiceDeskSubtask(req, res, subtaskId, actorUserId) 
     assertSubtaskDueWithinTicket(data.plannedDueAt, ticket);
     const updated = updateSubtask(subtaskId, data, actorUserId);
     if (updated.status === 'not_found') throw new HttpError(404, 'Подзадача не найдена');
+    // Новый ответственный подзадачи: уведомляется назначенный.
+    if (
+      data.responsibleUserId &&
+      data.responsibleUserId !== found.subtask.responsible_user_id
+    ) {
+      notifyAssignment(ticket, data.responsibleUserId, { subtaskTitle: found.subtask.title });
+    }
   }
 
   if (data.status !== undefined) {
@@ -1408,6 +1454,11 @@ async function handleUpdateServiceDeskSubtask(req, res, subtaskId, actorUserId) 
     }
     const updated = setSubtaskStatus(subtaskId, data.status, actorUserId);
     if (updated.status === 'not_found') throw new HttpError(404, 'Подзадача не найдена');
+    // Смена статуса подзадачи: уведомления участникам заявки.
+    notifyStatusChange(ticket, {
+      actorUserId,
+      statusTitle: `подзадача «${found.subtask.title}»: ${updated.subtask.status_title}`,
+    });
   }
 
   sendJson(res, 200, getSubtaskById(subtaskId).subtask);
