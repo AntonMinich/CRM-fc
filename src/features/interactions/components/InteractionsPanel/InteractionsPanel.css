@@ -58,16 +58,20 @@
   font-size: 13px;
 }
 
-/* Таблица на всю ширину вкладки: горизонтальной прокрутки нет. */
-.interactions__wrap {
+/* Таблица на всю ширину вкладки: горизонтальной прокрутки нет.
+   Селекторы с двумя классами перебивают общие .client-table-wrap/.client-table
+   (у них min-width 960px и overflow: auto), из-за которых в карточке появлялся
+   горизонтальный скролл. */
+.client-table-wrap.interactions__wrap {
   margin: 0;
   min-height: 160px;
   overflow-x: hidden;
 }
 
-.interactions-table {
+.client-table.interactions-table {
   width: 100%;
   min-width: 0;
+  max-width: 100%;
   table-layout: fixed;
 }
 
