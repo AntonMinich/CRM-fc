@@ -212,12 +212,34 @@
   white-space: nowrap;
 }
 
-/* Поле «Контрагент» в окне: тип, поиск и выпадающий список. */
+/* Поле «Контрагент» в окне: тип, поиск и выпадающий список.
+   Двенадцать колонок: тип и поле поиска встают в одну строку. */
 .interaction-counterparty {
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 12px var(--field-padding-x);
   padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
+}
+
+/* По умолчанию дочерние элементы занимают всю ширину; пропорции — у модификаторов. */
+.interaction-counterparty > * {
+  grid-column: 1 / -1;
+}
+
+.interaction-counterparty > .interaction-field--span-4 {
+  grid-column: span 4;
+}
+
+.interaction-counterparty > .interaction-field--span-8 {
+  grid-column: span 8;
+}
+
+@media (max-width: 559px) {
+  .interaction-counterparty > .interaction-field--span-4,
+  .interaction-counterparty > .interaction-field--span-8 {
+    grid-column: 1 / -1;
+  }
 }
 
 .interaction-counterparty__value {

@@ -9,11 +9,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { fetchClients, fetchResponsibleUsers } from '../../../clients/api/clientsApi';
+import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import { useDebouncedValue } from '../../../clients/hooks/useDebouncedValue';
 import type { ResponsibleUser } from '../../../clients/types';
 import { useAuth } from '../../../auth/AuthContext';
-import { fetchSupplierContacts, fetchSuppliers } from '../../../suppliers/api/suppliersApi';
+import { fetchSupplierContacts } from '../../../suppliers/api/suppliersApi';
 import type { SupplierContact } from '../../../suppliers/types';
 import { fetchAllInteractions } from '../../api/interactionsApi';
 import { BOARD_FILTERS, typeLabel } from '../../config/interactionFields';
@@ -34,7 +34,7 @@ import {
   interactionStatusLabel,
 } from '../../utils/interactionDisplay';
 import { InteractionModal } from '../InteractionModal/InteractionModal';
-import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
+import { InteractionCounterpartyField } from '../InteractionCounterpartyField/InteractionCounterpartyField';
 import '../InteractionsPanel/InteractionsPanel.css';
 // Стили отбора по ответственным — те же, что в списках клиентов и поставщиков.
 import '../../../clients/components/ClientToolbar/ClientToolbar.css';
@@ -59,9 +59,6 @@ function responsibleSummary(selected: string[], users: ResponsibleUser[]): strin
 
 /** Объём страницы: как в списке клиентов. */
 const PAGE_SIZE = 50;
-
-/** Сколько вариантов контрагента показывать в выпадающем списке. */
-const PICKER_LIMIT = 8;
 
 type BoardStatus = 'loading' | 'ready' | 'error';
 
@@ -105,10 +102,6 @@ export function InteractionsBoard() {
   const [counterpartyType, setCounterpartyType] = useState<InteractionOwner>('client');
   const [counterparty, setCounterparty] = useState<Counterparty | null>(null);
   const [counterpartyError, setCounterpartyError] = useState<string | null>(null);
-  const [pickerQuery, setPickerQuery] = useState('');
-  const debouncedPickerQuery = useDebouncedValue(pickerQuery, SEARCH_DELAY_MS);
-  const [pickerOptions, setPickerOptions] = useState<{ id: string; name: string }[]>([]);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [contacts, setContacts] = useState<SupplierContact[]>([]);
 
   const pageRef = useRef(1);
@@ -204,44 +197,6 @@ export function InteractionsBoard() {
     return () => controller.abort();
   }, []);
 
-  // Поиск контрагента: используются существующие списки клиентов и поставщиков.
-  useEffect(() => {
-    if (!modal || modal.interaction !== null || !pickerOpen || debouncedPickerQuery.trim() === '') {
-      setPickerOptions([]);
-      return;
-    }
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        if (counterpartyType === 'client') {
-          const page = await fetchClients(
-            { search: debouncedPickerQuery, page: 1, pageSize: PICKER_LIMIT },
-            controller.signal,
-          );
-          if (controller.signal.aborted) return;
-          setPickerOptions(
-            page.items.map((client) => ({
-              id: client.id,
-              name: [client.lastName, client.firstName, client.middleName]
-                .filter(Boolean)
-                .join(' '),
-            })),
-          );
-          return;
-        }
-        const page = await fetchSuppliers(
-          { search: debouncedPickerQuery, page: 1, pageSize: PICKER_LIMIT },
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        setPickerOptions(page.items.map((supplier) => ({ id: supplier.id, name: supplier.name })));
-      } catch {
-        if (!controller.signal.aborted) setPickerOptions([]);
-      }
-    })();
-    return () => controller.abort();
-  }, [counterpartyType, debouncedPickerQuery, modal, pickerOpen]);
-
   // Контакты выбранного поставщика: нужны полю «Контактное лицо».
   useEffect(() => {
     if (!modal || counterparty?.type !== 'supplier') {
@@ -286,9 +241,6 @@ export function InteractionsBoard() {
   const openCreate = (mode: InteractionModalMode) => {
     setCounterparty(null);
     setCounterpartyType('client');
-    setPickerQuery('');
-    setPickerOptions([]);
-    setPickerOpen(false);
     setCounterpartyError(null);
     setModal({ mode, interaction: null });
   };
@@ -299,22 +251,6 @@ export function InteractionsBoard() {
   const handleSaved = () => {
     setModal(null);
     reload();
-  };
-
-  const selectCounterparty = (option: { id: string; name: string }) => {
-    setCounterparty({ type: counterpartyType, id: option.id, name: option.name });
-    setPickerQuery(option.name);
-    setPickerOpen(false);
-    setCounterpartyError(null);
-  };
-
-  /** Смена контрагента сбрасывает выбранное контактное лицо. */
-  const handleCounterpartyTypeChange = (value: InteractionOwner) => {
-    setCounterpartyType(value);
-    setCounterparty(null);
-    setPickerQuery('');
-    setPickerOptions([]);
-    setCounterpartyError(null);
   };
 
   /** Проверка перед отправкой: в общем разделе контрагент обязателен. */
@@ -362,81 +298,14 @@ export function InteractionsBoard() {
           </button>
         </div>
       ) : (
-        <>
-          <label
-            className="client-field interaction-field--span-4"
-            htmlFor="interaction-counterparty-type"
-          >
-            <span className="client-field__label">
-              Контрагент <span className="client-field__required">*</span>
-            </span>
-            <select
-              id="interaction-counterparty-type"
-              className="client-field__input"
-              value={counterpartyType}
-              onChange={(event) =>
-                handleCounterpartyTypeChange(event.target.value as InteractionOwner)
-              }
-            >
-              <option value="client">Клиент</option>
-              <option value="supplier">Поставщик</option>
-            </select>
-          </label>
-
-          <label
-            className="client-field interaction-field--span-8"
-            htmlFor="interaction-counterparty-search"
-          >
-            <span className="client-field__label">
-              {counterpartyType === 'client' ? 'ФИО клиента' : 'Наименование поставщика'}
-            </span>
-            <span
-              className={`field-error-tip__control${
-                counterpartyError ? ' field-error-tip__control--invalid' : ''
-              }`}
-            >
-              <input
-                id="interaction-counterparty-search"
-                className="client-field__input"
-                value={pickerQuery}
-                onChange={(event) => {
-                  setPickerQuery(event.target.value);
-                  setCounterparty(null);
-                  setCounterpartyError(null);
-                  setPickerOpen(true);
-                }}
-                placeholder="Начните вводить для поиска"
-                autoComplete="off"
-                aria-invalid={Boolean(counterpartyError)}
-                aria-describedby={
-                  counterpartyError ? 'interaction-counterparty-search-error' : undefined
-                }
-              />
-              <FieldErrorTip
-                id="interaction-counterparty-search-error"
-                message={counterpartyError}
-              />
-            </span>
-          </label>
-
-          {pickerOpen && pickerOptions.length > 0 ? (
-            <ul className="interaction-counterparty__options" role="listbox">
-              {pickerOptions.map((option) => (
-                <li key={option.id}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={counterparty?.id === option.id}
-                    className="interaction-counterparty__option"
-                    onClick={() => selectCounterparty(option)}
-                  >
-                    {option.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </>
+        <InteractionCounterpartyField
+          type={counterpartyType}
+          value={counterparty}
+          error={counterpartyError}
+          onTypeChange={setCounterpartyType}
+          onChange={setCounterparty}
+          onErrorClear={() => setCounterpartyError(null)}
+        />
       )}
     </div>
   ) : null;
