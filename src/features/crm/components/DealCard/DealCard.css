@@ -16,6 +16,17 @@
   border-color: var(--crm-tab-accent);
 }
 
+/* Комитет одобрил сделку без предмета лизинга: карточка ждёт перезапуска
+   комитета — выделяется жёлтой линией по контуру. */
+.deal-card--awaiting-restart {
+  border-color: #e0b164;
+  box-shadow: 0 0 0 1px #e0b164;
+}
+
+.deal-card--awaiting-restart:hover {
+  border-color: #e0b164;
+}
+
 .deal-card:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;

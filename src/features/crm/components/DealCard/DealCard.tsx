@@ -25,7 +25,9 @@ export function DealCard({ deal, onOpen }: DealCardProps) {
   return (
     <button
       type="button"
-      className="deal-card"
+      className={`deal-card${
+        deal.awaitingCommitteeRestart ? ' deal-card--awaiting-restart' : ''
+      }`}
       draggable
       onDragStart={(event) => {
         // Идентификатор перетаскиваемой сделки читает столбец-приёмник.

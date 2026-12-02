@@ -165,6 +165,29 @@
   line-height: 1.45;
 }
 
+/* Предупреждение перезапуска комитета: предмет лизинга не заполнен. */
+.deal-form__prompt {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid #e0b164;
+  border-radius: 10px;
+  background-color: rgba(224, 177, 100, 0.16);
+}
+
+.deal-form__prompt-text {
+  margin: 0 0 10px;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.deal-form__prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
 /* «Предмет лизинга неизвестен»: поля марки, модели, года и пробега скрыты. */
 .deal-form__lease-item--unknown .client-field {
   display: none;

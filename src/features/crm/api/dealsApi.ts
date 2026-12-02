@@ -104,6 +104,7 @@ function toDeal(dto: DealDto): Deal {
     leaseItemYear: dto.lease_item_year ?? null,
     leaseItemMileage: dto.lease_item_mileage ?? null,
     leaseItemUnknown: dto.lease_item_unknown === true,
+    awaitingCommitteeRestart: dto.awaiting_committee_restart === true,
     activeScheduleValue: dto.active_schedule_value ?? null,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,

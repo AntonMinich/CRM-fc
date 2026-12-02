@@ -288,6 +288,18 @@ export function DealCreateModal({
   /** Поля карточки недоступны, пока комитет не принял решение. */
   const locked = committeeOnReview;
   const [restarting, setRestarting] = useState(false);
+  /** Диалог перезапуска: показывается, когда предмет лизинга не заполнен. */
+  const [restartPrompt, setRestartPrompt] = useState(false);
+  /**
+   * Заполнен ли предмет лизинга сделки: нужны марка, модель, год и пробег.
+   * Отметка «Предмет лизинга неизвестен» заполненным не считается.
+   */
+  const leaseItemFilled =
+    deal !== null &&
+    deal.leaseItemMarkId !== null &&
+    deal.leaseItemModelId !== null &&
+    deal.leaseItemYear !== null &&
+    deal.leaseItemMileage !== null;
 
   /**
    * Перезапуск комитета: новое рассмотрение по свежему снимку сделки. Нужен,
@@ -306,6 +318,19 @@ export function DealCreateModal({
     } finally {
       setRestarting(false);
     }
+  };
+
+  /**
+   * Нажатие «Перезапустить комитет»: без заполненного предмета лизинга сначала
+   * показывается предупреждение с выбором — заполнить предмет или отправить
+   * сделку на новое рассмотрение без него.
+   */
+  const requestRestartCommittee = () => {
+    if (leaseItemFilled) {
+      void handleRestartCommittee();
+      return;
+    }
+    setRestartPrompt(true);
   };
 
   /** Выбранный комитет: показывается его информация о голосовавших. */
@@ -1760,6 +1785,42 @@ export function DealCreateModal({
           </p>
         ) : null}
 
+        {/* Предупреждение перезапуска: предмет лизинга не заполнен — предложить
+            заполнить его или отправить сделку на новое рассмотрение без него. */}
+        {restartPrompt ? (
+          <div
+            className="deal-form__prompt"
+            role="alertdialog"
+            aria-label="Предмет лизинга не заполнен"
+          >
+            <p className="deal-form__prompt-text">
+              Предмет лизинга не заполнен: без него сделка не перейдёт на «Подготовку документов».
+            </p>
+            <div className="deal-form__prompt-actions">
+              <button
+                type="button"
+                className="client-button client-button--secondary"
+                onClick={() => {
+                  setRestartPrompt(false);
+                  setActiveTab('leaseItem');
+                }}
+              >
+                Заполнить предмет лизинга
+              </button>
+              <button
+                type="button"
+                className="client-button client-button--primary"
+                onClick={() => {
+                  setRestartPrompt(false);
+                  void handleRestartCommittee();
+                }}
+              >
+                Отправить без предмета лизинга
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="client-form__actions">
           <button
             type="button"
@@ -1773,7 +1834,7 @@ export function DealCreateModal({
             <button
               type="button"
               className="client-button client-button--secondary"
-              onClick={() => void handleRestartCommittee()}
+              onClick={() => requestRestartCommittee()}
               disabled={submitting || restarting}
             >
               {restarting ? 'Перезапуск…' : 'Перезапустить комитет'}

@@ -78,6 +78,8 @@ export interface DealDto {
   lease_item_mileage: number | null;
   /** Предмет лизинга неизвестен: поля марки, модели, года и пробега не заполняются. */
   lease_item_unknown: boolean;
+  /** Комитет одобрил сделку без предмета лизинга: карточка ждёт перезапуска. */
+  awaiting_committee_restart?: boolean;
   /** Стоимость действующего графика: сумма столбца канбана без графика берёт «Потенциал». */
   active_schedule_value: number | null;
   created_at: string;
@@ -125,6 +127,11 @@ export interface Deal {
   leaseItemMileage: number | null;
   /** Предмет лизинга неизвестен: поля марки, модели, года и пробега не заполняются. */
   leaseItemUnknown: boolean;
+  /**
+   * Комитет одобрил сделку, но предмет лизинга не заполнен: сделка ждёт
+   * перезапуска комитета — карточка канбана выделяется жёлтой рамкой.
+   */
+  awaitingCommitteeRestart: boolean;
   /** Стоимость действующего графика: сумма столбца канбана. */
   activeScheduleValue: number | null;
   createdAt: string;

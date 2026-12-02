@@ -98,12 +98,12 @@ export function dealLeaseItemRequired(crmType, status) {
 }
 
 /**
- * Заполнен ли предмет лизинга: либо отмечено «неизвестен», либо указаны марка,
- * модель, год выпуска и пробег.
+ * Заполнен ли предмет лизинга: указаны марка, модель, год выпуска и пробег.
+ * Отметка «Предмет лизинга неизвестен» заполненным не считается: без данных
+ * сделка не переводится на «Подготовку документов».
  */
 export function dealLeaseItemFilled(deal) {
   if (!deal) return false;
-  if (deal.lease_item_unknown) return true;
   return Boolean(
     deal.lease_item_mark_id &&
       deal.lease_item_model_id &&
@@ -112,6 +112,19 @@ export function dealLeaseItemFilled(deal) {
       deal.lease_item_mileage !== null &&
       deal.lease_item_mileage !== undefined,
   );
+}
+
+/**
+ * Требуется ли одобрение комитета для этапа: «Подготовка документов», «Отгрузка»
+ * и «Выиграна» — переход на них возможен только после одобрения комитета.
+ */
+export function dealCommitteeApprovalRequired(crmType, status) {
+  const columns = DEAL_CRM_COLUMNS[crmType];
+  const docs = dealStatusByTitle(crmType, DEAL_DOCS_STAGE_TITLE);
+  if (!columns || !docs || !status) return false;
+  if (status === dealLossStatus(crmType)) return false;
+  const docsIndex = columns.indexOf(docs);
+  return docsIndex >= 0 && columns.indexOf(status) >= docsIndex;
 }
 
 /** Этап «Подготовка документов»: на него переводится одобренная комитетом сделка. */

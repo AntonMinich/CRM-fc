@@ -797,6 +797,42 @@ export function dealCommitteeOnReview(dealId) {
   return Boolean(row) && row.status === COMMITTEE_STATUS_PENDING;
 }
 
+/** Статус последнего комитета сделки: null — комитетов у сделки нет. */
+export function lastDealCommitteeStatus(dealId) {
+  const row = getDb()
+    .prepare(`${COMMITTEE_SELECT} WHERE c.deal_id = ? ORDER BY c.created_at DESC, c.id DESC LIMIT 1`)
+    .get(dealId);
+  return row ? row.status : null;
+}
+
+/**
+ * Сделки, по которым последний комитет одобрен, а предмет лизинга не заполнен:
+ * они остаются на этапе «Комитет» и ждут перезапуска — карточка в канбане
+ * выделяется жёлтой рамкой.
+ */
+export function dealIdsAwaitingRestart() {
+  const rows = getDb()
+    .prepare(
+      `SELECT d.id AS deal_id
+         FROM deals d
+         JOIN committees c
+           ON c.id = (
+                SELECT c2.id
+                  FROM committees c2
+                 WHERE c2.deal_id = d.id
+                 ORDER BY c2.created_at DESC, c2.id DESC
+                 LIMIT 1
+              )
+        WHERE c.status IN (?, ?)
+          AND (d.lease_item_mark_id IS NULL
+               OR d.lease_item_model_id IS NULL
+               OR d.lease_item_year IS NULL
+               OR d.lease_item_mileage IS NULL)`,
+    )
+    .all(COMMITTEE_STATUS_APPROVED, COMMITTEE_STATUS_CONDITIONS);
+  return new Set(rows.map((row) => row.deal_id));
+}
+
 /** Активный участник справочника комитета: период участия содержит момент. */
 function isActiveCommitteeMember(userId, atIso) {
   const time = Date.parse(atIso ?? '');

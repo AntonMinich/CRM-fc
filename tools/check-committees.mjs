@@ -1321,6 +1321,67 @@ try {
     'Решение комитета с заполненным предметом переводит сделку на «Подготовку документов»',
     `итог ${finalVote.payload?.status}, статус ${dealAfterFinal.payload?.status}`,
   );
+
+  // Отметка «предмет лизинга неизвестен» заполненным не считается: сделка
+  // остаётся на «Комитете» и в списке помечается как ждущая перезапуска.
+  const unknownBase = { ...noItemBase, lease_item_unknown: true };
+  const unknownDeal = await api(ADMIN, 'POST', '/api/deals', { ...unknownBase, status: 'auto-2' });
+  await api(ADMIN, 'POST', `/api/deals/${unknownDeal.payload.id}/schedules`);
+  await api(ADMIN, 'PATCH', `/api/deals/${unknownDeal.payload.id}`, {
+    ...unknownBase,
+    status: 'auto-komitet',
+  });
+  const unknownCommitteeId = withDb(
+    (db) =>
+      db
+        .prepare('SELECT id FROM committees WHERE deal_id = ? ORDER BY created_at DESC, id DESC')
+        .get(unknownDeal.payload.id)?.id ?? null,
+  );
+  await api(VOTER_2, 'POST', `/api/committees/${unknownCommitteeId}/vote`, { decision: 'approved' });
+  await api(VOTER_3, 'POST', `/api/committees/${unknownCommitteeId}/vote`, { decision: 'approved' });
+  const unknownAfter = await api(ADMIN, 'GET', `/api/deals/${unknownDeal.payload.id}`);
+  check(
+    unknownAfter.payload?.status === 'auto-komitet',
+    'Отметка «предмет лизинга неизвестен» не переводит сделку дальше',
+    `статус ${unknownAfter.payload?.status}`,
+  );
+
+  const kanbanAfterUnknown = await api(ADMIN, 'GET', '/api/deals?crmType=auto');
+  const unknownRow = (kanbanAfterUnknown.payload?.items ?? []).find(
+    (item) => item.id === unknownDeal.payload.id,
+  );
+  check(
+    unknownRow?.awaiting_committee_restart === true,
+    'Список сделок помечает сделку, ждущую перезапуска комитета',
+    `флаг ${unknownRow?.awaiting_committee_restart}`,
+  );
+
+  // Переход на «Подготовку документов» при неодобренном комитете отклоняется.
+  const rejectBase = { ...dealBase, title: 'Комитет и возврат' };
+  const rejectDeal = await api(ADMIN, 'POST', '/api/deals', { ...rejectBase, status: 'auto-2' });
+  await api(ADMIN, 'POST', `/api/deals/${rejectDeal.payload.id}/schedules`);
+  await api(ADMIN, 'PATCH', `/api/deals/${rejectDeal.payload.id}`, {
+    ...rejectBase,
+    status: 'auto-komitet',
+  });
+  const rejectCommitteeId = withDb(
+    (db) =>
+      db
+        .prepare('SELECT id FROM committees WHERE deal_id = ? ORDER BY created_at DESC, id DESC')
+        .get(rejectDeal.payload.id)?.id ?? null,
+  );
+  await api(VOTER_2, 'POST', `/api/committees/${rejectCommitteeId}/vote`, { decision: 'rejected' });
+  await api(VOTER_3, 'POST', `/api/committees/${rejectCommitteeId}/vote`, { decision: 'rejected' });
+  const moveAfterReject = await api(ADMIN, 'PATCH', `/api/deals/${rejectDeal.payload.id}`, {
+    ...rejectBase,
+    status: 'auto-3',
+  });
+  check(
+    moveAfterReject.status === 409 &&
+      /после одобрения комитета/.test(moveAfterReject.payload?.error?.message ?? ''),
+    'Без одобрения комитета переход на «Подготовку документов» отклонён',
+    `${moveAfterReject.status} ${moveAfterReject.payload?.error?.message}`,
+  );
 } catch (error) {
   // Сценарий прерывается, но отчёт печатается: видно, на каком шаге сбой.
   failed += 1;

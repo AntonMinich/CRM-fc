@@ -238,8 +238,12 @@ import {
   createCommitteeMember,
   createCommitteeMessage,
   createCommitteeSubstitution,
+  COMMITTEE_STATUS_APPROVED,
+  COMMITTEE_STATUS_CONDITIONS,
   dealCommitteeOnReview,
   dealCommitteePending,
+  dealIdsAwaitingRestart,
+  lastDealCommitteeStatus,
   deleteCommitteeMember,
   deleteCommitteeSubstitution,
   findCommitteeMemberByUser,
@@ -266,7 +270,7 @@ import {
   validateCommitteeSubstitutionPayload,
   validateCommitteeVotePayload,
 } from './committeesValidation.mjs';
-import { DEAL_DOCS_STAGE_TITLE, DEAL_CRM_COLUMNS, dealCommitteeStage, dealLossStatus, dealStatusByTitle } from './dealsColumns.mjs';
+import { DEAL_DOCS_STAGE_TITLE, DEAL_CRM_COLUMNS, dealCommitteeApprovalRequired, dealCommitteeStage, dealLossStatus, dealStatusByTitle } from './dealsColumns.mjs';
 
 /** Ограничение размера тела запроса. */
 const MAX_BODY_BYTES = 64 * 1024;
@@ -1546,7 +1550,13 @@ function handleListDeals(url, res) {
   const dateTo = (url.searchParams.get('dateTo') ?? '').trim();
   // Ответственный сделки — её менеджер.
   const responsible = readResponsibleIds(url);
-  sendJson(res, 200, { items: listDeals({ crmType, search, dateFrom, dateTo, responsible }) });
+  // Сделки, ждущие перезапуска комитета: карточка в канбане получает жёлтую рамку.
+  const awaitingRestart = dealIdsAwaitingRestart();
+  const items = listDeals({ crmType, search, dateFrom, dateTo, responsible }).map((deal) => ({
+    ...deal,
+    awaiting_committee_restart: awaitingRestart.has(deal.id),
+  }));
+  sendJson(res, 200, { items });
 }
 
 /** Зависимости проверки полей сделки: клиент, менеджер, поставщик и справочники. */
@@ -1769,6 +1779,9 @@ async function handleUpdateDeal(req, res, id, actorUserId = null) {
   // Пока комитет на рассмотрении, сделка только для просмотра: исключение —
   // перевод в «Проиграна».
   assertCommitteeReviewLock(existing, validation.data.status);
+  // «Подготовка документов», «Отгрузка» и «Выиграна» — только после одобрения
+  // комитета: без него переход отклоняется.
+  assertCommitteeApprovalForMove(existing, validation.data.status);
   // Пока комитет не принял решение, следующие этапы недоступны.
   assertCommitteeDecisionForMove(existing, validation.data.status);
 
@@ -1951,6 +1964,22 @@ function assertCommitteeReviewLock(existing, nextStatus) {
   if (dealCommitteeOnReview(existing.id)) {
     throw new HttpError(409, 'Комитет ещё не принял решение: сделка доступна только для просмотра');
   }
+}
+
+/**
+ * Переход на «Подготовку документов», «Отгрузку» и «Выиграна» возможен только
+ * после одобрения комитета: если сделка проходила комитет, а его итог не
+ * одобрен, переход отклоняется. Сделки без комитетов правило не ограничивает.
+ */
+function assertCommitteeApprovalForMove(existing, nextStatus) {
+  if (nextStatus === existing.status) return;
+  // У CRM без этапа «Комитет» согласование не предусмотрено.
+  if (!dealCommitteeStage(existing.crm_type)) return;
+  if (!dealCommitteeApprovalRequired(existing.crm_type, nextStatus)) return;
+  const last = lastDealCommitteeStatus(existing.id);
+  if (last === null) return;
+  if (last === COMMITTEE_STATUS_APPROVED || last === COMMITTEE_STATUS_CONDITIONS) return;
+  throw new HttpError(409, 'Переход возможен только после одобрения комитета');
 }
 
 /**
