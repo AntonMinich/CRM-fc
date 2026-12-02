@@ -214,11 +214,43 @@ import {
 } from './dictionariesRepository.mjs';
 import { validateDictionaryValue } from './dictionariesValidation.mjs';
 import {
+  SD_CATALOG_KINDS,
+  SD_EDITABLE_CATALOG_KINDS,
+  SD_SETTING_RISK_THRESHOLD,
+  SD_SETTING_WEEKDAYS,
+  SD_SETTING_WORKDAY,
   SERVICE_DESK_ROLES,
+  catalogItemUsedInOpenTicket,
+  catalogTitleTaken,
+  createCalendarException,
+  createCatalogItem,
+  deleteCalendarException,
+  findCalendarExceptionByDate,
+  getCatalogItem,
+  insertJournal,
+  listCalendarExceptions,
+  listCatalogItems,
+  listServiceDeskJournal,
   listServiceDeskUsers,
+  listSlaGoals,
+  listStatusChains,
+  readSetting,
+  recalculateTicketsForCalendarChange,
+  reorderCatalogItems,
   setServiceDeskRole,
+  slaRiskThreshold,
+  updateCalendarException,
+  updateCatalogItem,
+  updateSlaGoal,
+  writeSetting,
 } from './serviceDeskRepository.mjs';
 import { canEditDictionaries } from './serviceDeskAccess.mjs';
+import {
+  validateCalendarException,
+  validateCatalogTitle,
+  validateRiskThreshold,
+  validateSlaHours,
+} from './serviceDeskValidation.mjs';
 import {
   createVehicleMark,
   createVehicleModel,
@@ -346,6 +378,17 @@ const DICTIONARY_VALUE_ITEM_PATTERN = /^\/api\/dictionaries\/([^/]+)\/values\/([
 /** Service Desk: пользователи с признаком и отдельный пользователь. */
 const SERVICE_DESK_USERS_PATTERN = /^\/api\/service-desk\/users$/;
 const SERVICE_DESK_USER_ITEM_PATTERN = /^\/api\/service-desk\/users\/([^/]+)$/;
+
+/** Service Desk: справочники, цели SLA, настройки, календарь и журнал. */
+const SD_CATALOGS_PATTERN = /^\/api\/service-desk\/catalogs$/;
+const SD_CATALOG_VALUES_PATTERN = /^\/api\/service-desk\/catalogs\/([^/]+)$/;
+const SD_CATALOG_ORDER_PATTERN = /^\/api\/service-desk\/catalogs\/([^/]+)\/order$/;
+const SD_CATALOG_ITEM_PATTERN = /^\/api\/service-desk\/catalogs\/([^/]+)\/([^/]+)$/;
+const SD_SLA_GOAL_PATTERN = /^\/api\/service-desk\/sla-goals\/([^/]+)$/;
+const SD_SETTINGS_PATTERN = /^\/api\/service-desk\/settings$/;
+const SD_CALENDAR_PATTERN = /^\/api\/service-desk\/calendar-exceptions$/;
+const SD_CALENDAR_ITEM_PATTERN = /^\/api\/service-desk\/calendar-exceptions\/([^/]+)$/;
+const SD_JOURNAL_PATTERN = /^\/api\/service-desk\/journal$/;
 
 /** Справочник марок и моделей предмета лизинга. */
 const VEHICLE_MARKS_PATTERN = /^\/api\/vehicle-marks$/;
@@ -532,6 +575,340 @@ async function handleUpdateServiceDeskUser(req, res, userId, actorUserId) {
   const updated = setServiceDeskRole(userId, role);
   if (!updated) throw new HttpError(404, 'Пользователь не найден');
   sendJson(res, 200, updated);
+}
+
+/** Строка из значения тела запроса. */
+function serviceDeskText(value) {
+  return typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
+}
+
+/** Изменения настроек Service Desk: только полный доступ. */
+function assertServiceDeskSettings(actorUserId) {
+  if (!canEditDictionaries(actorUserId)) {
+    throw new HttpError(403, 'Нет доступа к настройкам Service Desk');
+  }
+}
+
+/** Запись изменения настроек в журнал Service Desk. */
+function journalServiceDesk({ entity, entityId = null, userId, action, description, changes = [] }) {
+  insertJournal(getDb(), { entity, entityId, userId, action, description, changes });
+}
+
+/** Справочники Service Desk: значения, цели SLA, настройки и цепочки статусов. */
+function handleListServiceDeskCatalogs(res) {
+  sendJson(res, 200, {
+    ticket_types: listCatalogItems('ticket_type'),
+    statuses: listCatalogItems('status'),
+    platforms: listCatalogItems('platform'),
+    sections: listCatalogItems('section'),
+    equipment_kinds: listCatalogItems('equipment_kind'),
+    work_kinds: listCatalogItems('work_kind'),
+    sla_goals: listSlaGoals(),
+    settings: {
+      workday: readSetting(SD_SETTING_WORKDAY),
+      weekdays: readSetting(SD_SETTING_WEEKDAYS),
+      timezone: readSetting('timezone'),
+      risk_threshold: slaRiskThreshold(),
+    },
+    chains: listStatusChains(),
+  });
+}
+
+/** Добавление значения справочника: доступно только для разделов и модулей. */
+async function handleCreateServiceDeskCatalogValue(req, res, kind, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  if (!SD_CATALOG_KINDS.includes(kind)) throw new HttpError(404, 'Метод API не найден');
+  if (!SD_EDITABLE_CATALOG_KINDS.includes(kind)) {
+    throw new HttpError(409, 'Значения этого справочника добавлять нельзя');
+  }
+  const body = await readJsonBody(req);
+  const title = serviceDeskText(body.title).trim();
+  const validation = validateCatalogTitle(title, { titleTaken: catalogTitleTaken(kind, title) });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const created = createCatalogItem(kind, {
+    title: validation.data,
+    platformId: serviceDeskText(body.platform_id).trim() || null,
+  });
+  journalServiceDesk({
+    entity: `catalog:${kind}`,
+    entityId: created.id,
+    userId: actorUserId,
+    action: 'create',
+    description: `Добавлено значение справочника «${validation.data}»`,
+  });
+  sendJson(res, 201, created);
+}
+
+/** Правка значения справочника: название, порядок, активность, цвет и платформа. */
+async function handleUpdateServiceDeskCatalogValue(req, res, kind, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  if (!SD_CATALOG_KINDS.includes(kind)) throw new HttpError(404, 'Метод API не найден');
+  const current = getCatalogItem(kind, id);
+  if (!current) throw new HttpError(404, 'Значение справочника не найдено');
+
+  const body = await readJsonBody(req);
+  const patch = {};
+  const changes = [];
+  if (body.title !== undefined) {
+    const title = serviceDeskText(body.title).trim();
+    const validation = validateCatalogTitle(title, {
+      titleTaken: catalogTitleTaken(kind, title, id),
+    });
+    if (!validation.ok) {
+      throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+    }
+    patch.title = validation.data;
+    if (validation.data !== current.title) {
+      changes.push({ field: 'Название', before: current.title, after: validation.data });
+    }
+  }
+  if (body.is_active !== undefined) {
+    const isActive = body.is_active === true;
+    if (!isActive && current.is_active && catalogItemUsedInOpenTicket(kind, id)) {
+      throw new HttpError(409, 'Значение используется в открытой заявке');
+    }
+    patch.isActive = isActive;
+    if (isActive !== current.is_active) {
+      changes.push({
+        field: 'Активность',
+        before: current.is_active ? 'Активно' : 'Неактивно',
+        after: isActive ? 'Активно' : 'Неактивно',
+      });
+    }
+  }
+  if (body.color !== undefined) {
+    const color = serviceDeskText(body.color).trim() || null;
+    if (color !== null && !/^#[0-9A-Fa-f]{6}$/.test(color)) {
+      throw new HttpError(422, 'Проверьте заполнение полей', {
+        color: 'Укажите цвет в формате #RRGGBB',
+      });
+    }
+    patch.color = color;
+    if (color !== current.color) {
+      changes.push({ field: 'Цвет', before: current.color ?? '—', after: color ?? '—' });
+    }
+  }
+  if (body.platform_id !== undefined) {
+    const platformId = serviceDeskText(body.platform_id).trim() || null;
+    patch.platformId = platformId;
+    if (platformId !== current.platform_id) {
+      changes.push({
+        field: 'Платформа',
+        before: platformTitle(current.platform_id),
+        after: platformTitle(platformId),
+      });
+    }
+  }
+  if (body.sort_order !== undefined) {
+    const sortOrder = Number.parseInt(serviceDeskText(body.sort_order), 10);
+    if (Number.isInteger(sortOrder) && sortOrder > 0) patch.sortOrder = sortOrder;
+  }
+
+  const updated = updateCatalogItem(kind, id, patch);
+  if (changes.length > 0) {
+    journalServiceDesk({
+      entity: `catalog:${kind}`,
+      entityId: id,
+      userId: actorUserId,
+      action: 'update',
+      description: `Изменено значение справочника «${updated.title}»`,
+      changes,
+    });
+  }
+  sendJson(res, 200, updated);
+}
+
+/** Название платформы по идентификатору: для журнала изменений. */
+function platformTitle(platformId) {
+  if (!platformId) return '—';
+  return getCatalogItem('platform', platformId)?.title ?? '—';
+}
+
+/** Новый порядок значений справочника: перетаскивание строк в настройках. */
+async function handleReorderServiceDeskCatalog(req, res, kind, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  if (!SD_CATALOG_KINDS.includes(kind)) throw new HttpError(404, 'Метод API не найден');
+  const body = await readJsonBody(req);
+  const ids = Array.isArray(body.ids) ? body.ids.map((id) => serviceDeskText(id)) : [];
+  if (ids.length === 0) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { ids: 'Передайте порядок значений' });
+  }
+  const items = reorderCatalogItems(kind, ids);
+  journalServiceDesk({
+    entity: `catalog:${kind}`,
+    userId: actorUserId,
+    action: 'reorder',
+    description: 'Изменён порядок отображения справочника',
+  });
+  sendJson(res, 200, { items });
+}
+
+/** Правка цели SLA: реакция (общая) или решение по типу заявки. */
+async function handleUpdateServiceDeskSlaGoal(req, res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateSlaHours(body.hours);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const current = listSlaGoals().find((goal) => goal.id === id);
+  if (!current) throw new HttpError(404, 'Цель SLA не найдена');
+  const updated = updateSlaGoal(id, validation.data);
+  journalServiceDesk({
+    entity: 'sla_goal',
+    entityId: id,
+    userId: actorUserId,
+    action: 'update',
+    description: 'Изменена цель SLA',
+    changes: [
+      {
+        field: current.scope === 'reaction' ? 'Цель реакции, ч' : 'Цель решения, ч',
+        before: String(current.hours),
+        after: String(updated.hours),
+      },
+    ],
+  });
+  sendJson(res, 200, updated);
+}
+
+/** Настройки SLA: порог риска нарушения. */
+async function handleUpdateServiceDeskSettings(req, res, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const changes = [];
+  if (body.risk_threshold !== undefined) {
+    const validation = validateRiskThreshold(body.risk_threshold);
+    if (!validation.ok) {
+      throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+    }
+    const before = slaRiskThreshold();
+    writeSetting(SD_SETTING_RISK_THRESHOLD, validation.data);
+    if (before !== validation.data) {
+      changes.push({
+        field: 'Порог риска нарушения',
+        before: `${Math.round(before * 100)}%`,
+        after: `${Math.round(validation.data * 100)}%`,
+      });
+    }
+  }
+  if (changes.length > 0) {
+    journalServiceDesk({
+      entity: 'settings',
+      userId: actorUserId,
+      action: 'update',
+      description: 'Изменены настройки SLA',
+      changes,
+    });
+  }
+  sendJson(res, 200, { risk_threshold: slaRiskThreshold() });
+}
+
+/** Исключения рабочего календаря. */
+function handleListServiceDeskCalendar(res) {
+  sendJson(res, 200, {
+    items: listCalendarExceptions(),
+    settings: {
+      workday: readSetting(SD_SETTING_WORKDAY),
+      weekdays: readSetting(SD_SETTING_WEEKDAYS),
+      timezone: readSetting('timezone'),
+    },
+  });
+}
+
+/** Добавление исключения календаря: один день — одна запись. */
+async function handleCreateServiceDeskCalendarException(req, res, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateCalendarException(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  if (findCalendarExceptionByDate(validation.data.date)) {
+    throw new HttpError(409, 'На эту дату уже есть исключение календаря');
+  }
+  const created = createCalendarException({ ...validation.data, source: 'Вручную' });
+  journalServiceDesk({
+    entity: 'calendar',
+    entityId: created.id,
+    userId: actorUserId,
+    action: 'create',
+    description: `Добавлено исключение календаря на ${created.date}`,
+  });
+  const recalculated = recalculateTicketsForCalendarChange();
+  sendJson(res, 201, { item: created, recalculated });
+}
+
+/** Правка исключения календаря. */
+async function handleUpdateServiceDeskCalendarException(req, res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const current = listCalendarExceptions().find((item) => item.id === id);
+  if (!current) throw new HttpError(404, 'Исключение календаря не найдено');
+  const body = await readJsonBody(req);
+  const validation = validateCalendarException({
+    date: body.date ?? current.date,
+    kind: body.kind ?? current.kind,
+    start_time: body.start_time ?? current.start_time,
+    end_time: body.end_time ?? current.end_time,
+    title: body.title ?? current.title,
+  });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const sameDate = findCalendarExceptionByDate(validation.data.date);
+  if (sameDate && sameDate.id !== id) {
+    throw new HttpError(409, 'На эту дату уже есть исключение календаря');
+  }
+  const updated = updateCalendarException(id, { ...validation.data, source: 'Вручную' });
+  const changes = [];
+  if (current.date !== updated.date) {
+    changes.push({ field: 'Дата', before: current.date, after: updated.date });
+  }
+  if (current.kind !== updated.kind) {
+    changes.push({
+      field: 'Тип дня',
+      before: current.kind === 'off' ? 'Нерабочий' : 'Рабочий',
+      after: updated.kind === 'off' ? 'Нерабочий' : 'Рабочий',
+    });
+  }
+  if (current.title !== updated.title) {
+    changes.push({ field: 'Название', before: current.title || '—', after: updated.title || '—' });
+  }
+  journalServiceDesk({
+    entity: 'calendar',
+    entityId: id,
+    userId: actorUserId,
+    action: 'update',
+    description: `Изменено исключение календаря на ${updated.date}`,
+    changes,
+  });
+  const recalculated = recalculateTicketsForCalendarChange();
+  sendJson(res, 200, { item: updated, recalculated });
+}
+
+/** Отмена исключения календаря. */
+function handleDeleteServiceDeskCalendarException(res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const current = listCalendarExceptions().find((item) => item.id === id);
+  if (!current) throw new HttpError(404, 'Исключение календаря не найдено');
+  deleteCalendarException(id);
+  journalServiceDesk({
+    entity: 'calendar',
+    entityId: id,
+    userId: actorUserId,
+    action: 'delete',
+    description: `Отменено исключение календаря на ${current.date}`,
+  });
+  const recalculated = recalculateTicketsForCalendarChange();
+  sendJson(res, 200, { ok: true, recalculated });
+}
+
+/** Журнал изменений справочников и календаря. */
+function handleServiceDeskJournal(url, res, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const limit = Number.parseInt(url.searchParams.get('limit') ?? '', 10);
+  sendJson(res, 200, { items: listServiceDeskJournal(Number.isInteger(limit) ? limit : 100) });
 }
 
 /**
@@ -2473,6 +2850,91 @@ export async function handleApiRequest(req, res, url) {
         decodeURIComponent(serviceDeskUserMatch[1]),
         sessionUser.id,
       );
+      return true;
+    }
+
+    // Справочники и настройки Service Desk.
+    if (SD_CATALOGS_PATTERN.test(pathname) && req.method === 'GET') {
+      handleListServiceDeskCatalogs(res);
+      return true;
+    }
+
+    const sdCatalogOrderMatch = SD_CATALOG_ORDER_PATTERN.exec(pathname);
+    if (sdCatalogOrderMatch && req.method === 'POST') {
+      await handleReorderServiceDeskCatalog(
+        req,
+        res,
+        decodeURIComponent(sdCatalogOrderMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdCatalogValuesMatch = SD_CATALOG_VALUES_PATTERN.exec(pathname);
+    if (sdCatalogValuesMatch && req.method === 'POST') {
+      await handleCreateServiceDeskCatalogValue(
+        req,
+        res,
+        decodeURIComponent(sdCatalogValuesMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdCatalogItemMatch = SD_CATALOG_ITEM_PATTERN.exec(pathname);
+    if (sdCatalogItemMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskCatalogValue(
+        req,
+        res,
+        decodeURIComponent(sdCatalogItemMatch[1]),
+        decodeURIComponent(sdCatalogItemMatch[2]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdSlaGoalMatch = SD_SLA_GOAL_PATTERN.exec(pathname);
+    if (sdSlaGoalMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskSlaGoal(
+        req,
+        res,
+        decodeURIComponent(sdSlaGoalMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    if (SD_SETTINGS_PATTERN.test(pathname) && req.method === 'PATCH') {
+      await handleUpdateServiceDeskSettings(req, res, sessionUser.id);
+      return true;
+    }
+
+    if (SD_CALENDAR_PATTERN.test(pathname)) {
+      if (req.method === 'GET') {
+        handleListServiceDeskCalendar(res);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateServiceDeskCalendarException(req, res, sessionUser.id);
+        return true;
+      }
+    }
+
+    const sdCalendarItemMatch = SD_CALENDAR_ITEM_PATTERN.exec(pathname);
+    if (sdCalendarItemMatch) {
+      const exceptionId = decodeURIComponent(sdCalendarItemMatch[1]);
+      if (req.method === 'PATCH') {
+        await handleUpdateServiceDeskCalendarException(req, res, exceptionId, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'DELETE') {
+        handleDeleteServiceDeskCalendarException(res, exceptionId, sessionUser.id);
+        return true;
+      }
+    }
+
+    if (SD_JOURNAL_PATTERN.test(pathname) && req.method === 'GET') {
+      handleServiceDeskJournal(url, res, sessionUser.id);
       return true;
     }
     if (pathname === '/api/clients' && req.method === 'GET') {

@@ -99,6 +99,9 @@ export function hasResponsibleSubtask(ticketId, userId) {
       'SELECT 1 AS ok FROM sd_subtasks WHERE ticket_id = ? AND responsible_user_id = ? LIMIT 1',
     )
     .get(ticketId, userId);
+  return Boolean(row);
+}
+
 /**
  * Видимость заявки — единственная точка проверки, используется списком,
  * канбаном, поиском, карточкой по ссылке, уведомлениями и «Моими задачами»:
@@ -176,7 +179,4 @@ export function canEditComment(userId, comment, ticket) {
 export function canConfirmClosure(userId, ticket) {
   if (!userId || !ticket) return false;
   return ticket.initiator_user_id === userId;
-}
-
-  return Boolean(row);
 }
