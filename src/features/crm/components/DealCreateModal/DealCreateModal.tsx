@@ -257,7 +257,7 @@ export function DealCreateModal({
   /** Вкладка «График» доступна с этапа «Коммерческое предложение» и позже. */
   const scheduleAvailable = dealScheduleAvailable(crmType, status);
 
-  /** Стоимость предмета лизинга редактируется только на этапе КП. */
+  /** Стоимость предмета лизинга: правится на КП и при пересмотре комитета. */
   const scheduleCostEditable = dealScheduleCostEditable(crmType, status);
 
   /** Предмет лизинга обязателен с этапа КП и позже, кроме «Проиграна». */
@@ -287,6 +287,11 @@ export function DealCreateModal({
     (lastCommittee?.status === 'approved' || lastCommittee?.status === 'approved_with_conditions');
   /** Поля карточки недоступны, пока комитет не принял решение. */
   const locked = committeeOnReview;
+  /**
+   * Статус заблокирован, пока комитет на рассмотрении и пока одобренная сделка
+   * ждёт перезапуска комитета: этап меняется только решением комитета.
+   */
+  const statusLocked = locked || committeeApproved;
   const [restarting, setRestarting] = useState(false);
   /** Диалог перезапуска: показывается, когда предмет лизинга не заполнен. */
   const [restartPrompt, setRestartPrompt] = useState(false);
@@ -1396,7 +1401,7 @@ export function DealCreateModal({
                 className="client-field__input"
                 value={status}
                 onChange={(event) => handleStatusChange(event.target.value)}
-                disabled={submitting || locked}
+                disabled={submitting || statusLocked}
                 aria-invalid={Boolean(errors.status)}
                 aria-describedby={errors.status ? 'deal-status-error' : undefined}
               >

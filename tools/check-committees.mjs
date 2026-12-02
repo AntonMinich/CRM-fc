@@ -1237,6 +1237,19 @@ try {
     `${blockedEdit.status} ${blockedEdit.payload?.error?.message}`,
   );
 
+  // Параметры графика (стоимость предмета лизинга) при этом доступны: их
+  // готовят к пересмотру комитета.
+  const costOnlyEdit = await api(ADMIN, 'PATCH', `/api/deals/${noItemDeal.payload.id}`, {
+    ...noItemBase,
+    status: 'auto-komitet',
+    lease_value: 20000,
+  });
+  check(
+    costOnlyEdit.status === 200 && costOnlyEdit.payload?.lease_value === 20000,
+    'Стоимость предмета лизинга правится при комитете на рассмотрении',
+    `статус ${costOnlyEdit.status}, стоимость ${costOnlyEdit.payload?.lease_value}`,
+  );
+
   // Перевод в «Проиграна» при комитете на рассмотрении остаётся разрешённым.
   const lossBase = { ...dealBase, title: 'Комитет и отказ' };
   const lossDeal = await api(ADMIN, 'POST', '/api/deals', { ...lossBase, status: 'auto-2' });

@@ -1779,9 +1779,9 @@ async function handleUpdateDeal(req, res, id, actorUserId = null) {
 
   // Перевод на этап «Комитет» возможен только при действующем графике.
   assertCommitteeStageAllowed(id, existing.crm_type, validation.data.status);
-  // Пока комитет на рассмотрении, сделка только для просмотра: исключение —
-  // перевод в «Проиграна».
-  assertCommitteeReviewLock(existing, validation.data.status);
+  // Пока комитет на рассмотрении, сделка только для просмотра: исключения —
+  // перевод в «Проиграна» и подготовка параметров графика к пересмотру.
+  assertCommitteeReviewLock(existing, validation.data.status, validation.data);
   // «Подготовка документов», «Отгрузка» и «Выиграна» — только после одобрения
   // комитета: без него переход отклоняется.
   assertCommitteeApprovalForMove(existing, validation.data.status);
@@ -1958,15 +1958,42 @@ function assertCommitteeStageAllowed(dealId, crmType, status) {
 /**
  * Комитет на рассмотрении: сделка доступна только для просмотра. Любые
  * изменения полей и этапа отклоняются; перевод в «Проиграна» остаётся
- * разрешённым.
+ * разрешённым. Исключение — параметры графика: стоимость предмета лизинга и
+ * условия можно подготовить к пересмотру комитета.
  */
-function assertCommitteeReviewLock(existing, nextStatus) {
+function assertCommitteeReviewLock(existing, nextStatus, data = null) {
   const stage = dealCommitteeStage(existing.crm_type);
   if (!stage || existing.status !== stage) return;
   if (nextStatus === dealLossStatus(existing.crm_type)) return;
   if (dealCommitteeOnReview(existing.id)) {
+    if (data && onlyScheduleFieldsChanged(existing, data)) return;
     throw new HttpError(409, 'Комитет ещё не принял решение: сделка доступна только для просмотра');
   }
+}
+
+/** Поля сделки, которые нельзя менять при комитете на рассмотрении. */
+const DEAL_LOCKED_FIELDS = [
+  'title',
+  'client_id',
+  'manager_user_id',
+  'status',
+  'comment',
+  'potential',
+  'supplier_id',
+  'channel_value_id',
+  'loss_reason_value_id',
+  'lease_item_mark_id',
+  'lease_item_model_id',
+  'lease_item_year',
+  'lease_item_mileage',
+  'lease_item_unknown',
+];
+
+/** Изменяются только параметры графика (стоимость, срок, ставка, аванс, НДС). */
+function onlyScheduleFieldsChanged(existing, data) {
+  return DEAL_LOCKED_FIELDS.every(
+    (field) => String(existing[field] ?? '') === String(data[field] ?? ''),
+  );
 }
 
 /**

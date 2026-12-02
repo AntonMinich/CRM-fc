@@ -112,11 +112,13 @@ export function dealScheduleAvailable(crmType: DealsCrmType, status: string): bo
 }
 
 /**
- * Стоимость предмета лизинга редактируется только на этапе «Коммерческое
- * предложение»; на последующих этапах поле графика только для чтения.
+ * Редактируется ли стоимость предмета лизинга: на этапе «Коммерческое
+ * предложение» и на этапе «Комитет» — при пересмотре комитета стоимость
+ * и график можно менять.
  */
 export function dealScheduleCostEditable(crmType: DealsCrmType, status: string): boolean {
-  return dealScheduleStageId(crmType) === status;
+  if (dealScheduleStageId(crmType) === status) return true;
+  return dealCommitteeStageId(crmType) === status;
 }
 
 /**
