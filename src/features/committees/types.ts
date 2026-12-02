@@ -209,3 +209,8 @@ export interface CommitteeDetails extends CommitteeSummary {
   /** Голос текущего пользователя: форма голосования предзаполняется им. */
   myVote: CommitteeVote | null;
 }
+
+/** Комитет сделки со сведениями о голосовании: вкладка «Комитет» карточки сделки. */
+export interface DealCommittee extends CommitteeSummary {
+  voters: CommitteeVoter[];
+}

@@ -525,6 +525,42 @@ try {
     `статус ${approvedDeal.payload?.status}`,
   );
 
+  // Решение комитета пишется в историю сделки от имени «Комитет», а не проголосовавшего.
+  const approvedHistory = await api(ADMIN, 'GET', `/api/deals/${deal.payload.id}/history`);
+  const committeeEntry = (approvedHistory.payload?.items ?? []).find(
+    (item) => item.action === 'committee_decision',
+  );
+  check(
+    Boolean(committeeEntry) &&
+      committeeEntry.user_full_name === 'Комитет' &&
+      committeeEntry.description.includes('Комитет принял решение: Одобрено') &&
+      committeeEntry.description.includes('Статус изменён: Комитет → Подготовка документов'),
+    'Решение комитета пишется в историю сделки от имени «Комитет»',
+    `${committeeEntry?.user_full_name} / ${committeeEntry?.description}`,
+  );
+
+  // Решение комитета не сбрасывает предмет лизинга.
+  check(
+    approvedDeal.payload?.lease_item_mark_id === 'veh-mark-byd' &&
+      approvedDeal.payload?.lease_item_model_id === 'veh-model-byd-song-plus' &&
+      approvedDeal.payload?.lease_item_year === 2020 &&
+      approvedDeal.payload?.lease_item_mileage === 30000,
+    'Решение комитета не сбрасывает предмет лизинга',
+    `${approvedDeal.payload?.lease_item_mark_id}/${approvedDeal.payload?.lease_item_model_id}`,
+  );
+
+  // Вкладка «Комитет» карточки сделки: комитеты сделки с голосами.
+  const dealCommittees = await api(ADMIN, 'GET', `/api/deals/${deal.payload.id}/committees`);
+  const firstDealCommittee = (dealCommittees.payload?.items ?? [])[0];
+  check(
+    dealCommittees.status === 200 &&
+      firstDealCommittee?.id === committee.id &&
+      (firstDealCommittee?.voters ?? []).length === 4 &&
+      (firstDealCommittee?.voters ?? []).every((voter) => voter.has_voted === true),
+    'Вкладка «Комитет» отдаёт список комитетов сделки с голосами',
+    `${(dealCommittees.payload?.items ?? []).length} комитетов, ${(firstDealCommittee?.voters ?? []).length} голосующих`,
+  );
+
   // После принятого итога закрываются все задачи комитета.
   const closedTasks = await api(ADMIN, 'GET', `/api/tasks?responsible=${dikanId}`);
   const closedTask = (closedTasks.payload?.items ?? []).find(
@@ -602,6 +638,27 @@ try {
       second.current.status === 'pending',
     'Повторный переход на этап создаёт новую запись комитета',
     `комитетов ${second.items.length}`,
+  );
+
+  // Прежний комитет сохраняется и виден на вкладке «Комитет» карточки сделки.
+  const afterReopenCommittees = await api(ADMIN, 'GET', `/api/deals/${deal.payload.id}/committees`);
+  check(
+    (afterReopenCommittees.payload?.items ?? []).length === 2 &&
+      (afterReopenCommittees.payload?.items ?? []).some((item) => item.id === committee.id),
+    'При возврате на «Комитет» прежний комитет сохраняется',
+    `${(afterReopenCommittees.payload?.items ?? []).length} комитетов`,
+  );
+
+  // Пока новый комитет не принял решение, переход дальше отклоняется.
+  const blockedMove = await api(ADMIN, 'PATCH', `/api/deals/${deal.payload.id}`, {
+    ...dealBase,
+    status: 'auto-3',
+  });
+  check(
+    blockedMove.status === 409 &&
+      blockedMove.payload?.error?.message === 'Комитет ещё не принял решение',
+    'Пока комитет не принял решение, переход на «Подготовку документов» отклонён',
+    `${blockedMove.status} ${blockedMove.payload?.error?.message}`,
   );
 
   await api(VOTER_1, 'POST', `/api/committees/${second.current.id}/vote`, { decision: 'rejected' });

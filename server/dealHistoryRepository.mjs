@@ -22,6 +22,12 @@ export const DEAL_HISTORY_MAX_PAGE_SIZE = 100;
 /** Пустое значение поля показывается прочерком. */
 export const EMPTY_HISTORY_VALUE = '—';
 
+/**
+ * Подписи системных действий без пользователя: решение комитета пишется от
+ * имени «Комитет», остальные системные записи — «Система».
+ */
+const SYSTEM_ACTOR_LABELS = { committee_decision: 'Комитет' };
+
 /** Неразрывный пробел: разделяет разряды и число с кодом валюты. */
 const NBSP = '\u00A0';
 
@@ -193,8 +199,10 @@ function toHistoryResponse(row) {
     id: row.id,
     action: row.action,
     description: row.description,
-    // Системные действия (без пользователя) подписываются «Система».
-    user_full_name: userName === '' ? 'Система' : userName,
+    // Системные действия без пользователя: решение комитета — «Комитет»,
+    // остальные — «Система».
+    user_full_name:
+      userName === '' ? SYSTEM_ACTOR_LABELS[row.action] ?? 'Система' : userName,
     created_at: row.created_at,
     changes,
   };

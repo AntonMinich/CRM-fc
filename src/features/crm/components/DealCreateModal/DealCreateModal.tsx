@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent as ReactMouseEvent, SyntheticEvent } from 'react';
+import { Link } from 'react-router-dom';
 
 import { fetchClient, fetchClients, fetchResponsibleUsers } from '../../../clients/api/clientsApi';
 import type { Client, LoadStatus, ResponsibleUser } from '../../../clients/types';
@@ -19,6 +20,13 @@ import { formatClientName, formatClientPhone } from '../../../clients/utils/clie
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import { InteractionsPanel } from '../../../interactions/components/InteractionsPanel/InteractionsPanel';
 import { DealHistoryPanel } from '../DealHistoryPanel/DealHistoryPanel';
+import { CommitteeVotesList } from '../../../committees/components/CommitteeCardModal/CommitteeVotesList';
+import { fetchDealCommittees } from '../../../committees/api/committeesApi';
+import {
+  committeeStatusTone,
+  formatCommitteeMoment,
+} from '../../../committees/utils/committeeDisplay';
+import type { DealCommittee } from '../../../committees/types';
 import {
   DealSchedulePanel,
   type DealSchedulesStatus,
@@ -166,9 +174,15 @@ export function DealCreateModal({
   const [createClientOpen, setCreateClientOpen] = useState(false);
   /** Вложенная карточка клиента. */
   const [editClientId, setEditClientId] = useState<string | null>(null);
-  /** Активная вкладка карточки: «Сделка», «Предмет лизинга», «График», «Документы», «Взаимодействия», «История». */
+  /** Активная вкладка карточки: «Сделка», «Предмет лизинга», «График», «Комитет», «Документы», «Взаимодействия», «История». */
   const [activeTab, setActiveTab] = useState<
-    'main' | 'leaseItem' | 'interactions' | 'history' | 'schedule' | 'documents'
+    | 'main'
+    | 'leaseItem'
+    | 'interactions'
+    | 'history'
+    | 'schedule'
+    | 'documents'
+    | 'committee'
   >('main');
   /** Число просроченных взаимодействий показывается в заголовке вкладки. */
   const [overdue, setOverdue] = useState(0);
@@ -204,6 +218,11 @@ export function DealCreateModal({
   const [contractNotice, setContractNotice] = useState<string | null>(null);
   /** Обновление журнала: смена значения перечитывает историю сделки. */
   const [historyReload, setHistoryReload] = useState(0);
+  /** Комитеты сделки: вкладка «Комитет» появляется после первого решения. */
+  const [dealCommittees, setDealCommittees] = useState<DealCommittee[]>([]);
+  const [committeesStatus, setCommitteesStatus] = useState<LoadStatus>('loading');
+  const [selectedCommitteeId, setSelectedCommitteeId] = useState<string | null>(null);
+  const [committeesReload, setCommitteesReload] = useState(0);
 
   const handleOverdueChange = useCallback((count: number) => setOverdue(count), []);
 
@@ -240,6 +259,15 @@ export function DealCreateModal({
 
   /** Предмет лизинга обязателен с этапа КП и позже, кроме «Проиграна». */
   const leaseItemRequired = dealLeaseItemRequired(crmType, status);
+
+  /** Вкладка «Комитет»: появляется, когда по сделке принято решение комитета. */
+  const hasCommitteeDecision = dealCommittees.some(
+    (committee) => committee.status !== 'pending',
+  );
+
+  /** Выбранный комитет: показывается его информация о голосовавших. */
+  const selectedCommittee =
+    dealCommittees.find((committee) => committee.id === selectedCommitteeId) ?? null;
 
   /** Модель принадлежит выбранной марке: проверка перед сохранением. */
   const modelBelongsToMark = useCallback(
@@ -753,6 +781,32 @@ export function DealCreateModal({
     return () => controller.abort();
   }, [open, savedDealId, documentsReload]);
 
+  // Комитеты сделки: вкладка «Комитет» появляется, когда есть принятое решение.
+  useEffect(() => {
+    if (!open || savedDealId === null) {
+      setDealCommittees([]);
+      setCommitteesStatus('ready');
+      setSelectedCommitteeId(null);
+      return;
+    }
+    const controller = new AbortController();
+    setCommitteesStatus('loading');
+    void (async () => {
+      try {
+        const list = await fetchDealCommittees(savedDealId, controller.signal);
+        if (controller.signal.aborted) return;
+        setDealCommittees(list);
+        setCommitteesStatus('ready');
+        setSelectedCommitteeId(list[0]?.id ?? null);
+      } catch {
+        if (controller.signal.aborted) return;
+        setDealCommittees([]);
+        setCommitteesStatus('error');
+      }
+    })();
+    return () => controller.abort();
+  }, [open, savedDealId, committeesReload]);
+
   /**
    * Формирование графика по сохранённым параметрам сделки: первый график
    * становится действующим, запись попадает в историю, канбан перечитывается.
@@ -843,7 +897,11 @@ export function DealCreateModal({
     } catch (error) {
       setSubmitting(false);
       if (error instanceof DealApiError && applyServerFieldErrors(error)) return;
-      setFormError('Не удалось сохранить сделку. Попробуйте ещё раз');
+      setFormError(
+        error instanceof DealApiError && error.message
+          ? error.message
+          : 'Не удалось сохранить сделку. Попробуйте ещё раз',
+      );
     }
   };
 
@@ -908,6 +966,20 @@ export function DealCreateModal({
               onClick={() => setActiveTab('schedule')}
             >
               График
+            </button>
+          ) : null}
+          {hasCommitteeDecision ? (
+            <button
+              type="button"
+              role="tab"
+              id="deal-tab-committee"
+              className={`client-tab${activeTab === 'committee' ? ' client-tab--active' : ''}`}
+              aria-selected={activeTab === 'committee'}
+              aria-controls="deal-panel-committee"
+              tabIndex={activeTab === 'committee' ? 0 : -1}
+              onClick={() => setActiveTab('committee')}
+            >
+              Комитет
             </button>
           ) : null}
           {savedDealId !== null ? (
@@ -1480,6 +1552,80 @@ export function DealCreateModal({
             onSetActive={(scheduleId) => void handleSetActiveSchedule(scheduleId)}
             onRetry={() => setSchedulesReload((token) => token + 1)}
           />
+        </div>
+
+        <div
+          className="client-form__fields client-form__fields--main"
+          role="tabpanel"
+          id="deal-panel-committee"
+          aria-labelledby="deal-tab-committee"
+          hidden={activeTab !== 'committee'}
+        >
+          {committeesStatus === 'loading' ? (
+            <p className="client-table-state">
+              <span className="client-spinner" aria-hidden="true" />
+              Загрузка…
+            </p>
+          ) : null}
+          {committeesStatus === 'error' ? (
+            <div className="client-table-state client-table-state--error">
+              <p className="client-table-state__text">Не удалось загрузить комитеты</p>
+              <button
+                type="button"
+                className="client-retry"
+                onClick={() => setCommitteesReload((token) => token + 1)}
+              >
+                Повторить
+              </button>
+            </div>
+          ) : null}
+          {committeesStatus === 'ready' && dealCommittees.length > 0 ? (
+            <>
+              <section className="committee-card__section client-field--span-6">
+                <h3 className="committee-card__heading">Комитеты сделки</h3>
+                <ul className="deal-committees__list">
+                  {dealCommittees.map((committee) => (
+                    <li key={committee.id}>
+                      <button
+                        type="button"
+                        className={`deal-committees__item${
+                          committee.id === selectedCommitteeId
+                            ? ' deal-committees__item--active'
+                            : ''
+                        }`}
+                        aria-pressed={committee.id === selectedCommitteeId}
+                        onClick={() => setSelectedCommitteeId(committee.id)}
+                      >
+                        <span className="deal-committees__title">{committee.title}</span>
+                        <span className="deal-committees__date">
+                          {formatCommitteeMoment(committee.createdAt)}
+                        </span>
+                        <span
+                          className={`committee-status ${committeeStatusTone(committee.status)}`}
+                        >
+                          {committee.statusLabel}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              {selectedCommittee ? (
+                <section className="committee-card__section client-field--span-6">
+                  <h3 className="committee-card__heading">Голосование</h3>
+                  <CommitteeVotesList voters={selectedCommittee.voters} />
+                  <div className="committee-card__actions">
+                    <Link
+                      className="deal-committees__link"
+                      to={`/committees?open=${encodeURIComponent(selectedCommittee.id)}`}
+                    >
+                      Открыть комитет
+                    </Link>
+                  </div>
+                </section>
+              ) : null}
+            </>
+          ) : null}
         </div>
 
         <div

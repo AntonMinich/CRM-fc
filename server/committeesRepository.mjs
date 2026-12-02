@@ -719,31 +719,37 @@ export function listCommittees(
  * Полная карточка комитета: снимок, состав голосующих с их голосами, итог,
  * чаты и журнал. Информация берётся из снимка, поэтому правки сделки её не меняют.
  */
+/**
+ * Место голосующего с его голосом: голос места — голос замещающего или самого
+ * участника (в том числе замещавшего раньше), поэтому результат голосования не
+ * теряется после окончания срока замены.
+ */
+function committeeVotersWithVotes(committee, votes = listCommitteeVotes(committee.id)) {
+  const byUser = new Map(votes.map((vote) => [vote.user_id, vote]));
+  return effectiveCommitteeVoters(committee).map((voter) => {
+    const vote =
+      byUser.get(voter.user_id) ??
+      byUser.get(voter.original_user_id) ??
+      committeeSubstituteIds(voter.original_user_id)
+        .map((id) => byUser.get(id))
+        .find(Boolean) ??
+      null;
+    return { ...voter, has_voted: Boolean(vote), vote };
+  });
+}
+
 export function getCommitteeById(id) {
   const committee = getCommitteeRow(id);
   if (!committee) return null;
 
   const votes = listCommitteeVotes(id);
   const snapshot = committee.snapshot ?? {};
-  const byUser = new Map(votes.map((vote) => [vote.user_id, vote]));
 
   return {
     ...committee,
     snapshot,
     votes,
-    // Место голосующего с учётом замен: голос места — это голос замещающего или
-    // самого участника (в том числе замещавшего раньше), поэтому результат
-    // голосования не теряется после окончания срока замены.
-    voters: effectiveCommitteeVoters(committee).map((voter) => {
-      const vote =
-        byUser.get(voter.user_id) ??
-        byUser.get(voter.original_user_id) ??
-        committeeSubstituteIds(voter.original_user_id)
-          .map((id) => byUser.get(id))
-          .find(Boolean) ??
-        null;
-      return { ...voter, has_voted: Boolean(vote), vote };
-    }),
+    voters: committeeVotersWithVotes(committee, votes),
     result_conditions: committeeResultConditions(votes),
     history: listCommitteeHistory(id),
     messages: {
@@ -751,6 +757,32 @@ export function getCommitteeById(id) {
       [COMMITTEE_CHAT_GENERAL]: listCommitteeMessages(id, COMMITTEE_CHAT_GENERAL),
     },
   };
+}
+
+/**
+ * Комитеты сделки: от новых к старым, с составом голосующих и их голосами.
+ * Нужны вкладке «Комитет» карточки сделки; снимок в ответ не попадает.
+ */
+export function listDealCommittees(dealId) {
+  const rows = getDb()
+    .prepare(`${COMMITTEE_SELECT} WHERE c.deal_id = ? ORDER BY c.created_at DESC, c.id DESC`)
+    .all(dealId);
+  return rows.map((row) => {
+    const committee = { ...toCommitteeResponse(row), snapshot: parseSnapshot(row.snapshot_json) };
+    const { snapshot, ...summary } = committee;
+    return { ...summary, voters: committeeVotersWithVotes(committee) };
+  });
+}
+
+/**
+ * Ждёт ли решения последний комитет сделки: пока итог не принят, переход на
+ * следующие этапы запрещён. Комитета у сделки нет — решения тоже нет.
+ */
+export function dealCommitteePending(dealId) {
+  const row = getDb()
+    .prepare(`${COMMITTEE_SELECT} WHERE c.deal_id = ? ORDER BY c.created_at DESC, c.id DESC LIMIT 1`)
+    .get(dealId);
+  return !row || row.status === COMMITTEE_STATUS_PENDING;
 }
 
 /**
@@ -1041,6 +1073,9 @@ function applyCommitteeResultToDeal(committee, result, { userId, decidedAt }) {
     : dealLossStatus(deal.crm_type);
 
   if (status && status !== deal.status) {
+    const resultLabel = COMMITTEE_STATUS_LABELS[result] ?? result;
+    const fromLabel = DEAL_STATUS_LABELS[deal.status] ?? deal.status;
+    const toLabel = DEAL_STATUS_LABELS[status] ?? status;
     updateDeal(
       deal.id,
       {
@@ -1059,8 +1094,23 @@ function applyCommitteeResultToDeal(committee, result, { userId, decidedAt }) {
         advance_date: deal.advance_date,
         vat_mode: deal.vat_mode,
         lease_value: deal.lease_value,
+        // Предмет лизинга решением комитета не сбрасывается.
+        lease_item_mark_id: deal.lease_item_mark_id,
+        lease_item_model_id: deal.lease_item_model_id,
+        lease_item_year: deal.lease_item_year,
+        lease_item_mileage: deal.lease_item_mileage,
       },
-      { userId },
+      {
+        // Запись в истории сделки — от имени «Комитет», а не проголосовавшего.
+        userId: null,
+        history: {
+          action: 'committee_decision',
+          description:
+            `Комитет принял решение: ${resultLabel}. ` +
+            `Статус изменён: ${fromLabel} → ${toLabel}` +
+            (approved ? '' : '. Причина: Комитет'),
+        },
+      },
     );
     insertCommitteeHistory(
       getDb(),

@@ -223,10 +223,12 @@ export function createDeal(data, { userId = null } = {}) {
  * журнал не создаётся; если изменений несколько — это одна запись с их списком.
  * @param {string} id
  * @param {object} data результат серверной валидации
- * @param {{ userId?: string|null }} [actor] автор действия для журнала
+ * @param {{ userId?: string|null, history?: { action: string, description: string }|null }} [actor]
+ *   автор действия для журнала; `history` заменяет стандартную запись (системное
+ *   действие, например решение комитета) с тем же блоком «было/стало»
  * @returns {object|null} обновлённая сделка или null, если запись не найдена
  */
-export function updateDeal(id, data, { userId = null } = {}) {
+export function updateDeal(id, data, { userId = null, history = null } = {}) {
   const db = getDb();
   const now = new Date().toISOString();
   // Состояние до изменений: из него берутся читаемые значения «было».
@@ -289,7 +291,21 @@ export function updateDeal(id, data, { userId = null } = {}) {
     }
 
     const changes = dealFieldChanges(before, after);
-    if (changes.length > 0) {
+    if (history) {
+      // Системное действие (решение комитета): автор — «Комитет», а не
+      // пользователь; блок «было/стало» заполняется как у смены статуса.
+      insertDealHistory(
+        db,
+        {
+          dealId: id,
+          userId: null,
+          action: history.action,
+          description: history.description,
+          changes,
+        },
+        now,
+      );
+    } else if (changes.length > 0) {
       insertDealHistory(
         db,
         {

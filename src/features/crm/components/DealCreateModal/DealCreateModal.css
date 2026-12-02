@@ -99,6 +99,59 @@
   gap: 12px var(--field-padding-x);
 }
 
+/* Вкладка «Комитет»: список комитетов сделки и переход в карточку комитета. */
+.deal-committees__list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deal-committees__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+  background-color: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.deal-committees__item:hover {
+  background-color: var(--nav-hover-bg);
+}
+
+.deal-committees__item--active {
+  border-color: var(--crm-tab-accent);
+}
+
+.deal-committees__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.deal-committees__date {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.deal-committees__link {
+  color: var(--crm-tab-accent);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 @media (max-width: 559px) {
   .client-form__fields--lease-item {
     grid-template-columns: 1fr;

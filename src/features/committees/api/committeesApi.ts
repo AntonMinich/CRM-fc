@@ -19,6 +19,7 @@ import type {
   CommitteeSummary,
   CommitteeVote,
   CommitteeVoter,
+  DealCommittee,
 } from '../types';
 
 const API_BASE = '/api';
@@ -360,6 +361,19 @@ interface CommitteeVoterDto {
   vote: CommitteeVoteDto | null;
 }
 
+function toVoter(voter: CommitteeVoterDto): CommitteeVoter {
+  return {
+    userId: voter.user_id,
+    fullName: voter.full_name,
+    originalUserId: voter.original_user_id ?? voter.user_id,
+    originalFullName: voter.original_full_name ?? voter.full_name,
+    substituted: voter.substituted === true,
+    substitutionId: voter.substitution_id ?? null,
+    hasVoted: voter.has_voted === true,
+    vote: voter.vote ? toVote(voter.vote) : null,
+  };
+}
+
 interface CommitteeDetailsDto extends CommitteeSummaryDto {
   snapshot: CommitteeSnapshotDto;
   votes: CommitteeVoteDto[];
@@ -376,16 +390,7 @@ interface CommitteeDetailsDto extends CommitteeSummaryDto {
 }
 
 function toDetails(dto: CommitteeDetailsDto): CommitteeDetails {
-  const voters: CommitteeVoter[] = (dto.voters ?? []).map((voter) => ({
-    userId: voter.user_id,
-    fullName: voter.full_name,
-    originalUserId: voter.original_user_id ?? voter.user_id,
-    originalFullName: voter.original_full_name ?? voter.full_name,
-    substituted: voter.substituted === true,
-    substitutionId: voter.substitution_id ?? null,
-    hasVoted: voter.has_voted === true,
-    vote: voter.vote ? toVote(voter.vote) : null,
-  }));
+  const voters: CommitteeVoter[] = (dto.voters ?? []).map(toVoter);
   return {
     ...toSummary(dto),
     snapshot: toSnapshot(dto.snapshot),
@@ -593,6 +598,29 @@ export async function fetchCommittee(id: string, signal?: AbortSignal): Promise<
     signal,
   });
   return toDetails(dto);
+}
+
+interface DealCommitteeDto extends CommitteeSummaryDto {
+  voters: CommitteeVoterDto[];
+}
+
+function toDealCommittee(dto: DealCommitteeDto): DealCommittee {
+  return {
+    ...toSummary(dto),
+    voters: (dto.voters ?? []).map(toVoter),
+  };
+}
+
+/** Комитеты сделки: вкладка «Комитет» карточки сделки, от новых к старым. */
+export async function fetchDealCommittees(
+  dealId: string,
+  signal?: AbortSignal,
+): Promise<DealCommittee[]> {
+  const dto = await request<{ items: DealCommitteeDto[] }>(
+    `/deals/${encodeURIComponent(dealId)}/committees`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toDealCommittee);
 }
 
 /** Голос участника: повторный голос заменяет прежний, пока итог не принят. */

@@ -230,6 +230,7 @@ import {
   createCommitteeMember,
   createCommitteeMessage,
   createCommitteeSubstitution,
+  dealCommitteePending,
   deleteCommitteeMember,
   deleteCommitteeSubstitution,
   findCommitteeMemberByUser,
@@ -242,6 +243,7 @@ import {
   listCommitteeMembers,
   listCommitteeSubstitutions,
   listCommitteeUnreadMessageIds,
+  listDealCommittees,
   markCommitteeMessagesRead,
   updateCommitteeMember,
   updateCommitteeSubstitution,
@@ -255,7 +257,7 @@ import {
   validateCommitteeSubstitutionPayload,
   validateCommitteeVotePayload,
 } from './committeesValidation.mjs';
-import { DEAL_DOCS_STAGE_TITLE, dealCommitteeStage, dealStatusByTitle } from './dealsColumns.mjs';
+import { DEAL_DOCS_STAGE_TITLE, DEAL_CRM_COLUMNS, dealCommitteeStage, dealLossStatus, dealStatusByTitle } from './dealsColumns.mjs';
 
 /** Ограничение размера тела запроса. */
 const MAX_BODY_BYTES = 64 * 1024;
@@ -300,6 +302,9 @@ const DEAL_ITEM_PATTERN = /^\/api\/deals\/([^/]+)$/;
 
 /** История изменений сделки: /api/deals/{id}/history. */
 const DEAL_HISTORY_PATTERN = /^\/api\/deals\/([^/]+)\/history$/;
+
+/** Вкладка «Комитет» карточки сделки: /api/deals/{id}/committees. */
+const DEAL_COMMITTEES_PATTERN = /^\/api\/deals\/([^/]+)\/committees$/;
 
 /** Графики лизинга сделки: список и формирование. */
 const DEAL_SCHEDULES_PATTERN = /^\/api\/deals\/([^/]+)\/schedules$/;
@@ -1574,6 +1579,16 @@ function handleDealHistory(url, res, id) {
   });
 }
 
+/**
+ * Вкладка «Комитет» карточки сделки: комитеты сделки (новые сверху) с голосами.
+ * Доступ тот же, что у карточки сделки: нет сделки — нет списка.
+ */
+function handleDealCommittees(res, dealId) {
+  const deal = getDealById(dealId);
+  if (!deal) throw new HttpError(404, 'Сделка не найдена');
+  sendJson(res, 200, { items: listDealCommittees(dealId) });
+}
+
 /** Проверенные параметры графика из сохранённой сделки: ошибки — 422. */
 function readDealScheduleParams(deal) {
   const fieldErrors = {};
@@ -1700,6 +1715,8 @@ async function handleUpdateDeal(req, res, id, actorUserId = null) {
 
   // Перевод на этап «Комитет» возможен только при действующем графике.
   assertCommitteeStageAllowed(id, existing.crm_type, validation.data.status);
+  // Пока комитет не принял решение, следующие этапы недоступны.
+  assertCommitteeDecisionForMove(existing, validation.data.status);
 
   const updated = updateDeal(id, validation.data, { userId: getCurrentUserId() });
   if (!updated) throw new HttpError(404, 'Сделка не найдена');
@@ -1866,6 +1883,25 @@ function assertCommitteeStageAllowed(dealId, crmType, status) {
   throw new HttpError(422, 'Проверьте заполнение полей', {
     status: 'Для этапа «Комитет» нужен действующий график',
   });
+}
+
+/**
+ * Переход дальше этапа «Комитет» возможен только после принятого итога: пока
+ * последний комитет сделки «На рассмотрении», следующий этап отклоняется.
+ * Возврат на прежние этапы и перевод в «Проиграна» вручную не ограничены.
+ */
+function assertCommitteeDecisionForMove(existing, nextStatus) {
+  const stage = dealCommitteeStage(existing.crm_type);
+  if (!stage || existing.status !== stage || nextStatus === stage) return;
+  const columns = DEAL_CRM_COLUMNS[existing.crm_type] ?? [];
+  const stageIndex = columns.indexOf(stage);
+  const nextIndex = columns.indexOf(nextStatus);
+  // Назад, на тот же этап или в «Проиграна» вручную — переход разрешён.
+  if (nextIndex < 0 || nextIndex <= stageIndex) return;
+  if (nextStatus === dealLossStatus(existing.crm_type)) return;
+  if (dealCommitteePending(existing.id)) {
+    throw new HttpError(409, 'Комитет ещё не принял решение');
+  }
 }
 
 /**
@@ -2447,6 +2483,12 @@ export async function handleApiRequest(req, res, url) {
     const dealHistoryMatch = DEAL_HISTORY_PATTERN.exec(pathname);
     if (dealHistoryMatch && req.method === 'GET') {
       handleDealHistory(url, res, decodeURIComponent(dealHistoryMatch[1]));
+      return true;
+    }
+
+    const dealCommitteesMatch = DEAL_COMMITTEES_PATTERN.exec(pathname);
+    if (dealCommitteesMatch && req.method === 'GET') {
+      handleDealCommittees(res, decodeURIComponent(dealCommitteesMatch[1]));
       return true;
     }
 

@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import { useAuth } from '../../../auth/AuthContext';
 import { CommitteeChat } from './CommitteeChat';
+import { CommitteeVotesList } from './CommitteeVotesList';
 import {
   dealSchedulePdfUrl,
   fetchDealScheduleDetails,
@@ -451,37 +452,7 @@ export function CommitteeCardModal({
 
             <section className="committee-card__section client-field--span-6">
               <h3 className="committee-card__heading">Голосование</h3>
-              <ul className="committee-card__votes">
-                {committee.voters.map((voter) => (
-                  <li className="committee-card__vote" key={voter.originalUserId}>
-                    <span className="committee-card__vote-name">
-                      {voter.fullName}
-                      {voter.substituted ? (
-                        <span className="committee-card__vote-substitution">
-                          {' '}
-                          замена: {voter.originalFullName}
-                        </span>
-                      ) : null}
-                    </span>
-                    {voter.vote ? (
-                      <span className="committee-card__vote-value">
-                        {voter.vote.decisionLabel}
-                        {voter.vote.conditionsLabels.length > 0
-                          ? `: ${voter.vote.conditionsLabels.join(', ')}`
-                          : ''}{' '}
-                        · {formatCommitteeMoment(voter.vote.updatedAt)}
-                      </span>
-                    ) : (
-                      <span className="committee-card__vote-value committee-card__vote-value--waiting">
-                        Не проголосовал
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {committee.voters.length === 0 ? (
-                <p className="client-table-state">Состав голосующих не задан</p>
-              ) : null}
+              <CommitteeVotesList voters={committee.voters} />
 
               {committee.access.canVote ? (
                 <div className="committee-card__voting">
