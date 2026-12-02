@@ -99,6 +99,16 @@ export async function fetchHomeInteractions(signal?: AbortSignal): Promise<HomeI
   return (await request<{ items: HomeInteraction[] }>('/home/interactions', signal)).items ?? [];
 }
 
+/** Блок «Взаимодействия»: все записи пользователя, кроме текущего дня. */
+export async function fetchHomeInteractionsOther(
+  signal?: AbortSignal,
+): Promise<HomeInteraction[]> {
+  return (
+    (await request<{ items: HomeInteraction[] }>('/home/interactions?scope=other', signal)).items ??
+    []
+  );
+}
+
 export async function fetchHomeDeals(signal?: AbortSignal): Promise<HomeDeal[]> {
   return (await request<{ items: HomeDeal[] }>('/home/deals', signal)).items ?? [];
 }

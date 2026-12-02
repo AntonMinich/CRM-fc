@@ -2506,7 +2506,8 @@ export async function handleApiRequest(req, res, url) {
     }
 
     if (pathname === '/api/home/interactions' && req.method === 'GET') {
-      sendJson(res, 200, { items: homeInteractions(sessionUser.id) });
+      const scope = url.searchParams.get('scope') === 'other' ? 'other' : 'today';
+      sendJson(res, 200, { items: homeInteractions(sessionUser.id, scope) });
       return true;
     }
 

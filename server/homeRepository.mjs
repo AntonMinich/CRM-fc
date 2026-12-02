@@ -49,17 +49,23 @@ export function homeCommittees(userId, now = Date.now()) {
   return { visible: true, items: listPendingCommitteesForUser(userId) };
 }
 
-/** Блок «Взаимодействия на сегодня»: назначенные на текущую дату, по времени. */
-export function homeInteractions(userId, now = Date.now()) {
+/**
+ * Блоки «Взаимодействия на сегодня» и «Взаимодействия»: назначенные записи
+ * пользователя. `scope` = 'today' — только текущая дата, 'other' — все остальные.
+ */
+export function homeInteractions(userId, scope = 'today', now = Date.now()) {
   if (!userId) return [];
   const day = dayKey(now);
   const page = listAllInteractions(
-    { status: 'all', responsible: [userId], dateFrom: day, dateTo: day, page: 1, pageSize: 200 },
+    { status: 'all', responsible: [userId], page: 1, pageSize: 200 },
     { currentUserId: userId },
   );
   return page.items
     .filter((item) => item.status !== 'cancelled')
-    .filter((item) => (item.planned_at ?? '').slice(0, 10) === day)
+    .filter((item) => {
+      const isToday = (item.planned_at ?? '').slice(0, 10) === day;
+      return scope === 'other' ? !isToday : isToday;
+    })
     .sort(
       (left, right) => Date.parse(left.planned_at ?? '') - Date.parse(right.planned_at ?? ''),
     )
