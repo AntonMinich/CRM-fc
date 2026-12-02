@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
+import { PlusIcon } from './panelIcons';
+import { RowActions } from './RowActions';
 import {
   ServiceDeskApiError,
   createServiceDeskDirection,
@@ -46,6 +48,10 @@ export function SettingsPanel() {
     { kind: 'direction' | 'template'; id: string; title: string } | null
   >(null);
   const confirmRef = useRef<HTMLDialogElement | null>(null);
+  /** Окно добавления шаблона: кнопка «+» в заголовке блока «Шаблоны». */
+  const [addTemplateOpen, setAddTemplateOpen] = useState(false);
+  const addRef = useRef<HTMLDialogElement | null>(null);
+  const addInputRef = useRef<HTMLInputElement | null>(null);
   /** Поле переименования шаблона: текст выделяется при входе в правку. */
   const renameRef = useRef<HTMLInputElement | null>(null);
   const [newTemplate, setNewTemplate] = useState('');
@@ -159,6 +165,18 @@ export function SettingsPanel() {
     input.setSelectionRange(end, end);
   }, [editingTemplateId]);
 
+  // Окно добавления шаблона: открытие, закрытие и фокус в поле названия.
+  useEffect(() => {
+    const dialog = addRef.current;
+    if (!dialog) return;
+    if (addTemplateOpen && !dialog.open) dialog.showModal();
+    if (!addTemplateOpen && dialog.open) dialog.close();
+  }, [addTemplateOpen]);
+
+  useEffect(() => {
+    if (addTemplateOpen) addInputRef.current?.focus();
+  }, [addTemplateOpen]);
+
   /** Перестановка направлений перетаскиванием. */
   const dropDirection = (targetId: string) => {
     const sourceId = dragDirectionId;
@@ -184,6 +202,7 @@ export function SettingsPanel() {
     void run(async () => {
       await createServiceDeskTemplate(selected.id, title);
       setNewTemplate('');
+      setAddTemplateOpen(false);
     }, 'Не удалось добавить шаблон');
   };
 
@@ -345,19 +364,14 @@ export function SettingsPanel() {
                 </span>
                 <span className="sd-settings__name">{direction.title}</span>
                 <span className="sd-settings__note">Шаблонов: {direction.templateCount}</span>
-                <span
-                  className={`sd-settings__badge sd-settings__badge--${
-                    direction.isActive ? 'active' : 'inactive'
-                  }`}
-                >
-                  {direction.isActive ? 'активный' : 'деактивировано'}
-                </span>
-                <span className="sd-settings__actions">
-                  <button
-                    type="button"
-                    className="dictionaries__button dictionaries__button--ghost"
-                    onClick={(event) => {
-                      event.stopPropagation();
+                {/* Клик по кнопкам не меняет выбранное направление. */}
+                <span onClick={(event) => event.stopPropagation()}>
+                  <RowActions
+                    isActive={direction.isActive}
+                    editLabel="Изменить"
+                    deleteLabel={`направление «${direction.title}»`}
+                    onToggle={() => toggleDirection(direction)}
+                    onEdit={() => {
                       setFormErrors({});
                       setForm({
                         id: direction.id,
@@ -366,38 +380,15 @@ export function SettingsPanel() {
                         icon: direction.icon,
                       });
                     }}
-                    disabled={busy}
-                  >
-                    Изменить
-                  </button>
-                  <button
-                    type="button"
-                    className="dictionaries__button dictionaries__button--ghost"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggleDirection(direction);
-                    }}
-                    disabled={busy}
-                  >
-                    {direction.isActive ? 'Деактивировать' : 'Активировать'}
-                  </button>
-                  <button
-                    type="button"
-                    className="sd-settings__remove"
-                    title="Удалить направление"
-                    aria-label={`Удалить направление: ${direction.title}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
+                    onDelete={() =>
                       setConfirmDelete({
                         kind: 'direction',
                         id: direction.id,
                         title: direction.title,
-                      });
-                    }}
+                      })
+                    }
                     disabled={busy}
-                  >
-                    ×
-                  </button>
+                  />
                 </span>
               </li>
             ))}
@@ -407,40 +398,26 @@ export function SettingsPanel() {
         <section className="sd-settings__column" aria-label="Шаблоны направления">
           <h3 className="sd-settings__heading">
             Шаблоны{selected ? `: ${selected.title}` : ''}
+            {selected ? (
+              <button
+                type="button"
+                className="sd-icon-button sd-icon-button--add"
+                title="Добавить шаблон"
+                aria-label="Добавить шаблон"
+                onClick={() => {
+                  setTemplateErrors({});
+                  setNewTemplate('');
+                  setAddTemplateOpen(true);
+                }}
+                disabled={busy}
+              >
+                <PlusIcon />
+              </button>
+            ) : null}
           </h3>
 
           {selected ? (
             <>
-              <div className="sd-settings__add">
-                <span
-                  className={`field-error-tip__control${
-                    templateErrors.title ? ' field-error-tip__control--invalid' : ''
-                  }`}
-                >
-                  <input
-                    className="dictionaries__input sd-settings__title-input"
-                    value={newTemplate}
-                    onChange={(event) => {
-                      setNewTemplate(event.target.value);
-                      setTemplateErrors({});
-                    }}
-                    placeholder="Новый шаблон"
-                    aria-label="Новый шаблон"
-                    maxLength={100}
-                    disabled={busy}
-                  />
-                  <FieldErrorTip message={templateErrors.title ?? null} />
-                </span>
-                <button
-                  type="button"
-                  className="dictionaries__button dictionaries__button--ghost"
-                  onClick={addTemplate}
-                  disabled={busy || newTemplate.trim() === ''}
-                >
-                  Добавить
-                </button>
-              </div>
-
               <ul className="sd-settings__list">
                 {templates.map((template) => (
                   <li
@@ -470,41 +447,25 @@ export function SettingsPanel() {
                           maxLength={100}
                           disabled={busy}
                         />
-                        {/* Кнопки той же ширины, что «Переименовать»: строка не «прыгает». */}
-                        <span className="sd-settings__actions">
-                          <button
-                            type="button"
-                            className="dictionaries__button"
-                            onClick={() => saveTemplateTitle(template.id ?? '')}
-                            disabled={busy}
-                          >
-                            Сохранить
-                          </button>
-                          <button
-                            type="button"
-                            className="dictionaries__button dictionaries__button--ghost"
-                            onClick={() => setEditingTemplateId(null)}
-                            disabled={busy}
-                          >
-                            Отмена
-                          </button>
-                          <button
-                            type="button"
-                            className="sd-settings__remove"
-                            title="Удалить шаблон"
-                            aria-label={`Удалить шаблон: ${template.title}`}
-                            onClick={() =>
-                              setConfirmDelete({
-                                kind: 'template',
-                                id: template.id ?? '',
-                                title: template.title,
-                              })
-                            }
-                            disabled={busy}
-                          >
-                            ×
-                          </button>
-                        </span>
+                        {/* В режиме правки — «Сохранить», «Отмена» и «Удалить» того же размера. */}
+                        <RowActions
+                          editing
+                          isActive={template.isActive}
+                          editLabel="Переименовать"
+                          deleteLabel={`шаблон «${template.title}»`}
+                          onToggle={() => toggleTemplate(template.id ?? '', template.isActive)}
+                          onEdit={() => undefined}
+                          onSave={() => saveTemplateTitle(template.id ?? '')}
+                          onCancel={() => setEditingTemplateId(null)}
+                          onDelete={() =>
+                            setConfirmDelete({
+                              kind: 'template',
+                              id: template.id ?? '',
+                              title: template.title,
+                            })
+                          }
+                          disabled={busy}
+                        />
                       </>
                     ) : (
                       <>
@@ -519,51 +480,25 @@ export function SettingsPanel() {
                           ⠿
                         </span>
                         <span className="sd-settings__name">{template.title}</span>
-                        <span
-                          className={`sd-settings__badge sd-settings__badge--${
-                            template.isActive ? 'active' : 'inactive'
-                          }`}
-                        >
-                          {template.isActive ? 'активный' : 'деактивировано'}
-                        </span>
-                        <span className="sd-settings__actions">
-                          <button
-                            type="button"
-                            className="dictionaries__button dictionaries__button--ghost"
-                            onClick={() => {
-                              setTemplateErrors({});
-                              setEditingTemplateId(template.id);
-                              setEditingTemplateTitle(template.title);
-                            }}
-                            disabled={busy}
-                          >
-                            Переименовать
-                          </button>
-                          <button
-                            type="button"
-                            className="dictionaries__button dictionaries__button--ghost"
-                            onClick={() => toggleTemplate(template.id ?? '', template.isActive)}
-                            disabled={busy}
-                          >
-                            {template.isActive ? 'Деактивировать' : 'Активировать'}
-                          </button>
-                          <button
-                            type="button"
-                            className="sd-settings__remove"
-                            title="Удалить шаблон"
-                            aria-label={`Удалить шаблон: ${template.title}`}
-                            onClick={() =>
-                              setConfirmDelete({
-                                kind: 'template',
-                                id: template.id ?? '',
-                                title: template.title,
-                              })
-                            }
-                            disabled={busy}
-                          >
-                            ×
-                          </button>
-                        </span>
+                        <RowActions
+                          isActive={template.isActive}
+                          editLabel="Переименовать"
+                          deleteLabel={`шаблон «${template.title}»`}
+                          onToggle={() => toggleTemplate(template.id ?? '', template.isActive)}
+                          onEdit={() => {
+                            setTemplateErrors({});
+                            setEditingTemplateId(template.id);
+                            setEditingTemplateTitle(template.title);
+                          }}
+                          onDelete={() =>
+                            setConfirmDelete({
+                              kind: 'template',
+                              id: template.id ?? '',
+                              title: template.title,
+                            })
+                          }
+                          disabled={busy}
+                        />
                       </>
                     )}
                   </li>
@@ -575,6 +510,60 @@ export function SettingsPanel() {
           )}
         </section>
       </div>
+
+      {/* Добавление шаблона — окно по центру экрана. */}
+      <dialog
+        ref={addRef}
+        className="client-modal sd-confirm"
+        aria-labelledby="sd-add-template-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          setAddTemplateOpen(false);
+        }}
+      >
+        <h2 className="client-modal__title" id="sd-add-template-title">
+          Новый шаблон
+        </h2>
+        <p className="sd-confirm__text">Направление: {selected?.title ?? ''}</p>
+        <span
+          className={`field-error-tip__control${
+            templateErrors.title ? ' field-error-tip__control--invalid' : ''
+          }`}
+        >
+          <input
+            ref={addInputRef}
+            className="dictionaries__input"
+            value={newTemplate}
+            onChange={(event) => {
+              setNewTemplate(event.target.value);
+              setTemplateErrors({});
+            }}
+            placeholder="Название шаблона"
+            aria-label="Название нового шаблона"
+            maxLength={100}
+            disabled={busy}
+          />
+          <FieldErrorTip message={templateErrors.title ?? null} />
+        </span>
+        <div className="client-form__actions">
+          <button
+            type="button"
+            className="client-button client-button--primary"
+            onClick={addTemplate}
+            disabled={busy || newTemplate.trim() === ''}
+          >
+            Добавить
+          </button>
+          <button
+            type="button"
+            className="client-button client-button--secondary"
+            onClick={() => setAddTemplateOpen(false)}
+            disabled={busy}
+          >
+            Отмена
+          </button>
+        </div>
+      </dialog>
 
       {/* Подтверждение удаления — окно по центру экрана. */}
       <dialog

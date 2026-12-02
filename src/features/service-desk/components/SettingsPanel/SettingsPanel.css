@@ -82,18 +82,63 @@
   color: var(--text-primary);
 }
 
-/* Кнопки строки направления: изменить, деактивировать и удалить — справа.
-   Ширина кнопок фиксирована: при смене подписи строка не «прыгает». */
-.sd-settings__actions {
+/* Кнопки-иконки строки: переключатель, правка и удаление — одного размера,
+   в стиле существующих иконок-кнопок проекта. */
+.sd-row-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   margin-left: auto;
 }
 
-.sd-settings__actions > .dictionaries__button {
-  min-width: 132px;
-  text-align: center;
+.sd-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.sd-icon-button:hover {
+  background-color: var(--nav-hover-bg);
+  color: var(--text-primary);
+}
+
+.sd-icon-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.sd-icon-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Переключатель активности: включено — зелёный, выключено — жёлтый. */
+.sd-icon-button--on {
+  color: #6ed39a;
+}
+
+.sd-icon-button--off {
+  color: #e0b164;
+}
+
+/* Удаление: при наведении красный. */
+.sd-icon-button--danger:hover {
+  background-color: rgba(192, 57, 43, 0.16);
+  color: #c0392b;
+}
+
+/* Кнопка «добавить шаблон» рядом с названием блока. */
+.sd-settings__heading .sd-icon-button--add {
+  margin-left: 6px;
+  vertical-align: middle;
 }
 
 /* Поле переименования шаблона занимает свободное место строки — как название. */
@@ -102,24 +147,12 @@
   min-width: 0;
 }
 
-.sd-settings__remove {
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: none;
-  color: var(--text-muted);
-  font-size: 16px;
-  line-height: 1;
-  cursor: pointer;
+/* Поле внутри обёртки со значком ошибки занимает всю ширину. */
+.field-error-tip__control > .dictionaries__input {
+  width: 100%;
 }
 
-.sd-settings__remove:hover {
-  border-color: #c0392b;
-  color: #c0392b;
-}
-
-/* Подтверждение удаления — окно по центру экрана. */
+/* Окно подтверждения удаления и добавления шаблона — по центру экрана. */
 .sd-confirm {
   max-width: 420px;
 }
@@ -217,30 +250,4 @@
 .sd-settings__note {
   font-size: 12px;
   color: var(--text-muted);
-}
-
-.sd-settings__badge {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(129, 137, 156, 0.16);
-  color: var(--text-muted);
-}
-
-/* Активное направление или шаблон — зелёный, деактивированное — жёлтый. */
-.sd-settings__badge--active {
-  background: rgba(46, 125, 79, 0.2);
-  color: #6ed39a;
-}
-
-.sd-settings__badge--inactive {
-  background: rgba(224, 177, 100, 0.2);
-  color: #e0b164;
-}
-
-.sd-settings__add {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
 }
