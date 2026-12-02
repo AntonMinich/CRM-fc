@@ -63,7 +63,9 @@ export function RowActions({
         <>
           <button
             type="button"
-            className={`sd-icon-button ${isActive ? 'sd-icon-button--on' : 'sd-icon-button--off'}`}
+            className={`sd-icon-button sd-icon-button--toggle ${
+              isActive ? 'sd-icon-button--on' : 'sd-icon-button--off'
+            }`}
             title={isActive ? 'Активно' : 'Неактивно'}
             aria-label={isActive ? 'Активно' : 'Неактивно'}
             aria-pressed={isActive}

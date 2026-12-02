@@ -365,7 +365,7 @@ export function SettingsPanel() {
                 <span className="sd-settings__name">{direction.title}</span>
                 <span className="sd-settings__note">Шаблонов: {direction.templateCount}</span>
                 {/* Клик по кнопкам не меняет выбранное направление. */}
-                <span onClick={(event) => event.stopPropagation()}>
+                <span className="sd-row-actions-wrap" onClick={(event) => event.stopPropagation()}>
                   <RowActions
                     isActive={direction.isActive}
                     editLabel="Изменить"

@@ -77,8 +77,8 @@ export function CrossIcon() {
 export function ToggleIcon({ on }: { on: boolean }) {
   return (
     <Svg>
-      <rect x="2.5" y="6" width="15" height="8" rx="4" />
-      <circle cx={on ? 13.5 : 6.5} cy="10" r="2.4" fill="currentColor" stroke="none" />
+      <rect x="1.5" y="5" width="17" height="10" rx="5" />
+      <circle cx={on ? 13.5 : 6.5} cy="10" r="3" fill="currentColor" stroke="none" />
     </Svg>
   );
 }

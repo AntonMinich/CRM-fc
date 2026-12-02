@@ -91,6 +91,12 @@
   margin-left: auto;
 }
 
+/* Обёртка над кнопками в строке направления: тоже прижимает их вправо. */
+.sd-row-actions-wrap {
+  display: flex;
+  margin-left: auto;
+}
+
 .sd-icon-button {
   display: inline-flex;
   align-items: center;
@@ -129,6 +135,12 @@
   color: #e0b164;
 }
 
+/* Переключатель крупнее остальных иконок: читается как тумблер. */
+.sd-icon-button--toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
 /* Удаление: при наведении красный. */
 .sd-icon-button--danger:hover {
   background-color: rgba(192, 57, 43, 0.16);
@@ -137,7 +149,6 @@
 
 /* Кнопка «добавить шаблон» рядом с названием блока. */
 .sd-settings__heading .sd-icon-button--add {
-  margin-left: 6px;
   vertical-align: middle;
 }
 
@@ -186,6 +197,11 @@
 }
 
 .sd-settings__heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* Одинаковая высота заголовков: списки блоков начинаются на одной линии. */
+  min-height: 28px;
   margin: 0 0 8px;
   font-size: 14px;
   font-weight: 600;
