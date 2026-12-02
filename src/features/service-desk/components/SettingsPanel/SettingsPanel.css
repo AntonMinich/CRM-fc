@@ -14,6 +14,19 @@
   min-width: 220px;
 }
 
+/* В форме направления название и описание занимают ровно половину строки каждый:
+   поле названия внутри обёртки со значком ошибки растягивается так же, как описание. */
+.sd-settings__form .sd-settings__half {
+  flex: 1 1 calc(50% - 8px);
+  min-width: 220px;
+}
+
+.sd-settings__form .sd-settings__half .dictionaries__input,
+.sd-settings__form .sd-settings__title-input {
+  width: 100%;
+  min-width: 0;
+}
+
 .sd-settings__top {
   display: flex;
   gap: 8px;
