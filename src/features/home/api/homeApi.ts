@@ -54,14 +54,6 @@ export interface HomeTask {
   committee_id: string | null;
 }
 
-/** Комитет в блоке «Комитеты». */
-export interface HomeCommittee {
-  id: string;
-  title: string;
-  initiator_full_name: string;
-  created_at: string;
-}
-
 /** Взаимодействие в блоке «Взаимодействия на сегодня». */
 export interface HomeInteraction {
   id: string;
@@ -82,19 +74,8 @@ export interface HomeDeal {
   changed_at: string;
 }
 
-/** Комитеты блока: `visible` — показывать ли блок (только участникам). */
-export interface HomeCommitteesPage {
-  visible: boolean;
-  items: HomeCommittee[];
-}
-
 export async function fetchHomeTasks(signal?: AbortSignal): Promise<HomeTask[]> {
   return (await request<{ items: HomeTask[] }>('/home/tasks', signal)).items ?? [];
-}
-
-export async function fetchHomeCommittees(signal?: AbortSignal): Promise<HomeCommitteesPage> {
-  const dto = await request<HomeCommitteesPage>('/home/committees', signal);
-  return { visible: dto.visible === true, items: dto.items ?? [] };
 }
 
 export async function fetchHomeInteractions(signal?: AbortSignal): Promise<HomeInteraction[]> {

@@ -18,12 +18,10 @@ import {
   TaskCardModal,
 } from '../../../tasks/components/TaskCardModal/TaskCardModal';
 import {
-  fetchHomeCommittees,
   fetchHomeDeals,
   fetchHomeInteractions,
   fetchHomeInteractionsOther,
   fetchHomeTasks,
-  type HomeCommittee,
   type HomeDeal,
   type HomeInteraction,
   type HomeTask,
@@ -56,8 +54,6 @@ export function HomePanel() {
   const { user } = useAuth();
   const [now, setNow] = useState(() => new Date());
   const [tasks, setTasks] = useState<HomeTask[]>([]);
-  const [committees, setCommittees] = useState<HomeCommittee[]>([]);
-  const [committeesVisible, setCommitteesVisible] = useState(false);
   const [interactions, setInteractions] = useState<HomeInteraction[]>([]);
   const [interactionsOther, setInteractionsOther] = useState<HomeInteraction[]>([]);
   const [deals, setDeals] = useState<HomeDeal[]>([]);
@@ -100,18 +96,14 @@ export function HomePanel() {
   /** Загрузка всех блоков: отбор по пользователю выполняется на сервере. */
   const reload = useCallback(
     async (signal?: AbortSignal) => {
-      const [taskList, committeePage, interactionList, interactionOtherList, dealList] =
-        await Promise.all([
-          fetchHomeTasks(signal).catch(() => []),
-          fetchHomeCommittees(signal).catch(() => ({ visible: false, items: [] })),
-          fetchHomeInteractions(signal).catch(() => []),
-          fetchHomeInteractionsOther(signal).catch(() => []),
-          hasCrmAccess ? fetchHomeDeals(signal).catch(() => []) : Promise.resolve([]),
-        ]);
+      const [taskList, interactionList, interactionOtherList, dealList] = await Promise.all([
+        fetchHomeTasks(signal).catch(() => []),
+        fetchHomeInteractions(signal).catch(() => []),
+        fetchHomeInteractionsOther(signal).catch(() => []),
+        hasCrmAccess ? fetchHomeDeals(signal).catch(() => []) : Promise.resolve([]),
+      ]);
       if (signal?.aborted) return;
       setTasks(taskList);
-      setCommitteesVisible(committeePage.visible);
-      setCommittees(committeePage.items);
       setInteractions(interactionList);
       setInteractionsOther(interactionOtherList);
       setDeals(dealList);
@@ -156,12 +148,12 @@ export function HomePanel() {
   }, []);
 
   // Последний блок растягивается на пустые места неполного последнего ряда.
-  const blockCount = 5 + (committeesVisible ? 1 : 0) + (hasCrmAccess ? 1 : 0);
+  const blockCount = 5 + (hasCrmAccess ? 1 : 0);
   const lastRowCount = blockCount % columns;
   const lastSpan = lastRowCount === 0 ? 1 : columns - lastRowCount + 1;
   const lastBlockStyle = lastSpan > 1 ? { gridColumn: `span ${lastSpan}` } : undefined;
-  // Последний показанный блок: сделки, иначе комитеты, иначе взаимодействия.
-  const lastBlock = hasCrmAccess ? 'deals' : committeesVisible ? 'committees' : 'interactionsOther';
+  // Последний показанный блок: сделки, иначе взаимодействия.
+  const lastBlock = hasCrmAccess ? 'deals' : 'interactionsOther';
 
   return (
     <div className="home">
@@ -282,38 +274,6 @@ export function HomePanel() {
             ) : null}
           </div>
         </section>
-
-        {committeesVisible ? (
-          <section
-            className="home-block"
-            aria-label="Комитеты"
-            style={lastBlock === 'committees' ? lastBlockStyle : undefined}
-          >
-            <h3 className="home-block__title">
-              <span className="home-block__name">Комитеты</span>
-              <span className="home-block__count">{committees.length} шт.</span>
-            </h3>
-            <div className="home-block__body">
-              {committees.map((committee) => (
-                <button
-                  type="button"
-                  className="home-row"
-                  key={committee.id}
-                  onClick={() => setCommitteeId(committee.id)}
-                >
-                  <span className="home-row__title">{committee.title}</span>
-                  <span className="home-row__meta">
-                    <span>Инициатор: {committee.initiator_full_name || '—'}</span>
-                    <span>{formatDateTime(committee.created_at)}</span>
-                  </span>
-                </button>
-              ))}
-              {loaded && committees.length === 0 ? (
-                <p className="home-block__empty">Нет комитетов, ожидающих вашего голоса</p>
-              ) : null}
-            </div>
-          </section>
-        ) : null}
 
         {hasCrmAccess ? (
           <section className="home-block" aria-label="Сделки без движения" style={lastBlockStyle}>
