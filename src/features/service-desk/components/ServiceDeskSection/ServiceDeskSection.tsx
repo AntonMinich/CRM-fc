@@ -13,7 +13,13 @@ import { SettingsPanel } from '../SettingsPanel/SettingsPanel';
 import { TicketsPanel } from '../TicketsPanel/TicketsPanel';
 import './ServiceDeskSection.css';
 
-type Tab = 'tickets' | 'settings';
+type Tab = 'tickets' | 'tasks' | 'settings';
+
+/**
+ * Задачи, созданные по заявкам Service Desk: на этом этапе таких задач нет,
+ * поэтому вкладка пустая и счётчик показывает 0.
+ */
+const SERVICE_DESK_TASKS_COUNT = 0;
 
 export function ServiceDeskSection() {
   const { user } = useAuth();
@@ -23,6 +29,7 @@ export function ServiceDeskSection() {
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'tickets', label: 'Заявки' },
+    { id: 'tasks', label: `Задачи (${SERVICE_DESK_TASKS_COUNT})` },
     ...(canSettings ? [{ id: 'settings' as Tab, label: 'Настройки Service Desk' }] : []),
   ];
 
@@ -47,6 +54,19 @@ export function ServiceDeskSection() {
       </div>
 
       {tab === 'tickets' ? <TicketsPanel /> : null}
+
+      {tab === 'tasks' ? (
+        <div
+          className="sd-section__tasks crm-view"
+          role="tabpanel"
+          id="sd-panel-tasks"
+          aria-labelledby="sd-tab-tasks"
+        >
+          {SERVICE_DESK_TASKS_COUNT === 0 ? (
+            <p className="client-table-state">Задач пока нет</p>
+          ) : null}
+        </div>
+      ) : null}
 
       {tab === 'settings' && canSettings ? (
         <div
