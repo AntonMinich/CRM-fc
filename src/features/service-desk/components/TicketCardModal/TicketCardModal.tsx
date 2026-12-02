@@ -11,7 +11,6 @@ import {
   fetchServiceDeskRequest,
   serviceDeskFileUrl,
 } from '../../api/serviceDeskApi';
-import { DirectionIcon } from '../../config/directionIcons';
 import type { ServiceDeskRequest } from '../../types';
 import { formatFileSize } from '../AttachmentsField/AttachmentsField';
 import '../../../clients/components/ClientForm/ClientForm.css';
@@ -102,12 +101,7 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
           <dl className="sd-card__facts">
             <div className="sd-card__fact">
               <dt>Направление</dt>
-              <dd>
-                <span className="sd-card__direction">
-                  <DirectionIcon icon={ticket.directionIcon} />
-                  {ticket.directionTitle}
-                </span>
-              </dd>
+              <dd>{ticket.directionTitle}</dd>
             </div>
             <div className="sd-card__fact">
               <dt>Инициатор</dt>
