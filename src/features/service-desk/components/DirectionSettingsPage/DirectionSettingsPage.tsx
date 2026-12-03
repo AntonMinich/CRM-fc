@@ -69,20 +69,24 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
     async (signal?: AbortSignal) => {
       setStatus('loading');
       try {
-        const [list, types] = await Promise.all([
-          fetchServiceDeskDirections({ settings: true }, signal),
-          fetchServiceDeskRequestTypes({ settings: true }, signal),
-        ]);
+        const list = await fetchServiceDeskDirections({ settings: true }, signal);
         if (signal?.aborted) return;
         const found = list.find((item) => item.id === directionId) ?? null;
         setDirection(found);
         if (found) setParams({ title: found.title, description: found.description, icon: found.icon });
-        setRequestTypes(types);
         setStatus('ready');
       } catch {
         if (signal?.aborted) return;
         setDirection(null);
         setStatus('error');
+        return;
+      }
+      // Справочник типов запросов грузится отдельно: его сбой не скрывает шаблоны.
+      try {
+        const types = await fetchServiceDeskRequestTypes({ settings: true }, signal);
+        if (!signal?.aborted) setRequestTypes(types);
+      } catch {
+        if (!signal?.aborted) setRequestTypes([]);
       }
     },
     [directionId],
