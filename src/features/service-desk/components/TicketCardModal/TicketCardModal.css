@@ -113,11 +113,45 @@
   color: var(--text-primary);
 }
 
-.sd-card__text {
+/* Описание заявки: подпись как у подписей плашки, текст — в отдельной карточке. */
+.sd-card__description {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* Одинаковые отступы сверху и снизу от карточки описания. */
+  margin: 24px 0;
+}
+
+.sd-card__description-title {
   margin: 0;
-  font-size: 14px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.sd-card__description-text {
+  margin: 0;
+  min-height: 96px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--clients-surface);
+  font-size: 15px;
+  line-height: 1.6;
   color: var(--text-primary);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* Пустое описание: серым курсивом. */
+.sd-card__description-text--empty {
+  font-style: italic;
+  color: var(--text-muted);
 }
 
 .sd-card__empty {

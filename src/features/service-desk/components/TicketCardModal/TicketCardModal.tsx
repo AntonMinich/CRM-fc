@@ -188,9 +188,15 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
             </label>
           ) : null}
 
-          <section className="sd-card__block">
-            <h3 className="sd-card__block-title">Описание</h3>
-            <p className="sd-card__text">{ticket.description}</p>
+          <section className="sd-card__description">
+            <h3 className="sd-card__description-title">Описание</h3>
+            <p
+              className={`sd-card__description-text${
+                ticket.description.trim() === '' ? ' sd-card__description-text--empty' : ''
+              }`}
+            >
+              {ticket.description.trim() === '' ? 'Описание не указано' : ticket.description}
+            </p>
           </section>
 
           <section className="sd-card__block">
