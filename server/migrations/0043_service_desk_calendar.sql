@@ -2,7 +2,7 @@
 -- Рабочий календарь Service Desk: настройки рабочего времени и исключения.
 -- Рабочие дни недели хранятся строкой ISO-номеров (1 — понедельник, 7 — воскресенье).
 
-CREATE TABLE IF NOT EXISTS sd_calendar_settings (
+CREATE TABLE IF NOT EXISTS sd_work_calendar_settings (
   id         INTEGER PRIMARY KEY CHECK (id = 1),
   workdays   TEXT NOT NULL DEFAULT '1,2,3,4,5',
   day_start  TEXT NOT NULL DEFAULT '09:00',
@@ -10,11 +10,11 @@ CREATE TABLE IF NOT EXISTS sd_calendar_settings (
   updated_at TEXT NOT NULL
 );
 
-INSERT INTO sd_calendar_settings (id, workdays, day_start, day_end, updated_at)
+INSERT INTO sd_work_calendar_settings (id, workdays, day_start, day_end, updated_at)
 VALUES (1, '1,2,3,4,5', '09:00', '18:00', '2026-01-01T00:00:00.000Z');
 
 -- Исключения календаря: выходной или рабочий день на конкретную дату.
-CREATE TABLE IF NOT EXISTS sd_calendar_exceptions (
+CREATE TABLE IF NOT EXISTS sd_work_calendar_exceptions (
   id         TEXT PRIMARY KEY,
   date       TEXT NOT NULL,
   kind       TEXT NOT NULL CHECK (kind IN ('holiday', 'workday')),
@@ -25,10 +25,10 @@ CREATE TABLE IF NOT EXISTS sd_calendar_exceptions (
   created_by TEXT
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_sd_calendar_exceptions_date ON sd_calendar_exceptions (date);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sd_work_calendar_exceptions_date ON sd_work_calendar_exceptions (date);
 
 -- Начальные системные записи: 2026 год.
-INSERT INTO sd_calendar_exceptions (id, date, kind, title, is_system, is_active, created_at) VALUES
+INSERT INTO sd_work_calendar_exceptions (id, date, kind, title, is_system, is_active, created_at) VALUES
   ('sd-cal-2026-0101', '2026-01-01', 'holiday', 'Новый год', 1, 1, '2026-01-01T00:00:00.000Z'),
   ('sd-cal-2026-0102', '2026-01-02', 'holiday', 'Новый год', 1, 1, '2026-01-01T00:00:00.000Z'),
   ('sd-cal-2026-0107', '2026-01-07', 'holiday', 'Рождество Христово (православное)', 1, 1, '2026-01-01T00:00:00.000Z'),
@@ -43,7 +43,7 @@ INSERT INTO sd_calendar_exceptions (id, date, kind, title, is_system, is_active,
   ('sd-cal-2026-1225', '2026-12-25', 'holiday', 'Рождество Христово (католическое)', 1, 1, '2026-01-01T00:00:00.000Z');
 
 -- Начальные системные записи: 2027 год.
-INSERT INTO sd_calendar_exceptions (id, date, kind, title, is_system, is_active, created_at) VALUES
+INSERT INTO sd_work_calendar_exceptions (id, date, kind, title, is_system, is_active, created_at) VALUES
   ('sd-cal-2027-0101', '2027-01-01', 'holiday', 'Новый год', 1, 1, '2026-01-01T00:00:00.000Z'),
   ('sd-cal-2027-0102', '2027-01-02', 'holiday', 'Новый год', 1, 1, '2026-01-01T00:00:00.000Z'),
   ('sd-cal-2027-0107', '2027-01-07', 'holiday', 'Рождество Христово (православное)', 1, 1, '2026-01-01T00:00:00.000Z'),

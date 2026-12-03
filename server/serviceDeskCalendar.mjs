@@ -65,7 +65,7 @@ function nextDate(date) {
 
 /** Настройки рабочего времени. */
 export function getCalendarSettings() {
-  const row = getDb().prepare('SELECT * FROM sd_calendar_settings WHERE id = 1').get();
+  const row = getDb().prepare('SELECT * FROM sd_work_calendar_settings WHERE id = 1').get();
   const workdays = String(row?.workdays ?? '1,2,3,4,5')
     .split(',')
     .map((part) => Number.parseInt(part, 10))
@@ -82,7 +82,7 @@ export function getCalendarSettings() {
 export function updateCalendarSettings({ workdays, dayStart, dayEnd }, userId) {
   getDb()
     .prepare(
-      'UPDATE sd_calendar_settings SET workdays = ?, day_start = ?, day_end = ?, updated_at = ? WHERE id = 1',
+      'UPDATE sd_work_calendar_settings SET workdays = ?, day_start = ?, day_end = ?, updated_at = ? WHERE id = 1',
     )
     .run(workdays.join(','), dayStart, dayEnd, new Date().toISOString());
   insertDictionaryLog(getDb(), {
@@ -121,7 +121,7 @@ function generatedHolidays(year) {
 /** Исключения года: заданные записи и сгенерированные праздники. */
 export function listCalendarExceptions(year) {
   const stored = getDb()
-    .prepare('SELECT * FROM sd_calendar_exceptions WHERE date LIKE ? ORDER BY date, id')
+    .prepare('SELECT * FROM sd_work_calendar_exceptions WHERE date LIKE ? ORDER BY date, id')
     .all(`${year}-%`)
     .map((row) => toException(row));
   const generated = generatedHolidays(year).map((row) => toException(row, true));
@@ -256,13 +256,13 @@ export function createCalendarExceptions({ dates, kind, title }, userId) {
   const db = getDb();
   const now = new Date().toISOString();
   for (const date of dates) {
-    if (db.prepare('SELECT id FROM sd_calendar_exceptions WHERE date = ?').get(date)) {
+    if (db.prepare('SELECT id FROM sd_work_calendar_exceptions WHERE date = ?').get(date)) {
       return { status: 'duplicate', date };
     }
   }
   for (const date of dates) {
     db.prepare(
-      `INSERT INTO sd_calendar_exceptions (id, date, kind, title, is_system, is_active, created_at, created_by)
+      `INSERT INTO sd_work_calendar_exceptions (id, date, kind, title, is_system, is_active, created_at, created_by)
        VALUES (?, ?, ?, ?, 0, 1, ?, ?)`,
     ).run(randomUUID(), date, kind, title, now, userId ?? null);
   }
@@ -277,10 +277,10 @@ export function createCalendarExceptions({ dates, kind, title }, userId) {
 
 /** Правка исключения: название, тип, признак «учитывать». */
 export function updateCalendarException(id, patch, userId) {
-  const current = getDb().prepare('SELECT * FROM sd_calendar_exceptions WHERE id = ?').get(id);
+  const current = getDb().prepare('SELECT * FROM sd_work_calendar_exceptions WHERE id = ?').get(id);
   if (!current) return { status: 'not_found' };
   getDb()
-    .prepare('UPDATE sd_calendar_exceptions SET kind = ?, title = ?, is_active = ? WHERE id = ?')
+    .prepare('UPDATE sd_work_calendar_exceptions SET kind = ?, title = ?, is_active = ? WHERE id = ?')
     .run(
       patch.kind ?? current.kind,
       patch.title ?? current.title,
@@ -299,9 +299,9 @@ export function updateCalendarException(id, patch, userId) {
 
 /** Удаление исключения. */
 export function deleteCalendarException(id, userId) {
-  const current = getDb().prepare('SELECT * FROM sd_calendar_exceptions WHERE id = ?').get(id);
+  const current = getDb().prepare('SELECT * FROM sd_work_calendar_exceptions WHERE id = ?').get(id);
   if (!current) return { status: 'not_found' };
-  getDb().prepare('DELETE FROM sd_calendar_exceptions WHERE id = ?').run(id);
+  getDb().prepare('DELETE FROM sd_work_calendar_exceptions WHERE id = ?').run(id);
   insertDictionaryLog(getDb(), {
     entity: 'calendar',
     entityId: id,

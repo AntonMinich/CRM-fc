@@ -805,8 +805,14 @@ function handleDeleteServiceDeskRequestType(res, id, actorUserId) {
 function handleGetServiceDeskCalendar(url, res, actorUserId) {
   assertServiceDeskSettings(actorUserId);
   const year = Number.parseInt(url.searchParams.get('year') ?? '', 10) || new Date().getFullYear();
+  const settings = getCalendarSettings();
   sendJson(res, 200, {
-    settings: getCalendarSettings(),
+    settings: {
+      workdays: settings.workdays.join(','),
+      day_start: settings.dayStart,
+      day_end: settings.dayEnd,
+      timezone: settings.timezone,
+    },
     year,
     seeded: calendarYearSeeded(year),
     items: listCalendarExceptions(year),
