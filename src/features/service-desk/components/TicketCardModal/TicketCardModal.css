@@ -211,6 +211,11 @@
   font-weight: 600;
 }
 
+/* Наблюдатели: небольшой отступ от поля «Исполнитель». */
+.sd-card__observers {
+  margin-top: 10px;
+}
+
 /* Значения сроков SLA в плашке. */
 .sd-card__sla-value {
   font-weight: 700;

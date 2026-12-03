@@ -146,6 +146,8 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
   const [statusComment, setStatusComment] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  /** Заявка, для которой уже выполнено автоназначение исполнителя. */
+  const autoAssignRef = useRef<string | null>(null);
 
   // Типы запроса для поля руководителя: только активные.
   useEffect(() => {
@@ -188,6 +190,18 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
   useEffect(() => {
     setActiveTab('main');
   }, [requestId]);
+
+  // Руководитель (Минич/Никитин): у заявки без исполнителя он берёт её
+  // в работу автоматически — поле «Исполнитель» подставляется им же.
+  useEffect(() => {
+    if (!requestId || !isManager || !user) return;
+    if (status !== 'ready' || !ticket || ticket.assigneeUserId) return;
+    if (autoAssignRef.current === requestId) return;
+    autoAssignRef.current = requestId;
+    void updateServiceDeskTicketAssignee(requestId, user.id)
+      .then((updated) => setTicket(updated))
+      .catch(() => undefined);
+  }, [requestId, isManager, user, status, ticket]);
 
   /** Варианты поля «Тип запроса»: активные типы и, при необходимости, текущий. */
   const typeOptions = useMemo(() => {
@@ -487,7 +501,7 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
 
               <label className="client-field sd-card__assignee" htmlFor="sd-card-assignee">
                 <span className="client-field__label">Исполнитель</span>
-                {canEdit ? (
+                {isManager ? (
                   <SearchSelect<ResponsibleUser>
                     id="sd-card-assignee"
                     value={
