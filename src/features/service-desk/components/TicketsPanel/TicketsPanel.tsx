@@ -23,7 +23,12 @@ const SEARCH_DELAY_MS = 300;
 
 type Status = 'loading' | 'ready' | 'error';
 
-export function TicketsPanel() {
+interface TicketsPanelProps {
+  /** Уведомление об изменении списка: счётчик вкладки «Заявки» обновляется. */
+  onChanged?: () => void;
+}
+
+export function TicketsPanel({ onChanged }: TicketsPanelProps) {
   const [directions, setDirections] = useState<ServiceDeskDirection[]>([]);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, SEARCH_DELAY_MS);
@@ -197,6 +202,7 @@ export function TicketsPanel() {
           setCreateOpen(false);
           setToast({ message: `Заявка ${ticket.numberLabel} создана`, version: Date.now() });
           reload();
+          onChanged?.();
         }}
       />
 

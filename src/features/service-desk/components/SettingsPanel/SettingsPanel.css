@@ -11,7 +11,7 @@
 }
 
 /* Меню всегда на месте: высота по содержимому, не больше видимой области;
-   при переполнении прокручивается внутри себя. */
+   при переполнении прокручивается внутри себя. Фон — как у блока «Типы запросов». */
 .sd-settings__menu {
   position: sticky;
   top: 0;
@@ -22,6 +22,10 @@
   flex: 0 0 200px;
   max-height: 100%;
   overflow-y: auto;
+  padding: 8px;
+  background-color: var(--clients-surface);
+  border: 1px solid var(--clients-surface-border);
+  border-radius: 12px;
 }
 
 .sd-settings__menu-item {

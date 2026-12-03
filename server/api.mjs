@@ -277,6 +277,7 @@ import {
   createRequest,
   createRequestType,
   createTemplate,
+  countNewRequests,
   deleteDirection,
   deleteRequestType,
   deleteTemplate,
@@ -409,6 +410,7 @@ const SD_REQUEST_TYPES_PATTERN = /^\/api\/service-desk\/request-types$/;
 const SD_REQUEST_TYPE_ORDER_PATTERN = /^\/api\/service-desk\/request-types\/order$/;
 const SD_REQUEST_TYPE_ITEM_PATTERN = /^\/api\/service-desk\/request-types\/([^/]+)$/;
 const SD_REQUESTS_PATTERN = /^\/api\/service-desk\/requests$/;
+const SD_REQUESTS_NEW_COUNT_PATTERN = /^\/api\/service-desk\/requests\/new-count$/;
 const SD_REQUEST_ITEM_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)$/;
 const SD_REQUEST_FILE_PATTERN = /^\/api\/service-desk\/files\/([^/]+)$/;
 
@@ -787,6 +789,11 @@ function handleListServiceDeskRequests(url, res, actorUserId) {
   const search = url.searchParams.get('search') ?? '';
   const direction = url.searchParams.get('direction') ?? 'all';
   sendJson(res, 200, { items: listRequests({ search, direction }, actorUserId) });
+}
+
+/** Число новых заявок, видимых пользователю: для счётчика вкладки. */
+function handleServiceDeskNewRequestsCount(res, actorUserId) {
+  sendJson(res, 200, { count: countNewRequests(actorUserId) });
 }
 
 /** Новая заявка: создаётся вместе с вложениями одной операцией. */
@@ -2888,6 +2895,11 @@ export async function handleApiRequest(req, res, url) {
         await handleCreateServiceDeskRequest(req, res, sessionUser.id);
         return true;
       }
+    }
+
+    if (SD_REQUESTS_NEW_COUNT_PATTERN.test(pathname) && req.method === 'GET') {
+      handleServiceDeskNewRequestsCount(res, sessionUser.id);
+      return true;
     }
 
     const sdRequestFileMatch = SD_REQUEST_FILE_PATTERN.exec(pathname);

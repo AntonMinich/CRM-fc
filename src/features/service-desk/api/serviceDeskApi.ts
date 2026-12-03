@@ -363,6 +363,12 @@ export async function fetchServiceDeskRequests(
   return (dto.items ?? []).map(toRequest);
 }
 
+/** Число новых заявок, видимых пользователю: статус «Новая». */
+export async function fetchServiceDeskNewRequestsCount(signal?: AbortSignal): Promise<number> {
+  const dto = await request<{ count: number }>('/service-desk/requests/new-count', { signal });
+  return dto.count ?? 0;
+}
+
 /** Новая заявка: направление, наименование, описание, инициатор и вложения. */
 export async function createServiceDeskRequest(
   payload: {

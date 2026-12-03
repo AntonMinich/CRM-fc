@@ -3,10 +3,11 @@
  * Настройки показываются только администратору раздела.
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../../auth/AuthContext';
+import { fetchServiceDeskNewRequestsCount } from '../../api/serviceDeskApi';
 import { isServiceDeskAdmin } from '../../config/access';
 // Вкладки оформлены тем же стилем, что и вкладки страницы CRM.
 import '../../../crm/components/CrmTabs/CrmTabs.css';
@@ -15,13 +16,7 @@ import { SettingsPanel } from '../SettingsPanel/SettingsPanel';
 import { TicketsPanel } from '../TicketsPanel/TicketsPanel';
 import './ServiceDeskSection.css';
 
-type Tab = 'tickets' | 'tasks' | 'settings';
-
-/**
- * Задачи, созданные по заявкам Service Desk: на этом этапе таких задач нет,
- * поэтому вкладка пустая и счётчик показывает 0.
- */
-const SERVICE_DESK_TASKS_COUNT = 0;
+type Tab = 'tickets' | 'settings';
 
 /** Маршрут страницы направления: «Настройки Service Desk» → направления. */
 const DIRECTION_ROUTE_PATTERN = /^\/service-desk\/directions\/([^/]+)$/;
@@ -36,6 +31,18 @@ export function ServiceDeskSection() {
   const directionMatch = DIRECTION_ROUTE_PATTERN.exec(location.pathname);
   const isDirectionRoute = directionMatch !== null;
   const [tab, setTab] = useState<Tab>(isDirectionRoute ? 'settings' : 'tickets');
+  /** Счётчик вкладки «Заявки»: неразобранные заявки со статусом «Новая». */
+  const [newCount, setNewCount] = useState(0);
+
+  const refreshNewCount = useCallback(() => {
+    void fetchServiceDeskNewRequestsCount()
+      .then(setNewCount)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    refreshNewCount();
+  }, [refreshNewCount]);
 
   // Прямая ссылка на страницу направления открывает подвкладку «Настройки».
   useEffect(() => {
@@ -49,8 +56,7 @@ export function ServiceDeskSection() {
   };
 
   const tabs: { id: Tab; label: string }[] = [
-    { id: 'tickets', label: 'Заявки' },
-    { id: 'tasks', label: `Задачи (${SERVICE_DESK_TASKS_COUNT})` },
+    { id: 'tickets', label: `Заявки (${newCount})` },
     ...(canSettings ? [{ id: 'settings' as Tab, label: 'Настройки Service Desk' }] : []),
   ];
 
@@ -74,20 +80,7 @@ export function ServiceDeskSection() {
         ))}
       </div>
 
-      {tab === 'tickets' ? <TicketsPanel /> : null}
-
-      {tab === 'tasks' ? (
-        <div
-          className="sd-section__tasks crm-view"
-          role="tabpanel"
-          id="sd-panel-tasks"
-          aria-labelledby="sd-tab-tasks"
-        >
-          {SERVICE_DESK_TASKS_COUNT === 0 ? (
-            <p className="client-table-state">Задач пока нет</p>
-          ) : null}
-        </div>
-      ) : null}
+      {tab === 'tickets' ? <TicketsPanel onChanged={refreshNewCount} /> : null}
 
       {tab === 'settings' && canSettings ? (
         <div

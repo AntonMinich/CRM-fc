@@ -645,6 +645,14 @@ export function listRequests({ search = '', direction = 'all' } = {}, user) {
     });
 }
 
+/** Число новых заявок, видимых пользователю: статус «Новая». */
+export function countNewRequests(user) {
+  return getDb()
+    .prepare('SELECT * FROM sd_requests WHERE status_code = ?')
+    .all(SD_STATUS_NEW)
+    .filter((row) => canViewTicket(user, row)).length;
+}
+
 /** Содержимое вложения: имя, тип и данные для отдачи файла. */
 export function getRequestFile(id) {
   const row = getDb()

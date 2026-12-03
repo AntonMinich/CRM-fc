@@ -12,8 +12,8 @@ import './SettingsPanel.css';
 type SubTab = 'requestTypes' | 'directions';
 
 const SUBTABS: { id: SubTab; label: string }[] = [
-  { id: 'requestTypes', label: 'Типы запросов' },
   { id: 'directions', label: 'Направления' },
+  { id: 'requestTypes', label: 'Типы запросов' },
 ];
 
 export function SettingsPanel() {
