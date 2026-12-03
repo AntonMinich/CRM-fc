@@ -153,6 +153,12 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
               <dt>Направление</dt>
               <dd>{ticket.directionTitle}</dd>
             </div>
+            {ticket.requestTypeTitle ? (
+              <div className="sd-card__fact">
+                <dt>Тип запроса</dt>
+                <dd>{ticket.requestTypeTitle}</dd>
+              </div>
+            ) : null}
             <div className="sd-card__fact">
               <dt>Инициатор</dt>
               <dd>{ticket.initiatorFullName}</dd>

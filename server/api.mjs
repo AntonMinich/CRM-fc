@@ -998,10 +998,8 @@ async function handleCreateServiceDeskRequest(req, res, actorUserId) {
       initiator_user_id: 'Пользователь не найден',
     });
   }
-  // Тип запроса задаёт только руководитель Service Desk.
-  const data = validation.data;
-  if (!isServiceDeskManager(actorUserId)) data.requestTypeId = null;
-  sendJson(res, 201, createRequest(data, actorUserId));
+  // Тип запроса система подставляет из выбранного шаблона (для всех пользователей).
+  sendJson(res, 201, createRequest(validation.data, actorUserId));
 }
 
 /** Карточка заявки: чужая заявка по прямой ссылке не открывается. */

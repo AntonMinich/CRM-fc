@@ -569,11 +569,13 @@ const REQUEST_SELECT = `
   SELECT r.*,
          d.title AS direction_title,
          d.icon AS direction_icon,
+         t.title AS request_type_title,
          u.last_name AS initiator_last_name,
          u.first_name AS initiator_first_name,
          u.middle_name AS initiator_middle_name
     FROM sd_requests r
     JOIN sd_directions d ON d.id = r.direction_id
+    LEFT JOIN sd_request_types t ON t.id = r.request_type_id
     JOIN users u ON u.id = r.initiator_user_id`;
 
 /** Номер заявки в читаемом виде: SD-0001. */
@@ -593,6 +595,7 @@ function toRequest(row, files = null) {
     direction_title: row.direction_title ?? '',
     direction_icon: row.direction_icon ?? 'info',
     request_type_id: row.request_type_id ?? null,
+    request_type_title: row.request_type_title ?? '',
     status_code: row.status_code,
     status_title: SD_STATUS_NEW_TITLE,
     initiator_user_id: row.initiator_user_id,

@@ -105,8 +105,9 @@ export interface ServiceDeskRequest {
   directionId: string;
   directionTitle: string;
   directionIcon: string;
-  /** Тип запроса: заполняют руководители Service Desk; иначе пусто. */
+  /** Тип запроса: подставляется системой из шаблона; иначе пусто. */
   requestTypeId: string | null;
+  requestTypeTitle: string;
   statusCode: string;
   statusTitle: string;
   initiatorUserId: string;
@@ -143,6 +144,7 @@ export interface ServiceDeskRequestDto {
   direction_title: string;
   direction_icon: string;
   request_type_id?: string | null;
+  request_type_title?: string;
   status_code: string;
   status_title: string;
   initiator_user_id: string;

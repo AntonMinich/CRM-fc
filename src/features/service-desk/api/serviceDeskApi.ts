@@ -144,6 +144,7 @@ function toRequest(dto: ServiceDeskRequestDto): ServiceDeskRequest {
     directionTitle: dto.direction_title ?? '',
     directionIcon: dto.direction_icon ?? 'info',
     requestTypeId: dto.request_type_id ?? null,
+    requestTypeTitle: dto.request_type_title ?? '',
     statusCode: dto.status_code,
     statusTitle: dto.status_title,
     initiatorUserId: dto.initiator_user_id,
