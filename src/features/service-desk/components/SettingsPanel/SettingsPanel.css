@@ -385,3 +385,35 @@
 .sd-type-templates__direction {
   color: var(--text-muted);
 }
+
+/* Строка шаблона в форме типа: название с переходом и корзина справа по центру. */
+.sd-type-templates__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sd-type-templates__row .sd-type-templates__link {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Кнопка «+» добавления шаблона в форме типа. */
+.sd-type-templates__add-button {
+  margin-top: 8px;
+}
+
+/* Форма добавления шаблона из типа запроса. */
+.sd-type-templates__add {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.sd-type-templates__add-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}

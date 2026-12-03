@@ -11,13 +11,16 @@ import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTi
 import {
   ServiceDeskApiError,
   createServiceDeskRequestType,
+  createServiceDeskTemplate,
   deleteServiceDeskRequestType,
+  deleteServiceDeskTemplate,
+  fetchServiceDeskDirections,
   fetchServiceDeskRequestTypes,
   reorderServiceDeskRequestTypes,
   updateServiceDeskRequestType,
 } from '../../api/serviceDeskApi';
-import type { ServiceDeskRequestType } from '../../types';
-import { PlusIcon } from '../SettingsPanel/panelIcons';
+import type { ServiceDeskDirection, ServiceDeskRequestType } from '../../types';
+import { PlusIcon, TrashIcon } from '../SettingsPanel/panelIcons';
 import { RowActions } from '../SettingsPanel/RowActions';
 
 type Status = 'loading' | 'ready' | 'error';
@@ -41,9 +44,19 @@ export function RequestTypesPanel() {
   const [form, setForm] = useState<TypeForm | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const formRef = useRef<HTMLDialogElement | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
+  /** Подтверждение удаления: тип запроса или шаблон. */
+  const [confirmDelete, setConfirmDelete] = useState<
+    { kind: 'type' | 'template'; id: string; title: string } | null
+  >(null);
   const confirmRef = useRef<HTMLDialogElement | null>(null);
   const [dragTypeId, setDragTypeId] = useState<string | null>(null);
+
+  /** Направления и добавление шаблона из формы типа. */
+  const [directions, setDirections] = useState<ServiceDeskDirection[]>([]);
+  const [addTemplateOpen, setAddTemplateOpen] = useState(false);
+  const [newTemplateDirection, setNewTemplateDirection] = useState('');
+  const [newTemplateTitle, setNewTemplateTitle] = useState('');
+  const [addTemplateError, setAddTemplateError] = useState<string | null>(null);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
     setStatus('loading');
@@ -62,6 +75,12 @@ export function RequestTypesPanel() {
   useEffect(() => {
     const controller = new AbortController();
     void reload(controller.signal);
+    // Направления нужны для добавления шаблона из формы типа.
+    void fetchServiceDeskDirections({ settings: true }, controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setDirections(list);
+      })
+      .catch(() => undefined);
     return () => controller.abort();
   }, [reload]);
 
@@ -102,14 +121,31 @@ export function RequestTypesPanel() {
     );
   };
 
-  /** Удаление типа: сервер повторно проверяет использование в шаблонах. */
+  /** Удаление типа или шаблона: сервер повторно проверяет использование. */
   const confirmRemove = () => {
     const target = confirmDelete;
     if (!target) return;
     void run(async () => {
-      await deleteServiceDeskRequestType(target.id);
+      if (target.kind === 'type') await deleteServiceDeskRequestType(target.id);
+      else await deleteServiceDeskTemplate(target.id);
       setConfirmDelete(null);
-    }, 'Не удалось удалить тип запроса');
+    }, target.kind === 'type' ? 'Не удалось удалить тип запроса' : 'Не удалось удалить шаблон');
+  };
+
+  /** Добавление шаблона в выбранном направлении с текущим типом запроса. */
+  const addTemplate = () => {
+    const directionId = newTemplateDirection;
+    const title = newTemplateTitle.trim();
+    if (directionId === '' || title === '') {
+      setAddTemplateError('Выберите направление и укажите название');
+      return;
+    }
+    setAddTemplateError(null);
+    void run(async () => {
+      await createServiceDeskTemplate(directionId, title, form?.id ?? null);
+      setNewTemplateTitle('');
+      setAddTemplateOpen(false);
+    }, 'Не удалось добавить шаблон');
   };
 
   // Окно типа запроса: открывается и закрывается вместе с формой.
@@ -169,6 +205,7 @@ export function RequestTypesPanel() {
             aria-label="Добавить тип запроса"
             onClick={() => {
               setFormErrors({});
+              setAddTemplateOpen(false);
               setForm({ id: null, title: '' });
             }}
             disabled={busy}
@@ -208,9 +245,10 @@ export function RequestTypesPanel() {
                   onToggle={() => toggleType(type)}
                   onEdit={() => {
                     setFormErrors({});
+                    setAddTemplateOpen(false);
                     setForm({ id: type.id, title: type.title });
                   }}
-                  onDelete={() => setConfirmDelete({ id: type.id, title: type.title })}
+                  onDelete={() => setConfirmDelete({ kind: 'type', id: type.id, title: type.title })}
                   deleteDisabled={type.templateCount > 0}
                   deleteTitle={IN_USE_HINT}
                   disabled={busy}
@@ -261,7 +299,7 @@ export function RequestTypesPanel() {
             {editingTemplates.length > 0 ? (
               <ul className="sd-type-templates__list">
                 {editingTemplates.map((template) => (
-                  <li key={template.id}>
+                  <li key={template.id} className="sd-type-templates__row">
                     <button
                       type="button"
                       className="sd-type-templates__link"
@@ -275,11 +313,103 @@ export function RequestTypesPanel() {
                         — {template.directionTitle}
                       </span>
                     </button>
+                    <button
+                      type="button"
+                      className="sd-icon-button sd-icon-button--danger"
+                      title="Удалить"
+                      aria-label={`Удалить шаблон «${template.title}»`}
+                      onClick={() =>
+                        setConfirmDelete({
+                          kind: 'template',
+                          id: template.id,
+                          title: template.title,
+                        })
+                      }
+                      disabled={busy}
+                    >
+                      <TrashIcon />
+                    </button>
                   </li>
                 ))}
               </ul>
             ) : (
               <p className="sd-confirm__text">Тип пока не используется в шаблонах</p>
+            )}
+
+            {addTemplateOpen ? (
+              <div className="sd-type-templates__add">
+                <label className="sd-template__field">
+                  <span className="sd-template__label">Направление</span>
+                  <select
+                    className="dictionaries__input sd-template__select"
+                    value={newTemplateDirection}
+                    onChange={(event) => setNewTemplateDirection(event.target.value)}
+                    aria-label="Направление"
+                    disabled={busy}
+                  >
+                    <option value="">Выберите направление</option>
+                    {directions.map((direction) => (
+                      <option key={direction.id} value={direction.id}>
+                        {direction.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="sd-template__field">
+                  <span className="sd-template__label">Название</span>
+                  <input
+                    className="dictionaries__input"
+                    value={newTemplateTitle}
+                    onChange={(event) => {
+                      setNewTemplateTitle(event.target.value);
+                      setAddTemplateError(null);
+                    }}
+                    placeholder="Название шаблона"
+                    aria-label="Название шаблона"
+                    maxLength={100}
+                    disabled={busy}
+                  />
+                </label>
+                {addTemplateError ? (
+                  <p className="dictionaries__error" role="alert">
+                    {addTemplateError}
+                  </p>
+                ) : null}
+                <div className="sd-type-templates__add-actions">
+                  <button
+                    type="button"
+                    className="client-button client-button--primary"
+                    onClick={addTemplate}
+                    disabled={busy}
+                  >
+                    Добавить
+                  </button>
+                  <button
+                    type="button"
+                    className="client-button client-button--secondary"
+                    onClick={() => setAddTemplateOpen(false)}
+                    disabled={busy}
+                  >
+                    Отмена
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="sd-icon-button sd-icon-button--add sd-type-templates__add-button"
+                title="Добавить шаблон"
+                aria-label="Добавить шаблон"
+                onClick={() => {
+                  setNewTemplateDirection('');
+                  setNewTemplateTitle('');
+                  setAddTemplateError(null);
+                  setAddTemplateOpen(true);
+                }}
+                disabled={busy}
+              >
+                <PlusIcon />
+              </button>
             )}
           </div>
         ) : null}
@@ -317,7 +447,11 @@ export function RequestTypesPanel() {
         <h2 className="client-modal__title" id="sd-request-type-confirm-title">
           Удаление
         </h2>
-        <p className="sd-confirm__text">Удалить тип запроса? Это действие нельзя отменить</p>
+        <p className="sd-confirm__text">
+          {confirmDelete?.kind === 'template'
+            ? `Удалить шаблон «${confirmDelete.title}»?`
+            : 'Удалить тип запроса? Это действие нельзя отменить'}
+        </p>
         <div className="client-form__actions">
           <button
             type="button"
