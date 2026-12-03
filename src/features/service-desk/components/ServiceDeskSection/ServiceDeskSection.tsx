@@ -11,15 +11,14 @@ import { fetchServiceDeskNewRequestsCount } from '../../api/serviceDeskApi';
 import { isServiceDeskAdmin } from '../../config/access';
 // Вкладки оформлены тем же стилем, что и вкладки страницы CRM.
 import '../../../crm/components/CrmTabs/CrmTabs.css';
-import { DirectionSettingsPage } from '../DirectionSettingsPage/DirectionSettingsPage';
 import { SettingsPanel } from '../SettingsPanel/SettingsPanel';
 import { TicketsPanel } from '../TicketsPanel/TicketsPanel';
 import './ServiceDeskSection.css';
 
 type Tab = 'tickets' | 'settings';
 
-/** Маршрут страницы направления: «Настройки Service Desk» → направления. */
-const DIRECTION_ROUTE_PATTERN = /^\/service-desk\/directions\/([^/]+)$/;
+/** Маршруты страниц внутри настроек: направление, тип запроса, календарь. */
+const SETTINGS_ROUTE_PATTERN = /^\/service-desk\/(?:directions\/[^/]+|request-types\/[^/]+|calendar)$/;
 
 export function ServiceDeskSection() {
   const { user } = useAuth();
@@ -27,10 +26,9 @@ export function ServiceDeskSection() {
   const canSettings = isServiceDeskAdmin(user?.id);
   const location = useLocation();
   const navigate = useNavigate();
-  /** Страница направления: открывается внутри настроек по прямому адресу. */
-  const directionMatch = DIRECTION_ROUTE_PATTERN.exec(location.pathname);
-  const isDirectionRoute = directionMatch !== null;
-  const [tab, setTab] = useState<Tab>(isDirectionRoute ? 'settings' : 'tickets');
+  /** Подстраница настроек: открывается по прямому адресу. */
+  const isSettingsRoute = SETTINGS_ROUTE_PATTERN.test(location.pathname);
+  const [tab, setTab] = useState<Tab>(isSettingsRoute ? 'settings' : 'tickets');
   /** Счётчик вкладки «Заявки»: неразобранные заявки со статусом «Новая». */
   const [newCount, setNewCount] = useState(0);
 
@@ -46,13 +44,13 @@ export function ServiceDeskSection() {
 
   // Прямая ссылка на страницу направления открывает подвкладку «Настройки».
   useEffect(() => {
-    if (isDirectionRoute) setTab('settings');
-  }, [isDirectionRoute]);
+    if (isSettingsRoute) setTab('settings');
+  }, [isSettingsRoute]);
 
-  /** Переключение вкладки: со страницы направления возвращаемся к списку. */
+  /** Переключение вкладки: со страницы настроек возвращаемся к списку. */
   const selectTab = (id: Tab) => {
     setTab(id);
-    if (isDirectionRoute) navigate('/service-desk');
+    if (isSettingsRoute) navigate('/service-desk');
   };
 
   const tabs: { id: Tab; label: string }[] = [
@@ -89,11 +87,7 @@ export function ServiceDeskSection() {
           id="sd-panel-settings"
           aria-labelledby="sd-tab-settings"
         >
-          {directionMatch ? (
-            <DirectionSettingsPage directionId={decodeURIComponent(directionMatch[1])} />
-          ) : (
-            <SettingsPanel />
-          )}
+          <SettingsPanel />
         </div>
       ) : null}
     </div>

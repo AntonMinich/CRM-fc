@@ -4,6 +4,9 @@
  */
 
 import type {
+  ServiceDeskCalendarDto,
+  ServiceDeskCalendarException,
+  ServiceDeskCalendarSettings,
   ServiceDeskDirection,
   ServiceDeskDirectionDto,
   ServiceDeskFile,
@@ -368,6 +371,101 @@ export async function fetchServiceDeskRequests(
 export async function fetchServiceDeskNewRequestsCount(signal?: AbortSignal): Promise<number> {
   const dto = await request<{ count: number }>('/service-desk/requests/new-count', { signal });
   return dto.count ?? 0;
+}
+
+/** Календарь года: настройки рабочего времени и исключения. */
+export async function fetchServiceDeskCalendar(
+  year: number,
+  signal?: AbortSignal,
+): Promise<{
+  settings: ServiceDeskCalendarSettings;
+  year: number;
+  seeded: boolean;
+  items: ServiceDeskCalendarException[];
+}> {
+  const dto = await request<ServiceDeskCalendarDto>(`/service-desk/calendar?year=${year}`, { signal });
+  return {
+    settings: {
+      workdays: String(dto.settings?.workdays ?? '')
+        .split(',')
+        .map((part) => Number.parseInt(part, 10))
+        .filter((n) => Number.isFinite(n)),
+      dayStart: dto.settings?.day_start ?? '09:00',
+      dayEnd: dto.settings?.day_end ?? '18:00',
+      timezone: dto.settings?.timezone ?? 'Europe/Minsk',
+    },
+    year: dto.year,
+    seeded: dto.seeded === true,
+    items: (dto.items ?? []).map((item) => ({
+      id: item.id,
+      date: item.date,
+      kind: item.kind === 'workday' ? 'workday' : 'holiday',
+      title: item.title,
+      isSystem: item.is_system === true,
+      isActive: item.is_active === true,
+      generated: item.generated === true,
+    })),
+  };
+}
+
+/** Сохранение настроек рабочего времени. */
+export async function updateServiceDeskCalendarSettings(
+  payload: { workdays: number[]; dayStart: string; dayEnd: string },
+  signal?: AbortSignal,
+): Promise<void> {
+  await request('/service-desk/calendar', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      workdays: payload.workdays,
+      day_start: payload.dayStart,
+      day_end: payload.dayEnd,
+    }),
+    signal,
+  });
+}
+
+/** Добавление исключений календаря (период — одна запись на день). */
+export async function createServiceDeskCalendarException(
+  payload: { dateFrom: string; dateTo: string; kind: 'holiday' | 'workday'; title: string },
+  signal?: AbortSignal,
+): Promise<void> {
+  await request('/service-desk/calendar/exceptions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      date_from: payload.dateFrom,
+      date_to: payload.dateTo,
+      kind: payload.kind,
+      title: payload.title,
+    }),
+    signal,
+  });
+}
+
+/** Правка исключения календаря. */
+export async function updateServiceDeskCalendarException(
+  id: string,
+  payload: { kind?: 'holiday' | 'workday'; title?: string; is_active?: boolean },
+  signal?: AbortSignal,
+): Promise<void> {
+  await request(`/service-desk/calendar/exceptions/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+/** Удаление исключения календаря. */
+export async function deleteServiceDeskCalendarException(
+  id: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await request(`/service-desk/calendar/exceptions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    signal,
+  });
 }
 
 /** Новая заявка: направление, наименование, описание, инициатор и вложения. */

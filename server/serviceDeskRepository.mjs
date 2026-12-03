@@ -549,7 +549,7 @@ export function reorderRequestTypes(ids, userId) {
 }
 
 /** Запись в журнал изменений справочников Service Desk. */
-function insertDictionaryLog(db, { entity, entityId = null, userId = null, action, description, changes = [] }) {
+export function insertDictionaryLog(db, { entity, entityId = null, userId = null, action, description, changes = [] }) {
   db.prepare(
     `INSERT INTO sd_dictionary_log (id, entity, entity_id, user_id, action, description, changes_json, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,

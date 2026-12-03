@@ -14,6 +14,67 @@ const MAX_REQUEST_TYPE_TITLE = 100;
 const MAX_REQUEST_TITLE = 200;
 const MAX_REQUEST_DESCRIPTION = 800;
 
+/** Рабочие дни недели: 1 — понедельник, 7 — воскресенье. */
+const WORKDAY_NUMBERS = [1, 2, 3, 4, 5, 6, 7];
+const TIME_PATTERN = /^\d{2}:\d{2}$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const CALENDAR_KINDS = ['holiday', 'workday'];
+
+/** Настройки рабочего времени: хотя бы один день, конец позже начала. */
+export function validateCalendarSettingsPayload(body) {
+  const fieldErrors = {};
+  const workdays = Array.isArray(body.workdays)
+    ? body.workdays
+        .map((value) => Number.parseInt(value, 10))
+        .filter((value) => WORKDAY_NUMBERS.includes(value))
+    : [];
+  if (workdays.length === 0) fieldErrors.workdays = 'Выберите хотя бы один рабочий день';
+  const dayStart = asText(body.day_start).trim();
+  const dayEnd = asText(body.day_end).trim();
+  if (!TIME_PATTERN.test(dayStart)) fieldErrors.day_start = 'Укажите время';
+  if (!TIME_PATTERN.test(dayEnd)) fieldErrors.day_end = 'Укажите время';
+  if (!fieldErrors.day_start && !fieldErrors.day_end && dayEnd <= dayStart) {
+    fieldErrors.day_end = 'Конец должен быть позже начала';
+  }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data: { workdays, dayStart, dayEnd } };
+}
+
+/** Новое исключение календаря: период, тип, название. */
+export function validateCalendarExceptionPayload(body) {
+  const fieldErrors = {};
+  const dateFrom = asText(body.date_from).trim();
+  const dateTo = asText(body.date_to).trim() || dateFrom;
+  if (!DATE_PATTERN.test(dateFrom)) fieldErrors.date_from = 'Укажите дату';
+  if (!DATE_PATTERN.test(dateTo)) fieldErrors.date_to = 'Укажите дату';
+  const kind = asText(body.kind).trim();
+  if (!CALENDAR_KINDS.includes(kind)) fieldErrors.kind = 'Выберите тип';
+  const title = asText(body.title).trim();
+  if (title === '') fieldErrors.title = 'Укажите название';
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  if (dateTo < dateFrom) return { ok: false, fieldErrors: { date_to: 'Конец раньше начала' } };
+  return { ok: true, data: { dateFrom, dateTo, kind, title } };
+}
+
+/** Правка исключения календаря. */
+export function validateCalendarExceptionPatch(body) {
+  const fieldErrors = {};
+  const data = {};
+  if (body.kind !== undefined) {
+    const kind = asText(body.kind).trim();
+    if (!CALENDAR_KINDS.includes(kind)) fieldErrors.kind = 'Выберите тип';
+    else data.kind = kind;
+  }
+  if (body.title !== undefined) {
+    const title = asText(body.title).trim();
+    if (title === '') fieldErrors.title = 'Укажите название';
+    else data.title = title;
+  }
+  if (body.is_active !== undefined) data.isActive = body.is_active === true;
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data };
+}
+
 /** Направление: название обязательно, уникальность проверяет вызывающая сторона. */
 export function validateDirectionPayload(body, { partial = false } = {}) {
   const fieldErrors = {};

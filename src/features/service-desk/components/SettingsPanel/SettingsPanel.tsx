@@ -4,7 +4,10 @@
  */
 
 import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 
+import { CalendarPage } from '../CalendarPage/CalendarPage';
+import { DirectionSettingsPage } from '../DirectionSettingsPage/DirectionSettingsPage';
 import { DirectionsPanel } from '../DirectionsPanel/DirectionsPanel';
 import { RequestTypesPanel } from '../RequestTypesPanel/RequestTypesPanel';
 import './SettingsPanel.css';
@@ -16,8 +19,33 @@ const SUBTABS: { id: SubTab; label: string }[] = [
   { id: 'requestTypes', label: 'Типы запросов' },
 ];
 
+/** Маршруты подстраниц настроек. */
+const DIRECTION_ROUTE = /^\/service-desk\/directions\/([^/]+)$/;
+const CALENDAR_ROUTE = /^\/service-desk\/calendar$/;
+
 export function SettingsPanel() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [subtab, setSubtab] = useState<SubTab>('directions');
+
+  const directionMatch = DIRECTION_ROUTE.exec(location.pathname);
+  const onCalendar = CALENDAR_ROUTE.test(location.pathname);
+  /** Активный пункт меню: подстраница определяет его сама. */
+  const activeSubtab: SubTab = directionMatch ? 'directions' : onCalendar ? 'requestTypes' : subtab;
+
+  const selectSubtab = (id: SubTab) => {
+    setSubtab(id);
+    if (directionMatch || onCalendar) navigate('/service-desk');
+  };
+
+  let content;
+  if (directionMatch) {
+    content = <DirectionSettingsPage directionId={decodeURIComponent(directionMatch[1])} />;
+  } else if (onCalendar) {
+    content = <CalendarPage />;
+  } else {
+    content = activeSubtab === 'requestTypes' ? <RequestTypesPanel /> : <DirectionsPanel />;
+  }
 
   return (
     <div className="sd-settings">
@@ -29,12 +57,12 @@ export function SettingsPanel() {
             role="tab"
             id={`sd-subtab-${item.id}`}
             className={`sd-settings__menu-item${
-              subtab === item.id ? ' sd-settings__menu-item--active' : ''
+              activeSubtab === item.id ? ' sd-settings__menu-item--active' : ''
             }`}
-            aria-selected={subtab === item.id}
+            aria-selected={activeSubtab === item.id}
             aria-controls={`sd-subpanel-${item.id}`}
-            tabIndex={subtab === item.id ? 0 : -1}
-            onClick={() => setSubtab(item.id)}
+            tabIndex={activeSubtab === item.id ? 0 : -1}
+            onClick={() => selectSubtab(item.id)}
           >
             {item.label}
           </button>
@@ -44,10 +72,10 @@ export function SettingsPanel() {
       <div
         className="sd-settings__content"
         role="tabpanel"
-        id={`sd-subpanel-${subtab}`}
-        aria-labelledby={`sd-subtab-${subtab}`}
+        id={`sd-subpanel-${activeSubtab}`}
+        aria-labelledby={`sd-subtab-${activeSubtab}`}
       >
-        {subtab === 'requestTypes' ? <RequestTypesPanel /> : <DirectionsPanel />}
+        {content}
       </div>
     </div>
   );

@@ -303,8 +303,21 @@ import {
   updateRequestType,
   updateTemplate,
 } from './serviceDeskRepository.mjs';
+import {
+  calendarYearSeeded,
+  createCalendarExceptions,
+  dateRange,
+  deleteCalendarException,
+  getCalendarSettings,
+  listCalendarExceptions,
+  updateCalendarException,
+  updateCalendarSettings,
+} from './serviceDeskCalendar.mjs';
 import { canManageDictionaries, canViewTicket, isServiceDeskManager } from './serviceDeskAccess.mjs';
 import {
+  validateCalendarExceptionPatch,
+  validateCalendarExceptionPayload,
+  validateCalendarSettingsPayload,
   validateDirectionPayload,
   validateRequestPayload,
   validateRequestTypePayload,
@@ -410,6 +423,9 @@ const SD_TEMPLATE_ITEM_PATTERN = /^\/api\/service-desk\/templates\/([^/]+)$/;
 const SD_REQUEST_TYPES_PATTERN = /^\/api\/service-desk\/request-types$/;
 const SD_REQUEST_TYPE_ORDER_PATTERN = /^\/api\/service-desk\/request-types\/order$/;
 const SD_REQUEST_TYPE_ITEM_PATTERN = /^\/api\/service-desk\/request-types\/([^/]+)$/;
+const SD_CALENDAR_PATTERN = /^\/api\/service-desk\/calendar$/;
+const SD_CALENDAR_EXCEPTIONS_PATTERN = /^\/api\/service-desk\/calendar\/exceptions$/;
+const SD_CALENDAR_EXCEPTION_ITEM_PATTERN = /^\/api\/service-desk\/calendar\/exceptions\/([^/]+)$/;
 const SD_REQUESTS_PATTERN = /^\/api\/service-desk\/requests$/;
 const SD_REQUESTS_NEW_COUNT_PATTERN = /^\/api\/service-desk\/requests\/new-count$/;
 const SD_REQUEST_ITEM_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)$/;
@@ -782,6 +798,66 @@ function handleDeleteServiceDeskRequestType(res, id, actorUserId) {
       { title: 'Нельзя удалить: используется в шаблонах. Можно деактивировать' },
     );
   }
+  sendJson(res, 200, { ok: true });
+}
+
+/** Рабочий календарь: настройки рабочего времени и исключения года. */
+function handleGetServiceDeskCalendar(url, res, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const year = Number.parseInt(url.searchParams.get('year') ?? '', 10) || new Date().getFullYear();
+  sendJson(res, 200, {
+    settings: getCalendarSettings(),
+    year,
+    seeded: calendarYearSeeded(year),
+    items: listCalendarExceptions(year),
+  });
+}
+
+/** Сохранение настроек рабочего времени. */
+async function handleUpdateServiceDeskCalendar(req, res, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateCalendarSettingsPayload(body);
+  if (!validation.ok) throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  sendJson(res, 200, updateCalendarSettings(validation.data, actorUserId));
+}
+
+/** Добавление исключений календаря (период — не больше 31 дня). */
+async function handleCreateServiceDeskCalendarException(req, res, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateCalendarExceptionPayload(body);
+  if (!validation.ok) throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  const dates = dateRange(validation.data.dateFrom, validation.data.dateTo);
+  if (dates.length > 31) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { date_to: 'Не более 31 дня за раз' });
+  }
+  const result = createCalendarExceptions(
+    { dates, kind: validation.data.kind, title: validation.data.title },
+    actorUserId,
+  );
+  if (result.status === 'duplicate') {
+    throw new HttpError(422, 'Проверьте заполнение полей', { date: 'На эту дату уже есть запись' });
+  }
+  sendJson(res, 201, { ok: true });
+}
+
+/** Правка исключения календаря. */
+async function handleUpdateServiceDeskCalendarException(req, res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateCalendarExceptionPatch(body);
+  if (!validation.ok) throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  const result = updateCalendarException(id, validation.data, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Запись не найдена');
+  sendJson(res, 200, { ok: true });
+}
+
+/** Удаление исключения календаря. */
+function handleDeleteServiceDeskCalendarException(res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const result = deleteCalendarException(id, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Запись не найдена');
   sendJson(res, 200, { ok: true });
 }
 
@@ -2827,6 +2903,42 @@ export async function handleApiRequest(req, res, url) {
       handleDeleteServiceDeskRequestType(
         res,
         decodeURIComponent(sdRequestTypeItemMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    // Service Desk: рабочий календарь.
+    if (SD_CALENDAR_PATTERN.test(pathname)) {
+      if (req.method === 'GET') {
+        handleGetServiceDeskCalendar(url, res, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'PATCH') {
+        await handleUpdateServiceDeskCalendar(req, res, sessionUser.id);
+        return true;
+      }
+    }
+
+    if (SD_CALENDAR_EXCEPTIONS_PATTERN.test(pathname) && req.method === 'POST') {
+      await handleCreateServiceDeskCalendarException(req, res, sessionUser.id);
+      return true;
+    }
+
+    const sdCalendarExceptionMatch = SD_CALENDAR_EXCEPTION_ITEM_PATTERN.exec(pathname);
+    if (sdCalendarExceptionMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskCalendarException(
+        req,
+        res,
+        decodeURIComponent(sdCalendarExceptionMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+    if (sdCalendarExceptionMatch && req.method === 'DELETE') {
+      handleDeleteServiceDeskCalendarException(
+        res,
+        decodeURIComponent(sdCalendarExceptionMatch[1]),
         sessionUser.id,
       );
       return true;

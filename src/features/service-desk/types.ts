@@ -156,3 +156,39 @@ export interface ServiceDeskRequestFilters {
   search: string;
   direction: string;
 }
+
+/** Настройки рабочего времени календаря. */
+export interface ServiceDeskCalendarSettings {
+  workdays: number[];
+  dayStart: string;
+  dayEnd: string;
+  timezone: string;
+}
+
+/** Исключение рабочего календаря. */
+export interface ServiceDeskCalendarException {
+  id: string;
+  date: string;
+  kind: 'holiday' | 'workday';
+  title: string;
+  isSystem: boolean;
+  isActive: boolean;
+  /** Сгенерировано правилом (не хранится в базе). */
+  generated: boolean;
+}
+
+/** Ответ сервера: календарь года. */
+export interface ServiceDeskCalendarDto {
+  settings: { workdays: string; day_start: string; day_end: string; timezone: string };
+  year: number;
+  seeded: boolean;
+  items: {
+    id: string;
+    date: string;
+    kind: string;
+    title: string;
+    is_system: boolean;
+    is_active: boolean;
+    generated: boolean;
+  }[];
+}
