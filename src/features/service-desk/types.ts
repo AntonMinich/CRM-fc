@@ -110,6 +110,15 @@ export interface ServiceDeskRequest {
   requestTypeTitle: string;
   statusCode: string;
   statusTitle: string;
+  statusRole: string | null;
+  statusSlaRunning: boolean;
+  /** Снимок SLA и плановые сроки; пусто — SLA не задан. */
+  slaReactionValue: number | null;
+  slaReactionUnit: string | null;
+  slaResolutionValue: number | null;
+  slaResolutionUnit: string | null;
+  reactionDueAt: string | null;
+  resolutionDueAt: string | null;
   initiatorUserId: string;
   initiatorFullName: string;
   createdAt: string;
@@ -147,6 +156,14 @@ export interface ServiceDeskRequestDto {
   request_type_title?: string;
   status_code: string;
   status_title: string;
+  status_role?: string | null;
+  status_sla_running?: boolean;
+  sla_reaction_value?: number | null;
+  sla_reaction_unit?: string | null;
+  sla_resolution_value?: number | null;
+  sla_resolution_unit?: string | null;
+  reaction_due_at?: string | null;
+  resolution_due_at?: string | null;
   initiator_user_id: string;
   initiator_full_name: string;
   created_at: string;

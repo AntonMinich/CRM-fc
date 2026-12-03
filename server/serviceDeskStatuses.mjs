@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { getDb } from './db.mjs';
+import { addWorkingTime } from './serviceDeskCalendar.mjs';
 import { insertDictionaryLog } from './serviceDeskRepository.mjs';
 
 /** Роли статуса. */
@@ -249,4 +250,45 @@ export function updateTypeSla(typeId, patch, userId) {
     description: 'Изменены SLA типа запроса',
   });
   return { status: 'ok', sla: getTypeSla(typeId) };
+}
+
+/** Снимок SLA и плановые сроки заявки по её типу и начальному статусу. */
+export function applyRequestSla(requestId) {
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM sd_requests WHERE id = ?').get(requestId);
+  if (!row || !row.request_type_id) return;
+  const type = db.prepare('SELECT * FROM sd_request_types WHERE id = ?').get(row.request_type_id);
+  if (!type) return;
+  const initial = listStatuses(row.request_type_id, { includeInactive: true }).find(
+    (status) => status.role === 'initial',
+  );
+  const reactionDue = type.reaction_value
+    ? addWorkingTime(
+        row.created_at,
+        type.reaction_value,
+        type.reaction_unit === 'days' ? 'days' : 'hours',
+      )
+    : null;
+  const resolutionDue = type.resolution_value
+    ? addWorkingTime(
+        row.created_at,
+        type.resolution_value,
+        type.resolution_unit === 'days' ? 'days' : 'hours',
+      )
+    : null;
+  db.prepare(
+    `UPDATE sd_requests
+        SET request_status_id = ?, sla_reaction_value = ?, sla_reaction_unit = ?,
+            sla_resolution_value = ?, sla_resolution_unit = ?, reaction_due_at = ?, resolution_due_at = ?
+      WHERE id = ?`,
+  ).run(
+    initial?.id ?? null,
+    type.reaction_value ?? null,
+    type.reaction_unit ?? null,
+    type.resolution_value ?? null,
+    type.resolution_unit ?? null,
+    reactionDue,
+    resolutionDue,
+    requestId,
+  );
 }

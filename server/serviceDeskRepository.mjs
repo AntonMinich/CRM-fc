@@ -570,12 +570,16 @@ const REQUEST_SELECT = `
          d.title AS direction_title,
          d.icon AS direction_icon,
          t.title AS request_type_title,
+         s.title AS status_title,
+         s.role AS status_role,
+         s.sla_running AS status_sla_running,
          u.last_name AS initiator_last_name,
          u.first_name AS initiator_first_name,
          u.middle_name AS initiator_middle_name
     FROM sd_requests r
     JOIN sd_directions d ON d.id = r.direction_id
     LEFT JOIN sd_request_types t ON t.id = r.request_type_id
+    LEFT JOIN sd_statuses s ON s.id = r.request_status_id
     JOIN users u ON u.id = r.initiator_user_id`;
 
 /** Номер заявки в читаемом виде: SD-0001. */
@@ -597,7 +601,18 @@ function toRequest(row, files = null) {
     request_type_id: row.request_type_id ?? null,
     request_type_title: row.request_type_title ?? '',
     status_code: row.status_code,
-    status_title: SD_STATUS_NEW_TITLE,
+    status_title: row.status_title ?? SD_STATUS_NEW_TITLE,
+    status_role: row.status_role ?? null,
+    status_sla_running:
+      row.status_sla_running === null || row.status_sla_running === undefined
+        ? true
+        : row.status_sla_running === 1,
+    sla_reaction_value: row.sla_reaction_value ?? null,
+    sla_reaction_unit: row.sla_reaction_unit ?? null,
+    sla_resolution_value: row.sla_resolution_value ?? null,
+    sla_resolution_unit: row.sla_resolution_unit ?? null,
+    reaction_due_at: row.reaction_due_at ?? null,
+    resolution_due_at: row.resolution_due_at ?? null,
     initiator_user_id: row.initiator_user_id,
     initiator_full_name: fullName(
       row.initiator_last_name,

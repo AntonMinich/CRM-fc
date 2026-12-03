@@ -190,3 +190,28 @@
 .sd-card__type {
   margin-bottom: 14px;
 }
+
+/* SLA заявки: сроки реакции и решения под плашкой данных. */
+.sd-card__sla {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: -4px 0 14px;
+  font-size: 13px;
+}
+
+.sd-card__sla-item {
+  color: var(--text-muted);
+}
+
+.sd-card__sla-item--soon {
+  color: #e0b164;
+}
+
+.sd-card__sla-item--overdue {
+  color: var(--error-text);
+}
+
+.sd-card__sla-label {
+  color: var(--text-muted);
+}

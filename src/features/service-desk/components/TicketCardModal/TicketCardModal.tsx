@@ -18,6 +18,7 @@ import {
 import { isServiceDeskManager } from '../../config/access';
 import type { ServiceDeskRequest, ServiceDeskRequestType } from '../../types';
 import { formatFileSize } from '../AttachmentsField/AttachmentsField';
+import { TicketSla } from './TicketSla';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './TicketCardModal.css';
 
@@ -168,6 +169,8 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
               <dd>{formatDateTime(ticket.createdAt)}</dd>
             </div>
           </dl>
+
+          <TicketSla ticket={ticket} />
 
           {isManager ? (
             <label className="client-field sd-card__type" htmlFor="sd-card-type">

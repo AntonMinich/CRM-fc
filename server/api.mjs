@@ -314,6 +314,7 @@ import {
   updateCalendarSettings,
 } from './serviceDeskCalendar.mjs';
 import {
+  applyRequestSla,
   createStatus,
   deleteStatus,
   getStatus,
@@ -999,7 +1000,10 @@ async function handleCreateServiceDeskRequest(req, res, actorUserId) {
     });
   }
   // Тип запроса система подставляет из выбранного шаблона (для всех пользователей).
-  sendJson(res, 201, createRequest(validation.data, actorUserId));
+  const ticket = createRequest(validation.data, actorUserId);
+  // Снимок SLA и плановые сроки из типа запроса.
+  applyRequestSla(ticket.id);
+  sendJson(res, 201, getRequest(ticket.id));
 }
 
 /** Карточка заявки: чужая заявка по прямой ссылке не открывается. */
