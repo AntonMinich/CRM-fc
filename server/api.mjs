@@ -970,9 +970,13 @@ function handleDeleteServiceDeskStatus(res, id, actorUserId) {
 /** Список заявок: состав строк определяет canViewTicket. */
 function handleListServiceDeskRequests(url, res, actorUserId) {
   const search = url.searchParams.get('search') ?? '';
-  const direction = url.searchParams.get('direction') ?? 'all';
-  const date = url.searchParams.get('date') ?? '';
-  sendJson(res, 200, { items: listRequests({ search, direction, date }, actorUserId) });
+  const directions = (url.searchParams.get('directions') ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const dateFrom = url.searchParams.get('dateFrom') ?? '';
+  const dateTo = url.searchParams.get('dateTo') ?? '';
+  sendJson(res, 200, { items: listRequests({ search, directions, dateFrom, dateTo }, actorUserId) });
 }
 
 /** Число новых заявок, видимых пользователю: для счётчика вкладки. */

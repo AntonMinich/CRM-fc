@@ -1,6 +1,7 @@
 /**
- * Страница «Заявки»: таблица с внутренней прокруткой, фильтр по направлению
- * и поиск по номеру и наименованию. Состав строк определяет сервер.
+ * Страница «Заявки»: таблица с внутренней прокруткой, отбор по нескольким
+ * направлениям, диапазону дат создания и поиск по номеру и наименованию.
+ * Состав строк определяет сервер.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -32,8 +33,9 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
   const [directions, setDirections] = useState<ServiceDeskDirection[]>([]);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, SEARCH_DELAY_MS);
-  const [direction, setDirection] = useState('all');
-  const [date, setDate] = useState('');
+  const [directionIds, setDirectionIds] = useState<string[]>([]);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [requests, setRequests] = useState<ServiceDeskRequest[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [createOpen, setCreateOpen] = useState(false);
@@ -44,9 +46,14 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
   const filters = useMemo(
-    () => ({ search: debouncedSearch.trim(), direction, date }),
-    [debouncedSearch, direction, date],
+    () => ({ search: debouncedSearch.trim(), directions: directionIds, dateFrom, dateTo }),
+    [debouncedSearch, directionIds, dateFrom, dateTo],
   );
+
+  /** Выбор/снятие направления в отборе. */
+  const toggleDirection = useCallback((id: string) => {
+    setDirectionIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }, []);
 
   // Список заявок: отбор выполняет сервер по функции видимости.
   useEffect(() => {
@@ -77,7 +84,15 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
     return () => controller.abort();
   }, []);
 
-  const hasActiveFilters = search.trim() !== '' || direction !== 'all' || date !== '';
+  const hasActiveFilters =
+    search.trim() !== '' || directionIds.length > 0 || dateFrom !== '' || dateTo !== '';
+
+  const directionLabel =
+    directionIds.length === 0
+      ? 'Все'
+      : directionIds.length === 1
+        ? (directions.find((item) => item.id === directionIds[0])?.title ?? 'Выбрано: 1')
+        : `Выбрано: ${directionIds.length}`;
 
   return (
     <div className="crm-view interactions-board sd-tickets">
@@ -86,31 +101,46 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
           Создать заявку
         </button>
 
-        <label className="interactions-board__field" htmlFor="sd-filter-direction">
+        <div className="interactions-board__field sd-tickets__multi">
           <span className="interactions-board__label">Направление</span>
-          <select
-            id="sd-filter-direction"
-            className="interactions-board__control"
-            value={direction}
-            onChange={(event) => setDirection(event.target.value)}
-          >
-            <option value="all">Все</option>
-            {directions.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.title}
-              </option>
-            ))}
-          </select>
-        </label>
+          <details className="sd-tickets__multi-dropdown">
+            <summary className="interactions-board__control sd-tickets__multi-summary">
+              {directionLabel}
+            </summary>
+            <div className="sd-tickets__multi-panel">
+              {directions.map((item) => (
+                <label key={item.id} className="sd-tickets__multi-item">
+                  <input
+                    type="checkbox"
+                    checked={directionIds.includes(item.id)}
+                    onChange={() => toggleDirection(item.id)}
+                  />
+                  <span>{item.title}</span>
+                </label>
+              ))}
+            </div>
+          </details>
+        </div>
 
-        <label className="interactions-board__field" htmlFor="sd-filter-date">
-          <span className="interactions-board__label">Дата</span>
+        <label className="interactions-board__field" htmlFor="sd-filter-date-from">
+          <span className="interactions-board__label">Дата с</span>
           <input
-            id="sd-filter-date"
+            id="sd-filter-date-from"
             className="interactions-board__control"
             type="date"
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
+            value={dateFrom}
+            onChange={(event) => setDateFrom(event.target.value)}
+          />
+        </label>
+
+        <label className="interactions-board__field" htmlFor="sd-filter-date-to">
+          <span className="interactions-board__label">Дата по</span>
+          <input
+            id="sd-filter-date-to"
+            className="interactions-board__control"
+            type="date"
+            value={dateTo}
+            onChange={(event) => setDateTo(event.target.value)}
           />
         </label>
 
@@ -119,8 +149,9 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
           className="interactions__filter interactions-board__reset"
           onClick={() => {
             setSearch('');
-            setDirection('all');
-            setDate('');
+            setDirectionIds([]);
+            setDateFrom('');
+            setDateTo('');
           }}
         >
           Сбросить

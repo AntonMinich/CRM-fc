@@ -191,9 +191,12 @@ export interface ServiceDeskRequestDto {
 /** Фильтры списка заявок. */
 export interface ServiceDeskRequestFilters {
   search: string;
-  direction: string;
-  /** Дата создания (YYYY-MM-DD); пусто — без отбора. */
-  date: string;
+  /** Выбранные направления; пусто — без отбора по направлению. */
+  directions: string[];
+  /** Дата создания «с» (YYYY-MM-DD); пусто — без нижней границы. */
+  dateFrom: string;
+  /** Дата создания «по» (YYYY-MM-DD); пусто — без верхней границы. */
+  dateTo: string;
 }
 
 /** Роль статуса типа запроса. */

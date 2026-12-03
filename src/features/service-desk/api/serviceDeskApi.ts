@@ -386,9 +386,10 @@ export async function fetchServiceDeskRequests(
 ): Promise<ServiceDeskRequest[]> {
   const params = new URLSearchParams({
     search: filters.search,
-    direction: filters.direction,
-    date: filters.date,
+    dateFrom: filters.dateFrom,
+    dateTo: filters.dateTo,
   });
+  if (filters.directions.length > 0) params.set('directions', filters.directions.join(','));
   const dto = await request<{ items: ServiceDeskRequestDto[] }>(
     `/service-desk/requests?${params.toString()}`,
     { signal },
