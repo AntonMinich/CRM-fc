@@ -295,6 +295,7 @@ import {
   reorderRequestTypes,
   reorderTemplates,
   requestTypeTitleTaken,
+  setRequestTicketType,
   templateTitleTaken,
   directionTitleTaken,
   directionRequestsCount,
@@ -827,6 +828,16 @@ function handleGetServiceDeskRequest(res, id, actorUserId) {
   if (!ticket) throw new HttpError(404, 'Заявка не найдена');
   if (!canViewTicket(actorUserId, ticket)) throw new HttpError(403, 'Нет доступа');
   sendJson(res, 200, ticket);
+}
+
+/** Смена типа запроса у заявки: только руководитель Service Desk. */
+async function handleSetServiceDeskRequestType(req, res, id, actorUserId) {
+  if (!isServiceDeskManager(actorUserId)) throw new HttpError(403, 'Нет доступа');
+  const body = await readJsonBody(req);
+  const requestTypeId = serviceDeskText(body.request_type_id).trim() || null;
+  const result = setRequestTicketType(id, requestTypeId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
+  sendJson(res, 200, result.request);
 }
 
 /** Отдача вложения: файл доступен тем, кто видит заявку. */
@@ -2919,6 +2930,15 @@ export async function handleApiRequest(req, res, url) {
     const sdRequestItemMatch = SD_REQUEST_ITEM_PATTERN.exec(pathname);
     if (sdRequestItemMatch && req.method === 'GET') {
       handleGetServiceDeskRequest(res, decodeURIComponent(sdRequestItemMatch[1]), sessionUser.id);
+      return true;
+    }
+    if (sdRequestItemMatch && req.method === 'PATCH') {
+      await handleSetServiceDeskRequestType(
+        req,
+        res,
+        decodeURIComponent(sdRequestItemMatch[1]),
+        sessionUser.id,
+      );
       return true;
     }
     if (pathname === '/api/clients' && req.method === 'GET') {

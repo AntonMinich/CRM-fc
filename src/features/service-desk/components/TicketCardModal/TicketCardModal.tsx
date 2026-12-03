@@ -1,17 +1,22 @@
 /**
- * Карточка заявки Service Desk: только просмотр.
+ * Карточка заявки Service Desk. Руководителям (Минич, Никитин) доступно поле
+ * «Тип запроса»; остальным — только просмотр.
  * Чужая заявка по прямой ссылке не открывается — показывается «Нет доступа».
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useAuth } from '../../../auth/AuthContext';
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import {
   ServiceDeskApiError,
   fetchServiceDeskRequest,
+  fetchServiceDeskRequestTypes,
   serviceDeskFileUrl,
+  updateServiceDeskTicketType,
 } from '../../api/serviceDeskApi';
-import type { ServiceDeskRequest } from '../../types';
+import { isServiceDeskManager } from '../../config/access';
+import type { ServiceDeskRequest, ServiceDeskRequestType } from '../../types';
 import { formatFileSize } from '../AttachmentsField/AttachmentsField';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './TicketCardModal.css';
@@ -37,6 +42,25 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
+  const { user } = useAuth();
+  /** Руководитель Service Desk: может задать тип запроса. */
+  const isManager = isServiceDeskManager(user?.id);
+  const [requestTypes, setRequestTypes] = useState<ServiceDeskRequestType[]>([]);
+  const [savingType, setSavingType] = useState(false);
+  const [typeError, setTypeError] = useState<string | null>(null);
+
+  // Типы запроса для поля руководителя: только активные.
+  useEffect(() => {
+    if (!requestId || !isManager) return;
+    const controller = new AbortController();
+    void fetchServiceDeskRequestTypes({}, controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setRequestTypes(list);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [requestId, isManager]);
+
   useEffect(() => {
     if (!requestId) return;
     const controller = new AbortController();
@@ -61,6 +85,32 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
     if (requestId && !dialog.open) dialog.showModal();
     if (!requestId && dialog.open) dialog.close();
   }, [requestId]);
+
+  /** Варианты поля «Тип запроса»: активные типы и, при необходимости, текущий. */
+  const typeOptions = useMemo(() => {
+    const active = requestTypes.filter((item) => item.isActive);
+    const currentId = ticket?.requestTypeId ?? '';
+    if (currentId && !active.some((item) => item.id === currentId)) {
+      const current = requestTypes.find((item) => item.id === currentId);
+      if (current) return [...active, current];
+    }
+    return active;
+  }, [requestTypes, ticket]);
+
+  /** Смена типа запроса: сохраняется сразу после выбора. */
+  const changeType = async (value: string) => {
+    if (!requestId) return;
+    setSavingType(true);
+    setTypeError(null);
+    try {
+      const updated = await updateServiceDeskTicketType(requestId, value === '' ? null : value);
+      setTicket(updated);
+    } catch {
+      setTypeError('Не удалось сохранить тип запроса');
+    } finally {
+      setSavingType(false);
+    }
+  };
 
   return (
     <dialog
@@ -112,6 +162,31 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
               <dd>{formatDateTime(ticket.createdAt)}</dd>
             </div>
           </dl>
+
+          {isManager ? (
+            <label className="client-field sd-card__type" htmlFor="sd-card-type">
+              <span className="client-field__label">Тип запроса</span>
+              <select
+                id="sd-card-type"
+                className="client-field__input"
+                value={ticket.requestTypeId ?? ''}
+                onChange={(event) => void changeType(event.target.value)}
+                disabled={savingType}
+              >
+                <option value="">Не выбран</option>
+                {typeOptions.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                  </option>
+                ))}
+              </select>
+              {typeError ? (
+                <span className="client-form__error" role="alert">
+                  {typeError}
+                </span>
+              ) : null}
+            </label>
+          ) : null}
 
           <section className="sd-card__block">
             <h3 className="sd-card__block-title">Описание</h3>

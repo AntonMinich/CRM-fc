@@ -654,6 +654,15 @@ export function countNewRequests(user) {
     .filter((row) => canViewTicket(user, row)).length;
 }
 
+/** Смена типа запроса у заявки: доступна руководителям Service Desk. */
+export function setRequestTicketType(id, requestTypeId) {
+  if (!getRequest(id)) return { status: 'not_found' };
+  getDb()
+    .prepare('UPDATE sd_requests SET request_type_id = ? WHERE id = ?')
+    .run(requestTypeId ?? null, id);
+  return { status: 'ok', request: getRequest(id) };
+}
+
 /** Содержимое вложения: имя, тип и данные для отдачи файла. */
 export function getRequestFile(id) {
   const row = getDb()

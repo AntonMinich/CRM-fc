@@ -153,3 +153,8 @@
 .sd-card__file-size {
   color: var(--text-muted);
 }
+
+/* Поле «Тип запроса» в карточке (для руководителей): отступ как у блоков. */
+.sd-card__type {
+  margin-bottom: 14px;
+}

@@ -415,3 +415,21 @@ export async function fetchServiceDeskRequest(
   );
   return toRequest(dto);
 }
+
+/** Смена типа запроса у заявки: доступна руководителям Service Desk. */
+export async function updateServiceDeskTicketType(
+  id: string,
+  requestTypeId: string | null,
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequest> {
+  const dto = await request<ServiceDeskRequestDto>(
+    `/service-desk/requests/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ request_type_id: requestTypeId }),
+      signal,
+    },
+  );
+  return toRequest(dto);
+}
