@@ -1,7 +1,8 @@
 /** Карточка заявки Service Desk: шапка, сведения и вложения. */
 
 .sd-card {
-  max-width: 780px;
+  width: 1040px;
+  max-width: 95vw;
 }
 
 .sd-card__head {
@@ -253,9 +254,83 @@
   }
 }
 
-/* Поле выбора статуса заявки. */
-.sd-card__status-field {
-  margin-bottom: 14px;
+/* Тело карточки: слева основное содержимое, справа — статус и переходы. */
+.sd-card__body {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+}
+
+.sd-card__main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sd-card__side {
+  flex: 0 0 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-left: 20px;
+  border-left: 1px solid var(--border);
+}
+
+.sd-card__side-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sd-card__side-title {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sd-card__side-status {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border: 1px solid rgba(224, 177, 100, 0.5);
+  border-radius: 999px;
+  background-color: rgba(224, 177, 100, 0.14);
+  font-size: 12px;
+  color: #e0b164;
+}
+
+/* Кнопки перехода в следующий статус — столбцом. */
+.sd-card__status-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sd-card__status-button {
+  justify-content: center;
+}
+
+.sd-card__status-button--active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Кнопка сохранения исполнителя. */
+.sd-card__assignee-save {
+  justify-self: start;
+}
+
+@media (max-width: 900px) {
+  .sd-card__body {
+    flex-direction: column;
+  }
+
+  .sd-card__side {
+    flex: 1 1 auto;
+    width: 100%;
+    padding-left: 0;
+    padding-top: 16px;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
 }
 
 .sd-card__type-value {

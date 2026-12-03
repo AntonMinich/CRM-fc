@@ -146,8 +146,10 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
   const [statusComment, setStatusComment] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  /** Заявка, для которой уже выполнено автоназначение исполнителя. */
-  const autoAssignRef = useRef<string | null>(null);
+  /** Черновик поля «Исполнитель»: применяется по кнопке «Сохранить». */
+  const [assigneeDraft, setAssigneeDraft] = useState<ResponsibleUser | null>(null);
+  /** Заявка, для которой черновик исполнителя уже заполнен. */
+  const assigneeInitRef = useRef<string | null>(null);
 
   // Типы запроса для поля руководителя: только активные.
   useEffect(() => {
@@ -191,17 +193,20 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
     setActiveTab('main');
   }, [requestId]);
 
-  // Руководитель (Минич/Никитин): у заявки без исполнителя он берёт её
-  // в работу автоматически — поле «Исполнитель» подставляется им же.
+  // Исполнитель: черновик поля. Руководителю для заявки без исполнителя
+  // подставляется он сам; значение сохраняется по кнопке «Сохранить».
   useEffect(() => {
-    if (!requestId || !isManager || !user) return;
-    if (status !== 'ready' || !ticket || ticket.assigneeUserId) return;
-    if (autoAssignRef.current === requestId) return;
-    autoAssignRef.current = requestId;
-    void updateServiceDeskTicketAssignee(requestId, user.id)
-      .then((updated) => setTicket(updated))
-      .catch(() => undefined);
-  }, [requestId, isManager, user, status, ticket]);
+    if (!requestId || status !== 'ready' || !ticket) return;
+    if (assigneeInitRef.current === requestId) return;
+    assigneeInitRef.current = requestId;
+    if (ticket.assigneeUserId) {
+      setAssigneeDraft({ id: ticket.assigneeUserId, fullName: ticket.assigneeFullName });
+    } else if (isManager && user) {
+      setAssigneeDraft({ id: user.id, fullName: user.fullName });
+    } else {
+      setAssigneeDraft(null);
+    }
+  }, [requestId, status, ticket, isManager, user]);
 
   /** Варианты поля «Тип запроса»: активные типы и, при необходимости, текущий. */
   const typeOptions = useMemo(() => {
@@ -317,6 +322,9 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
   const statusTargetOption =
     ticket?.nextStatuses.find((item) => item.id === statusTarget) ?? null;
 
+  /** Черновик исполнителя отличается от сохранённого значения. */
+  const assigneeDirty = (assigneeDraft?.id ?? null) !== (ticket?.assigneeUserId ?? null);
+
   return (
     <dialog
       ref={dialogRef}
@@ -375,7 +383,8 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
           </div>
 
           {activeTab === 'main' ? (
-            <>
+            <div className="sd-card__body">
+              <div className="sd-card__main">
               <dl className="sd-card__facts">
                 <div className="sd-card__fact">
                   <dt>Направление</dt>
@@ -426,118 +435,56 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
                   )}
                 </label>
 
-                <label className="client-field sd-card__assignee" htmlFor="sd-card-assignee">
+                <div className="client-field sd-card__assignee">
                   <span className="client-field__label">Исполнитель</span>
                   {isManager ? (
-                    <span className="sd-card__assignee-field">
-                      <SearchSelect<ResponsibleUser>
-                        id="sd-card-assignee"
-                        value={
-                          ticket.assigneeUserId
-                            ? { id: ticket.assigneeUserId, fullName: ticket.assigneeFullName }
-                            : null
-                        }
-                        placeholder="Не назначен"
-                        ariaLabel="Исполнитель"
-                        getKey={(item) => item.id}
-                        getLabel={(item) => item.fullName}
-                        loadOptions={loadUserOptions}
-                        disabled={savingAssignee}
-                        onSelect={(item) => void changeAssignee(item)}
-                      />
-                      {ticket.assigneeUserId ? (
-                        <button
-                          type="button"
-                          className="sd-card__assignee-clear"
-                          aria-label="Снять исполнителя"
-                          title="Снять исполнителя"
-                          onClick={() => void changeAssignee(null)}
+                    <>
+                      <span className="sd-card__assignee-field">
+                        <SearchSelect<ResponsibleUser>
+                          id="sd-card-assignee"
+                          value={assigneeDraft}
+                          placeholder="Не назначен"
+                          ariaLabel="Исполнитель"
+                          getKey={(item) => item.id}
+                          getLabel={(item) => item.fullName}
+                          loadOptions={loadUserOptions}
                           disabled={savingAssignee}
-                        >
-                          ×
-                        </button>
-                      ) : null}
-                    </span>
+                          onSelect={setAssigneeDraft}
+                        />
+                        {assigneeDraft ? (
+                          <button
+                            type="button"
+                            className="sd-card__assignee-clear"
+                            aria-label="Снять исполнителя"
+                            title="Снять исполнителя"
+                            onClick={() => setAssigneeDraft(null)}
+                            disabled={savingAssignee}
+                          >
+                            ×
+                          </button>
+                        ) : null}
+                      </span>
+                      <button
+                        type="button"
+                        className="client-button client-button--primary sd-card__assignee-save"
+                        onClick={() => void changeAssignee(assigneeDraft)}
+                        disabled={savingAssignee || !assigneeDirty}
+                      >
+                        {savingAssignee ? 'Сохранение…' : 'Сохранить'}
+                      </button>
+                    </>
                   ) : (
                     <span className="sd-card__type-value">
                       {ticket.assigneeFullName || 'не назначен'}
                     </span>
                   )}
-                </label>
+                </div>
               </div>
 
               {typeError ? (
                 <p className="client-form__error" role="alert">
                   {typeError}
                 </p>
-              ) : null}
-
-              {canEdit && ticket.nextStatuses.length > 0 ? (
-                <label className="client-field sd-card__status-field" htmlFor="sd-card-status">
-                  <span className="client-field__label">Статус</span>
-                  <select
-                    id="sd-card-status"
-                    className="client-field__input"
-                    value={statusTarget}
-                    onChange={(event) => {
-                      setStatusTarget(event.target.value);
-                      setStatusComment('');
-                    }}
-                    disabled={savingStatus}
-                  >
-                    <option value="">Перевести в…</option>
-                    {ticket.nextStatuses.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-
-              {statusTarget ? (
-                <div className="sd-card__status-apply">
-                  {statusTargetOption?.requiresComment ? (
-                    <label className="client-field" htmlFor="sd-card-status-comment">
-                      <span className="client-field__label">
-                        Комментарий <span className="client-field__required">*</span>
-                      </span>
-                      <textarea
-                        id="sd-card-status-comment"
-                        className="client-field__input client-field__textarea"
-                        rows={2}
-                        value={statusComment}
-                        onChange={(event) => setStatusComment(event.target.value)}
-                        disabled={savingStatus}
-                      />
-                    </label>
-                  ) : null}
-                  <div className="client-form__actions">
-                    <button
-                      type="button"
-                      className="client-button client-button--primary"
-                      onClick={() => void applyStatus(statusTarget, statusComment)}
-                      disabled={
-                        savingStatus ||
-                        (statusTargetOption?.requiresComment === true &&
-                          statusComment.trim() === '')
-                      }
-                    >
-                      {savingStatus ? 'Сохранение…' : 'Применить'}
-                    </button>
-                    <button
-                      type="button"
-                      className="client-button client-button--secondary"
-                      onClick={() => {
-                        setStatusTarget('');
-                        setStatusComment('');
-                      }}
-                      disabled={savingStatus}
-                    >
-                      Отмена
-                    </button>
-                  </div>
-                </div>
               ) : null}
 
               <div className="client-field sd-card__observers">
@@ -620,7 +567,84 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
               </div>
             ) : null}
           </section>
-            </>
+              </div>
+
+              <aside className="sd-card__side">
+                <div className="sd-card__side-block">
+                  <h3 className="sd-card__side-title">Статус</h3>
+                  <span className="sd-card__side-status">{ticket.statusTitle}</span>
+                </div>
+
+                {canEdit && ticket.nextStatuses.length > 0 ? (
+                  <div className="sd-card__side-block">
+                    <h3 className="sd-card__side-title">Перевести в</h3>
+                    <div className="sd-card__status-buttons">
+                      {ticket.nextStatuses.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className={`client-button client-button--secondary sd-card__status-button${
+                            statusTarget === item.id ? ' sd-card__status-button--active' : ''
+                          }`}
+                          onClick={() => {
+                            setStatusTarget(item.id);
+                            setStatusComment('');
+                          }}
+                          disabled={savingStatus}
+                        >
+                          {item.title}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {statusTarget ? (
+                  <div className="sd-card__side-block sd-card__status-apply">
+                    {statusTargetOption?.requiresComment ? (
+                      <label className="client-field" htmlFor="sd-card-status-comment">
+                        <span className="client-field__label">
+                          Комментарий <span className="client-field__required">*</span>
+                        </span>
+                        <textarea
+                          id="sd-card-status-comment"
+                          className="client-field__input client-field__textarea"
+                          rows={2}
+                          value={statusComment}
+                          onChange={(event) => setStatusComment(event.target.value)}
+                          disabled={savingStatus}
+                        />
+                      </label>
+                    ) : null}
+                    <div className="client-form__actions">
+                      <button
+                        type="button"
+                        className="client-button client-button--primary"
+                        onClick={() => void applyStatus(statusTarget, statusComment)}
+                        disabled={
+                          savingStatus ||
+                          (statusTargetOption?.requiresComment === true &&
+                            statusComment.trim() === '')
+                        }
+                      >
+                        {savingStatus ? 'Сохранение…' : 'Применить'}
+                      </button>
+                      <button
+                        type="button"
+                        className="client-button client-button--secondary"
+                        onClick={() => {
+                          setStatusTarget('');
+                          setStatusComment('');
+                        }}
+                        disabled={savingStatus}
+                      >
+                        Отмена
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </aside>
+            </div>
           ) : null}
 
           {activeTab === 'history' ? (
