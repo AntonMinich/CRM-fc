@@ -351,10 +351,16 @@
 }
 
 .sd-type-templates__label {
-  display: block;
-  margin-bottom: 6px;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+/* Заголовок «Шаблоны»: кнопка «+» справа от слова. */
+.sd-type-templates__heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
 }
 
 .sd-type-templates__list {
@@ -396,11 +402,6 @@
 .sd-type-templates__row .sd-type-templates__link {
   flex: 1 1 auto;
   min-width: 0;
-}
-
-/* Кнопка «+» добавления шаблона в форме типа. */
-.sd-type-templates__add-button {
-  margin-top: 8px;
 }
 
 /* Форма добавления шаблона из типа запроса. */

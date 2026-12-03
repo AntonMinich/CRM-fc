@@ -11,13 +11,13 @@ import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTi
 import {
   ServiceDeskApiError,
   createServiceDeskRequestType,
-  createServiceDeskTemplate,
   deleteServiceDeskRequestType,
   deleteServiceDeskTemplate,
   fetchServiceDeskDirections,
   fetchServiceDeskRequestTypes,
   reorderServiceDeskRequestTypes,
   updateServiceDeskRequestType,
+  updateServiceDeskTemplate,
 } from '../../api/serviceDeskApi';
 import type { ServiceDeskDirection, ServiceDeskRequestType } from '../../types';
 import { PlusIcon, TrashIcon } from '../SettingsPanel/panelIcons';
@@ -55,7 +55,7 @@ export function RequestTypesPanel() {
   const [directions, setDirections] = useState<ServiceDeskDirection[]>([]);
   const [addTemplateOpen, setAddTemplateOpen] = useState(false);
   const [newTemplateDirection, setNewTemplateDirection] = useState('');
-  const [newTemplateTitle, setNewTemplateTitle] = useState('');
+  const [newTemplateId, setNewTemplateId] = useState('');
   const [addTemplateError, setAddTemplateError] = useState<string | null>(null);
 
   const reload = useCallback(async (signal?: AbortSignal) => {
@@ -132,18 +132,18 @@ export function RequestTypesPanel() {
     }, target.kind === 'type' ? 'Не удалось удалить тип запроса' : 'Не удалось удалить шаблон');
   };
 
-  /** Добавление шаблона в выбранном направлении с текущим типом запроса. */
+  /** Назначение текущего типа выбранному шаблону направления. */
   const addTemplate = () => {
-    const directionId = newTemplateDirection;
-    const title = newTemplateTitle.trim();
-    if (directionId === '' || title === '') {
-      setAddTemplateError('Выберите направление и укажите название');
+    const templateId = newTemplateId;
+    const typeId = form?.id;
+    if (newTemplateDirection === '' || templateId === '' || !typeId) {
+      setAddTemplateError('Выберите направление и шаблон');
       return;
     }
     setAddTemplateError(null);
     void run(async () => {
-      await createServiceDeskTemplate(directionId, title, form?.id ?? null);
-      setNewTemplateTitle('');
+      await updateServiceDeskTemplate(templateId, { requestTypeId: typeId });
+      setNewTemplateId('');
       setAddTemplateOpen(false);
     }, 'Не удалось добавить шаблон');
   };
@@ -180,6 +180,13 @@ export function RequestTypesPanel() {
   /** Шаблоны типа, открытого в форме: для справки с переходом. */
   const editingTemplates = form?.id
     ? types.find((item) => item.id === form.id)?.templates ?? []
+    : [];
+
+  /** Шаблоны выбранного направления: для поля «Название шаблона». */
+  const directionTemplates = newTemplateDirection
+    ? (directions.find((item) => item.id === newTemplateDirection)?.templates ?? []).filter(
+        (template) => !template.system,
+      )
     : [];
 
   return (
@@ -295,7 +302,24 @@ export function RequestTypesPanel() {
 
         {form?.id ? (
           <div className="sd-type-templates">
-            <span className="sd-type-templates__label">Шаблоны типа</span>
+            <div className="sd-type-templates__heading">
+              <span className="sd-type-templates__label">Шаблоны</span>
+              <button
+                type="button"
+                className="sd-icon-button sd-icon-button--add"
+                title="Добавить шаблон"
+                aria-label="Добавить шаблон"
+                onClick={() => {
+                  setNewTemplateDirection('');
+                  setNewTemplateId('');
+                  setAddTemplateError(null);
+                  setAddTemplateOpen(true);
+                }}
+                disabled={busy}
+              >
+                <PlusIcon />
+              </button>
+            </div>
             {editingTemplates.length > 0 ? (
               <ul className="sd-type-templates__list">
                 {editingTemplates.map((template) => (
@@ -343,33 +367,46 @@ export function RequestTypesPanel() {
                   <select
                     className="dictionaries__input sd-template__select"
                     value={newTemplateDirection}
-                    onChange={(event) => setNewTemplateDirection(event.target.value)}
+                    onChange={(event) => {
+                      setNewTemplateDirection(event.target.value);
+                      setNewTemplateId('');
+                      setAddTemplateError(null);
+                    }}
                     aria-label="Направление"
                     disabled={busy}
                   >
                     <option value="">Выберите направление</option>
-                    {directions.map((direction) => (
-                      <option key={direction.id} value={direction.id}>
-                        {direction.title}
-                      </option>
-                    ))}
+                    {directions
+                      .filter((direction) => direction.isActive)
+                      .map((direction) => (
+                        <option key={direction.id} value={direction.id}>
+                          {direction.title}
+                        </option>
+                      ))}
                   </select>
                 </label>
-                <label className="sd-template__field">
-                  <span className="sd-template__label">Название</span>
-                  <input
-                    className="dictionaries__input"
-                    value={newTemplateTitle}
-                    onChange={(event) => {
-                      setNewTemplateTitle(event.target.value);
-                      setAddTemplateError(null);
-                    }}
-                    placeholder="Название шаблона"
-                    aria-label="Название шаблона"
-                    maxLength={100}
-                    disabled={busy}
-                  />
-                </label>
+                {newTemplateDirection !== '' ? (
+                  <label className="sd-template__field">
+                    <span className="sd-template__label">Название шаблона</span>
+                    <select
+                      className="dictionaries__input sd-template__select"
+                      value={newTemplateId}
+                      onChange={(event) => {
+                        setNewTemplateId(event.target.value);
+                        setAddTemplateError(null);
+                      }}
+                      aria-label="Название шаблона"
+                      disabled={busy}
+                    >
+                      <option value="">Выберите шаблон</option>
+                      {directionTemplates.map((template) => (
+                        <option key={template.id ?? template.title} value={template.id ?? ''}>
+                          {template.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
                 {addTemplateError ? (
                   <p className="dictionaries__error" role="alert">
                     {addTemplateError}
@@ -394,23 +431,7 @@ export function RequestTypesPanel() {
                   </button>
                 </div>
               </div>
-            ) : (
-              <button
-                type="button"
-                className="sd-icon-button sd-icon-button--add sd-type-templates__add-button"
-                title="Добавить шаблон"
-                aria-label="Добавить шаблон"
-                onClick={() => {
-                  setNewTemplateDirection('');
-                  setNewTemplateTitle('');
-                  setAddTemplateError(null);
-                  setAddTemplateOpen(true);
-                }}
-                disabled={busy}
-              >
-                <PlusIcon />
-              </button>
-            )}
+            ) : null}
           </div>
         ) : null}
 
