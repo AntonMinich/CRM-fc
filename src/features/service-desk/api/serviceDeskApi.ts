@@ -364,7 +364,11 @@ export async function fetchServiceDeskRequests(
   filters: ServiceDeskRequestFilters,
   signal?: AbortSignal,
 ): Promise<ServiceDeskRequest[]> {
-  const params = new URLSearchParams({ search: filters.search, direction: filters.direction });
+  const params = new URLSearchParams({
+    search: filters.search,
+    direction: filters.direction,
+    date: filters.date,
+  });
   const dto = await request<{ items: ServiceDeskRequestDto[] }>(
     `/service-desk/requests?${params.toString()}`,
     { signal },

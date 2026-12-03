@@ -631,8 +631,9 @@ export function getRequest(id) {
 }
 
 /** Список заявок: видимость строк определяет canViewTicket. */
-export function listRequests({ search = '', direction = 'all' } = {}, user) {
+export function listRequests({ search = '', direction = 'all', date = '' } = {}, user) {
   const query = String(search ?? '').trim().toLocaleLowerCase('ru');
+  const day = String(date ?? '').trim();
   return getDb()
     .prepare(`${REQUEST_SELECT} ORDER BY r.created_at DESC, r.number DESC`)
     .all()
@@ -640,6 +641,7 @@ export function listRequests({ search = '', direction = 'all' } = {}, user) {
     .filter((ticket) => canViewTicket(user, ticket))
     .filter((ticket) => {
       if (direction !== 'all' && ticket.direction_id !== direction) return false;
+      if (day !== '' && String(ticket.created_at).slice(0, 10) !== day) return false;
       if (query === '') return true;
       const haystack = `${ticket.number_label} ${ticket.title}`.toLocaleLowerCase('ru');
       return haystack.includes(query);

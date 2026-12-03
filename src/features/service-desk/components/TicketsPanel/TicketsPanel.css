@@ -12,3 +12,24 @@
 .sd-tickets__table {
   width: 100%;
 }
+
+/* Панель заявок: кнопка, фильтры, сброс и поиск в одну строку. */
+.sd-tickets__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 20px var(--crm-toolbar-padding-x) 16px;
+}
+
+.sd-tickets__toolbar .interactions__filter {
+  min-height: var(--field-height);
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+/* Поиск занимает оставшееся место строки. */
+.sd-tickets__search {
+  flex: 1 1 240px;
+  min-width: 200px;
+}

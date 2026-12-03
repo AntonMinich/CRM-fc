@@ -970,7 +970,8 @@ function handleDeleteServiceDeskStatus(res, id, actorUserId) {
 function handleListServiceDeskRequests(url, res, actorUserId) {
   const search = url.searchParams.get('search') ?? '';
   const direction = url.searchParams.get('direction') ?? 'all';
-  sendJson(res, 200, { items: listRequests({ search, direction }, actorUserId) });
+  const date = url.searchParams.get('date') ?? '';
+  sendJson(res, 200, { items: listRequests({ search, direction, date }, actorUserId) });
 }
 
 /** Число новых заявок, видимых пользователю: для счётчика вкладки. */

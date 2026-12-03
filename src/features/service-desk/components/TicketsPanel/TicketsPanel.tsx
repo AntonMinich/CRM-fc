@@ -33,6 +33,7 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, SEARCH_DELAY_MS);
   const [direction, setDirection] = useState('all');
+  const [date, setDate] = useState('');
   const [requests, setRequests] = useState<ServiceDeskRequest[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [createOpen, setCreateOpen] = useState(false);
@@ -43,8 +44,8 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
   const filters = useMemo(
-    () => ({ search: debouncedSearch.trim(), direction }),
-    [debouncedSearch, direction],
+    () => ({ search: debouncedSearch.trim(), direction, date }),
+    [debouncedSearch, direction, date],
   );
 
   // Список заявок: отбор выполняет сервер по функции видимости.
@@ -76,29 +77,15 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
     return () => controller.abort();
   }, []);
 
-  const hasActiveFilters = search.trim() !== '' || direction !== 'all';
+  const hasActiveFilters = search.trim() !== '' || direction !== 'all' || date !== '';
 
   return (
     <div className="crm-view interactions-board sd-tickets">
-      <div className="interactions-board__top">
-        <div className="interactions__actions">
-          <button type="button" className="create-button" onClick={() => setCreateOpen(true)}>
-            Создать заявку
-          </button>
-        </div>
+      <div className="sd-tickets__toolbar">
+        <button type="button" className="create-button" onClick={() => setCreateOpen(true)}>
+          Создать заявку
+        </button>
 
-        <input
-          className="client-search interactions-board__search"
-          type="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Поиск по номеру или наименованию…"
-          aria-label="Поиск по номеру или наименованию"
-          autoComplete="off"
-        />
-      </div>
-
-      <div className="interactions-board__filters">
         <label className="interactions-board__field" htmlFor="sd-filter-direction">
           <span className="interactions-board__label">Направление</span>
           <select
@@ -116,16 +103,38 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
           </select>
         </label>
 
+        <label className="interactions-board__field" htmlFor="sd-filter-date">
+          <span className="interactions-board__label">Дата</span>
+          <input
+            id="sd-filter-date"
+            className="interactions-board__control"
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+          />
+        </label>
+
         <button
           type="button"
           className="interactions__filter interactions-board__reset"
           onClick={() => {
             setSearch('');
             setDirection('all');
+            setDate('');
           }}
         >
           Сбросить
         </button>
+
+        <input
+          className="client-search sd-tickets__search"
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Поиск по номеру или наименованию…"
+          aria-label="Поиск по номеру или наименованию"
+          autoComplete="off"
+        />
       </div>
 
       {status === 'loading' ? (

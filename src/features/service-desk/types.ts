@@ -155,6 +155,8 @@ export interface ServiceDeskRequestDto {
 export interface ServiceDeskRequestFilters {
   search: string;
   direction: string;
+  /** Дата создания (YYYY-MM-DD); пусто — без отбора. */
+  date: string;
 }
 
 /** Роль статуса типа запроса. */
