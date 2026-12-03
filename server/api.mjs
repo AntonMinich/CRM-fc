@@ -1019,7 +1019,7 @@ async function handleSetServiceDeskRequestType(req, res, id, actorUserId) {
   if (!isServiceDeskManager(actorUserId)) throw new HttpError(403, 'Нет доступа');
   const body = await readJsonBody(req);
   const requestTypeId = serviceDeskText(body.request_type_id).trim() || null;
-  const result = setRequestTicketType(id, requestTypeId);
+  const result = setRequestTicketType(id, requestTypeId, actorUserId);
   if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
   sendJson(res, 200, result.request);
 }

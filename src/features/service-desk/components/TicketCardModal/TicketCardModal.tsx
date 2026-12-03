@@ -18,7 +18,6 @@ import {
 import { isServiceDeskManager } from '../../config/access';
 import type { ServiceDeskRequest, ServiceDeskRequestType } from '../../types';
 import { formatFileSize } from '../AttachmentsField/AttachmentsField';
-import { TicketSla } from './TicketSla';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './TicketCardModal.css';
 
@@ -35,6 +34,48 @@ function isImage(mimeType: string): boolean {
   return mimeType.startsWith('image/');
 }
 
+/** Длительность «23 ч 23 мин» из миллисекунд. */
+function formatDuration(ms: number): string {
+  const totalMinutes = Math.max(0, Math.round(ms / 60000));
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days} д`);
+  if (hours > 0) parts.push(`${hours} ч`);
+  if (minutes > 0 || parts.length === 0) parts.push(`${minutes} мин`);
+  return parts.join(' ');
+}
+
+/** Плановый срок «04.12 15:24». */
+function formatDeadline(value: string): string {
+  const date = new Date(value);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** Значение ячейки SLA: остаток/просрочка/пауза и плановый срок справа. */
+function slaCell(due: string | null, created: string, paused: boolean) {
+  if (!due) return <span className="sd-card__fact-muted">не задан</span>;
+  const dueMs = new Date(due).getTime();
+  const remaining = dueMs - Date.now();
+  const total = dueMs - new Date(created).getTime();
+  const overdue = remaining <= 0;
+  const soon = !overdue && total > 0 && remaining < total * 0.2;
+  const tone = overdue ? 'overdue' : paused ? 'paused' : soon ? 'soon' : 'ok';
+  const value = paused
+    ? 'пауза'
+    : overdue
+      ? `просрочено на ${formatDuration(-remaining)}`
+      : formatDuration(remaining);
+  return (
+    <>
+      <span className={`sd-card__sla-value sd-card__sla-value--${tone}`}>{value}</span>
+      <span className="sd-card__sla-due">до {formatDeadline(due)}</span>
+    </>
+  );
+}
+
 export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [ticket, setTicket] = useState<ServiceDeskRequest | null>(null);
@@ -49,6 +90,8 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
   const [requestTypes, setRequestTypes] = useState<ServiceDeskRequestType[]>([]);
   const [savingType, setSavingType] = useState(false);
   const [typeError, setTypeError] = useState<string | null>(null);
+  /** Активная вкладка карточки: «Общая» или «История». */
+  const [activeTab, setActiveTab] = useState<'main' | 'history'>('main');
 
   // Типы запроса для поля руководителя: только активные.
   useEffect(() => {
@@ -85,6 +128,11 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
     if (!dialog) return;
     if (requestId && !dialog.open) dialog.showModal();
     if (!requestId && dialog.open) dialog.close();
+  }, [requestId]);
+
+  // Открытие другой заявки: активная вкладка сбрасывается на «Общая».
+  useEffect(() => {
+    setActiveTab('main');
   }, [requestId]);
 
   /** Варианты поля «Тип запроса»: активные типы и, при необходимости, текущий. */
@@ -149,53 +197,84 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
             <span className="sd-card__status">{ticket.statusTitle}</span>
           </header>
 
-          <dl className="sd-card__facts">
-            <div className="sd-card__fact">
-              <dt>Направление</dt>
-              <dd>{ticket.directionTitle}</dd>
-            </div>
-            {ticket.requestTypeTitle ? (
-              <div className="sd-card__fact">
-                <dt>Тип запроса</dt>
-                <dd>{ticket.requestTypeTitle}</dd>
-              </div>
-            ) : null}
-            <div className="sd-card__fact">
-              <dt>Инициатор</dt>
-              <dd>{ticket.initiatorFullName}</dd>
-            </div>
-            <div className="sd-card__fact">
-              <dt>Дата создания</dt>
-              <dd>{formatDateTime(ticket.createdAt)}</dd>
-            </div>
-          </dl>
+          <div className="crm-tabs sd-card__tabs" role="tablist" aria-label="Карточка заявки">
+            <button
+              type="button"
+              role="tab"
+              className={`crm-tab${activeTab === 'main' ? ' crm-tab--active' : ''}`}
+              aria-selected={activeTab === 'main'}
+              onClick={() => setActiveTab('main')}
+            >
+              Общая
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className={`crm-tab${activeTab === 'history' ? ' crm-tab--active' : ''}`}
+              aria-selected={activeTab === 'history'}
+              onClick={() => setActiveTab('history')}
+            >
+              История
+            </button>
+          </div>
 
-          <TicketSla ticket={ticket} />
+          {activeTab === 'main' ? (
+            <>
+              <dl className="sd-card__facts">
+                <div className="sd-card__fact">
+                  <dt>Направление</dt>
+                  <dd>{ticket.directionTitle}</dd>
+                </div>
+                <div className="sd-card__fact">
+                  <dt>Тип запроса</dt>
+                  <dd>
+                    {isManager ? (
+                      <select
+                        className="sd-card__fact-select"
+                        value={ticket.requestTypeId ?? ''}
+                        onChange={(event) => void changeType(event.target.value)}
+                        aria-label="Тип запроса"
+                        disabled={savingType}
+                      >
+                        <option value="">Не выбран</option>
+                        {typeOptions.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.title}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      ticket.requestTypeTitle || 'не задан'
+                    )}
+                  </dd>
+                </div>
+                <div className="sd-card__fact">
+                  <dt>Инициатор</dt>
+                  <dd>{ticket.initiatorFullName}</dd>
+                </div>
+                <div className="sd-card__fact">
+                  <dt>Дата создания</dt>
+                  <dd>{formatDateTime(ticket.createdAt)}</dd>
+                </div>
+                <div className="sd-card__fact">
+                  <dt>Реакция</dt>
+                  <dd>
+                    {slaCell(ticket.reactionDueAt, ticket.createdAt, ticket.statusSlaRunning)}
+                  </dd>
+                </div>
+                <div className="sd-card__fact">
+                  <dt>Решение</dt>
+                  <dd>
+                    {slaCell(ticket.resolutionDueAt, ticket.createdAt, ticket.statusSlaRunning)}
+                  </dd>
+                </div>
+              </dl>
 
-          {isManager ? (
-            <label className="client-field sd-card__type" htmlFor="sd-card-type">
-              <span className="client-field__label">Тип запроса</span>
-              <select
-                id="sd-card-type"
-                className="client-field__input"
-                value={ticket.requestTypeId ?? ''}
-                onChange={(event) => void changeType(event.target.value)}
-                disabled={savingType}
-              >
-                <option value="">Не выбран</option>
-                {typeOptions.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.title}
-                  </option>
-                ))}
-              </select>
               {typeError ? (
-                <span className="client-form__error" role="alert">
+                <p className="client-form__error" role="alert">
                   {typeError}
-                </span>
+                </p>
               ) : null}
-            </label>
-          ) : null}
 
           <section className="sd-card__description">
             <h3 className="sd-card__description-title">Описание</h3>
@@ -229,6 +308,27 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
               </ul>
             )}
           </section>
+            </>
+          ) : null}
+
+          {activeTab === 'history' ? (
+            <ul className="sd-card__history">
+              {(ticket.history ?? []).length === 0 ? (
+                <li className="sd-card__history-empty">Записей нет</li>
+              ) : (
+                (ticket.history ?? []).map((entry) => (
+                  <li className="sd-card__history-item" key={entry.id}>
+                    <span className="sd-card__history-date">
+                      {formatDateTime(entry.createdAt)}
+                    </span>
+                    <span className="sd-card__history-text">
+                      {entry.userFullName} — {entry.description}
+                    </span>
+                  </li>
+                ))
+              )}
+            </ul>
+          ) : null}
         </>
       ) : null}
     </dialog>

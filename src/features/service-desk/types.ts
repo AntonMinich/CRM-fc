@@ -95,6 +95,15 @@ export interface ServiceDeskFile {
   createdAt: string;
 }
 
+/** Запись истории заявки: дата, пользователь и действие. */
+export interface ServiceDeskRequestHistoryEntry {
+  id: string;
+  action: string;
+  description: string;
+  createdAt: string;
+  userFullName: string;
+}
+
 /** Заявка Service Desk. */
 export interface ServiceDeskRequest {
   id: string;
@@ -123,6 +132,8 @@ export interface ServiceDeskRequest {
   initiatorFullName: string;
   createdAt: string;
   files: ServiceDeskFile[];
+  /** История действий: приходит только в карточке заявки. */
+  history?: ServiceDeskRequestHistoryEntry[];
 }
 
 /** Файл, подготовленный к отправке: содержимое в base64. */
@@ -168,6 +179,13 @@ export interface ServiceDeskRequestDto {
   initiator_full_name: string;
   created_at: string;
   files?: ServiceDeskFileDto[];
+  history?: {
+    id: string;
+    action: string;
+    description: string;
+    created_at: string;
+    user_full_name: string;
+  }[];
 }
 
 /** Фильтры списка заявок. */

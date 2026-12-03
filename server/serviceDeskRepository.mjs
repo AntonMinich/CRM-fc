@@ -642,10 +642,41 @@ export function listRequestFiles(requestId) {
     }));
 }
 
-/** Заявка по идентификатору: с вложениями. */
+/** Запись в историю заявки. */
+export function insertRequestHistory(db, { requestId, userId = null, action, description }) {
+  db.prepare(
+    `INSERT INTO sd_request_history (id, request_id, user_id, action, description, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(randomUUID(), requestId, userId, action, description, new Date().toISOString());
+}
+
+/** История заявки: от новых к старым, с ФИО пользователя («Система» без автора). */
+export function listRequestHistory(requestId) {
+  return getDb()
+    .prepare(
+      `SELECT h.*, u.last_name, u.first_name, u.middle_name
+         FROM sd_request_history h
+         LEFT JOIN users u ON u.id = h.user_id
+        WHERE h.request_id = ?
+        ORDER BY h.created_at DESC, h.rowid DESC`,
+    )
+    .all(requestId)
+    .map((row) => ({
+      id: row.id,
+      action: row.action,
+      description: row.description,
+      created_at: row.created_at,
+      user_full_name:
+        fullName(row.last_name, row.first_name, row.middle_name) || 'Система',
+    }));
+}
+
+/** Заявка по идентификатору: с вложениями и историей. */
 export function getRequest(id) {
   const row = getDb().prepare(`${REQUEST_SELECT} WHERE r.id = ?`).get(id);
-  return row ? toRequest(row, listRequestFiles(id)) : null;
+  return row
+    ? { ...toRequest(row, listRequestFiles(id)), history: listRequestHistory(id) }
+    : null;
 }
 
 /** Список заявок: видимость строк определяет canViewTicket. */
@@ -675,14 +706,25 @@ export function countNewRequests(user) {
 }
 
 /** Смена типа запроса у заявки: доступна руководителям Service Desk. */
-export function setRequestTicketType(id, requestTypeId) {
-  if (!getRequest(id)) return { status: 'not_found' };
-  getDb()
-    .prepare('UPDATE sd_requests SET request_type_id = ? WHERE id = ?')
-    .run(requestTypeId ?? null, id);
+export function setRequestTicketType(id, requestTypeId, userId = null) {
+  const current = getRequest(id);
+  if (!current) return { status: 'not_found' };
+  const db = getDb();
+  db.prepare('UPDATE sd_requests SET request_type_id = ? WHERE id = ?').run(
+    requestTypeId ?? null,
+    id,
+  );
+  if ((requestTypeId ?? null) !== (current.request_type_id ?? null)) {
+    const type = requestTypeId ? getRequestType(requestTypeId) : null;
+    insertRequestHistory(db, {
+      requestId: id,
+      userId,
+      action: 'type',
+      description: `Изменил тип запроса на «${type?.title ?? 'не выбран'}»`,
+    });
+  }
   return { status: 'ok', request: getRequest(id) };
 }
-
 /** Содержимое вложения: имя, тип и данные для отдачи файла. */
 export function getRequestFile(id) {
   const row = getDb()
@@ -748,6 +790,12 @@ export function createRequest(
         now,
       );
     }
+    insertRequestHistory(db, {
+      requestId: id,
+      userId,
+      action: 'create',
+      description: 'Создал заявку',
+    });
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -755,5 +803,4 @@ export function createRequest(
   }
   return getRequest(id);
 }
-
 

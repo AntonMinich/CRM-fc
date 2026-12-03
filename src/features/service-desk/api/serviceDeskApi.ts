@@ -159,6 +159,17 @@ function toRequest(dto: ServiceDeskRequestDto): ServiceDeskRequest {
     initiatorFullName: dto.initiator_full_name,
     createdAt: dto.created_at,
     files: (dto.files ?? []).map(toFile),
+    ...(dto.history === undefined
+      ? {}
+      : {
+          history: dto.history.map((entry) => ({
+            id: entry.id,
+            action: entry.action,
+            description: entry.description,
+            createdAt: entry.created_at,
+            userFullName: entry.user_full_name,
+          })),
+        }),
   };
 }
 

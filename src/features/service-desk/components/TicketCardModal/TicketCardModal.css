@@ -37,14 +37,14 @@
   white-space: nowrap;
 }
 
-/* Плашка данных заявки: три равные колонки на всю ширину, отступы одинаковые. */
+/* Плашка данных заявки: 3 колонки × 2 ряда, разделители по границам темы. */
 .sd-card__facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0 0 14px;
-  padding: 12px;
+  margin: 0 0 16px;
   border: 1px solid var(--border);
   border-radius: 10px;
+  overflow: hidden;
 }
 
 .sd-card__fact {
@@ -52,19 +52,18 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: 0 12px;
-  /* Разделитель колонок — цвет границ темы, на высоту содержимого. */
+  padding: 12px 16px;
   border-left: 1px solid var(--border);
+  border-top: 1px solid var(--border);
   overflow-wrap: break-word;
 }
 
-.sd-card__fact:first-child {
-  padding-left: 0;
+.sd-card__fact:nth-child(3n + 1) {
   border-left: none;
 }
 
-.sd-card__fact:last-child {
-  padding-right: 0;
+.sd-card__fact:nth-child(-n + 3) {
+  border-top: none;
 }
 
 .sd-card__fact dt {
@@ -76,8 +75,8 @@
 
 .sd-card__fact dd {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -88,13 +87,11 @@
   }
 
   .sd-card__fact {
-    padding: 10px 0 0;
     border-left: none;
     border-top: 1px solid var(--border);
   }
 
   .sd-card__fact:first-child {
-    padding-top: 0;
     border-top: none;
   }
 }
@@ -186,32 +183,86 @@
   color: var(--text-muted);
 }
 
-/* Поле «Тип запроса» в карточке (для руководителей): отступ как у блоков. */
-.sd-card__type {
-  margin-bottom: 14px;
+/* Вкладки карточки: компактная строка с подчёркиванием активной. */
+.sd-card__tabs {
+  padding: 0;
+  margin: 0 0 16px;
+  min-height: 36px;
 }
 
-/* SLA заявки: сроки реакции и решения под плашкой данных. */
-.sd-card__sla {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  margin: -4px 0 14px;
+/* Выбор типа запроса внутри плашки (для руководителей). */
+.sd-card__fact-select {
+  width: 100%;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
   font-size: 13px;
+  font-weight: 600;
 }
 
-.sd-card__sla-item {
-  color: var(--text-muted);
+/* Значения сроков SLA в плашке. */
+.sd-card__sla-value {
+  font-weight: 700;
 }
 
-.sd-card__sla-item--soon {
+.sd-card__sla-value--ok {
+  color: var(--accent);
+}
+
+.sd-card__sla-value--soon {
   color: #e0b164;
 }
 
-.sd-card__sla-item--overdue {
+.sd-card__sla-value--overdue {
   color: var(--error-text);
 }
 
-.sd-card__sla-label {
+.sd-card__sla-value--paused {
   color: var(--text-muted);
+}
+
+.sd-card__sla-due {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.sd-card__fact-muted {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+/* История заявки: дата, под ней «пользователь — действие». */
+.sd-card__history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sd-card__history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.sd-card__history-date {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sd-card__history-text {
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sd-card__history-empty {
+  color: var(--text-muted);
+  font-size: 13px;
 }
