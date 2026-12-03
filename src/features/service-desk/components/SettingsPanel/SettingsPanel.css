@@ -241,6 +241,12 @@
   color: var(--text-primary);
 }
 
+/* Линия-разделитель у кнопок в окнах Service Desk: вертикальный отступ,
+   чтобы не сливалась с полем или списком выше (не менее 5 px). */
+.sd-confirm .client-form__actions {
+  margin-top: 8px;
+}
+
 .sd-settings__lists {
   display: flex;
   flex: 1 1 auto;
