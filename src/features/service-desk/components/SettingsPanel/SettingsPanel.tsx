@@ -37,9 +37,11 @@ export function SettingsPanel() {
   /** Активный пункт меню: подстраница определяет его сама. */
   const activeSubtab: SubTab = directionMatch
     ? 'directions'
-    : typeMatch || onCalendar
+    : typeMatch
       ? 'requestTypes'
-      : subtab;
+      : onCalendar
+        ? 'calendar'
+        : subtab;
 
   const selectSubtab = (id: SubTab) => {
     if (id === 'calendar') {

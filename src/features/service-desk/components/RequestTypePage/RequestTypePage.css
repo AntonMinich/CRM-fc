@@ -46,6 +46,12 @@
   min-width: 64px;
 }
 
+/* Кнопка «Сохранить» на вкладке SLA: отступ сверху и прижата вправо. */
+.sd-sla__actions {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
 /* Вкладки рабочей страницы типа. */
 .sd-type__tabs {
   padding: 0;

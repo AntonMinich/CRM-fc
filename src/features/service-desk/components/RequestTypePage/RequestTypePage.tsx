@@ -79,6 +79,7 @@ export function RequestTypePage({ typeId }: { typeId: string }) {
   const [statuses, setStatuses] = useState<ServiceDeskStatus[]>([]);
   const [templates, setTemplates] = useState<ServiceDeskRequestTypeTemplate[]>([]);
   const [tab, setTab] = useState<TypeTab>('sla');
+  const [templateDirection, setTemplateDirection] = useState('');
   const [statusForm, setStatusForm] = useState<StatusForm | null>(null);
   const [statusErrors, setStatusErrors] = useState<Record<string, string>>({});
   const statusRef = useRef<HTMLDialogElement | null>(null);
@@ -269,6 +270,15 @@ export function RequestTypePage({ typeId }: { typeId: string }) {
     if (!confirmDelete && dialog.open) dialog.close();
   }, [confirmDelete]);
 
+  /** Направления шаблонов типа — для отбора на вкладке «Шаблоны». */
+  const templateDirections = Array.from(
+    new Map(templates.map((item) => [item.directionId, item.directionTitle])).entries(),
+  );
+  const visibleTemplates =
+    templateDirection === ''
+      ? templates
+      : templates.filter((item) => item.directionId === templateDirection);
+
   return (
     <div className="sd-direction">
       <button type="button" className="sd-direction__back" onClick={() => navigate('/service-desk')}>
@@ -388,9 +398,25 @@ export function RequestTypePage({ typeId }: { typeId: string }) {
           {tab === 'templates' ? (
             <section className="sd-calendar__block" aria-label="Шаблоны">
               <h3 className="sd-settings__heading">Шаблоны</h3>
-              {templates.length > 0 ? (
+              <label className="interactions-board__field" htmlFor="sd-type-template-direction">
+                <span className="interactions-board__label">Направление</span>
+                <select
+                  id="sd-type-template-direction"
+                  className="interactions-board__control"
+                  value={templateDirection}
+                  onChange={(event) => setTemplateDirection(event.target.value)}
+                >
+                  <option value="">Все</option>
+                  {templateDirections.map(([id, title]) => (
+                    <option key={id ?? ''} value={id ?? ''}>
+                      {title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {visibleTemplates.length > 0 ? (
                 <ul className="sd-settings__list">
-                  {templates.map((item) => (
+                  {visibleTemplates.map((item) => (
                     <li key={item.id} className="sd-settings__row">
                       <button
                         type="button"

@@ -199,25 +199,15 @@ function addWorkingMinutes(moment, minutes) {
   return new Date(cursor).toISOString();
 }
 
-/** Добавить рабочие дни к моменту, сохраняя время суток в рабочем интервале. */
-function addWorkingDays(moment, days) {
-  const settings = getCalendarSettings();
-  let date = localDateOf(moment);
-  for (let i = 0; i < Math.round(days); i += 1) date = nextWorkingDate(date);
-  const interval = workingInterval(date) ?? {
-    start: parseTime(settings.dayStart),
-    end: parseTime(settings.dayEnd),
-  };
-  const minutes = Math.min(Math.max(localMinutesOf(moment), interval.start), interval.end);
-  return new Date(dayStartMs(date) + minutes * MINUTE_MS).toISOString();
-}
+/** Длительность рабочего дня для срока в рабочих днях: 8 часов. */
+const WORKING_DAY_HOURS = 8;
 
 /** Добавить N рабочих часов или дней к моменту. */
 export function addWorkingTime(moment, value, unit) {
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount <= 0) return moment;
-  if (unit === 'days') return addWorkingDays(moment, amount);
-  return addWorkingMinutes(moment, amount * 60);
+  const hours = unit === 'days' ? amount * WORKING_DAY_HOURS : amount;
+  return addWorkingMinutes(moment, hours * 60);
 }
 
 /** Рабочее время между моментами в миллисекундах. */

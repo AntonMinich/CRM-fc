@@ -126,7 +126,7 @@ export function SlaBlock({ sla, errors, busy, onChange, onClearErrors, onSave }:
             onClear={onClearErrors}
           />
         </div>
-        <div className="sd-settings__form-actions">
+        <div className="sd-settings__form-actions sd-sla__actions">
           <button type="button" className="dictionaries__button" onClick={onSave} disabled={busy}>
             Сохранить
           </button>
