@@ -63,6 +63,7 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
   const addRef = useRef<HTMLDialogElement | null>(null);
   const addInputRef = useRef<HTMLInputElement | null>(null);
   const [newTemplate, setNewTemplate] = useState('');
+  const [newTemplateType, setNewTemplateType] = useState('');
   const [addErrors, setAddErrors] = useState<Record<string, string>>({});
 
   const [dragTemplateId, setDragTemplateId] = useState<string | null>(null);
@@ -165,8 +166,13 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
     }
     setAddErrors({});
     void run(async () => {
-      await createServiceDeskTemplate(direction.id, title);
+      await createServiceDeskTemplate(
+        direction.id,
+        title,
+        newTemplateType === '' ? null : newTemplateType,
+      );
       setNewTemplate('');
+      setNewTemplateType('');
       setAddOpen(false);
     }, 'Не удалось добавить шаблон');
   };
@@ -299,6 +305,7 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
                 onClick={() => {
                   setAddErrors({});
                   setNewTemplate('');
+                  setNewTemplateType('');
                   setAddOpen(true);
                 }}
                 disabled={busy}
@@ -538,6 +545,23 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
           />
           <FieldErrorTip message={addErrors.title ?? null} />
         </span>
+        <label className="sd-template__field">
+          <span className="sd-template__label">Тип запроса</span>
+          <select
+            className="dictionaries__input sd-template__select"
+            value={newTemplateType}
+            onChange={(event) => setNewTemplateType(event.target.value)}
+            aria-label="Тип запроса"
+            disabled={busy}
+          >
+            <option value="">Не выбран</option>
+            {templateTypeOptions(newTemplateType).map((type) => (
+              <option key={type.id} value={type.id}>
+                {type.title}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="client-form__actions">
           <button
             type="button"

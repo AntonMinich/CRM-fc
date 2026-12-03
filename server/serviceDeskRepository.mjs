@@ -261,8 +261,8 @@ export function templateTitleTaken(directionId, title, excludeId = null) {
   );
 }
 
-/** Добавление шаблона направления. */
-export function createTemplate(directionId, { title }, userId) {
+/** Добавление шаблона направления: тип запроса может быть не задан. */
+export function createTemplate(directionId, { title, requestTypeId = null }, userId) {
   const db = getDb();
   const now = new Date().toISOString();
   const id = randomUUID();
@@ -270,9 +270,10 @@ export function createTemplate(directionId, { title }, userId) {
     .prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS position FROM sd_templates WHERE direction_id = ?')
     .get(directionId);
   db.prepare(
-    `INSERT INTO sd_templates (id, direction_id, title, sort_order, is_active, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 1, ?, ?)`,
-  ).run(id, directionId, title, next.position, now, now);
+    `INSERT INTO sd_templates
+       (id, direction_id, title, sort_order, is_active, request_type_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
+  ).run(id, directionId, title, next.position, requestTypeId ?? null, now, now);
   insertDictionaryLog(db, {
     entity: 'template',
     entityId: id,

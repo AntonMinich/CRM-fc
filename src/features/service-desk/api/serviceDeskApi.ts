@@ -218,10 +218,11 @@ export async function deleteServiceDeskDirection(
   });
 }
 
-/** Добавление шаблона направления. */
+/** Добавление шаблона направления: тип запроса может быть не задан. */
 export async function createServiceDeskTemplate(
   directionId: string,
   title: string,
+  requestTypeId: string | null = null,
   signal?: AbortSignal,
 ): Promise<ServiceDeskTemplate> {
   const dto = await request<ServiceDeskTemplateDto>(
@@ -229,7 +230,7 @@ export async function createServiceDeskTemplate(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title }),
+      body: JSON.stringify({ title, request_type_id: requestTypeId }),
       signal,
     },
   );

@@ -664,7 +664,15 @@ async function handleCreateServiceDeskTemplate(req, res, directionId, actorUserI
       title: 'Такой шаблон в направлении уже есть',
     });
   }
-  sendJson(res, 201, createTemplate(directionId, { title }, actorUserId));
+  sendJson(
+    res,
+    201,
+    createTemplate(
+      directionId,
+      { title, requestTypeId: validation.data.requestTypeId ?? null },
+      actorUserId,
+    ),
+  );
 }
 
 /** Правка шаблона: название и активность. */
