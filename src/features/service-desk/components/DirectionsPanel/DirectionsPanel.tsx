@@ -17,6 +17,7 @@ import {
 import { DirectionIcon } from '../../config/directionIcons';
 import type { ServiceDeskDirection } from '../../types';
 import { DirectionFields } from '../DirectionFields/DirectionFields';
+import { PlusIcon } from '../SettingsPanel/panelIcons';
 import { RowActions } from '../SettingsPanel/RowActions';
 
 type Status = 'loading' | 'ready' | 'error';
@@ -38,6 +39,7 @@ export function DirectionsPanel() {
 
   const [form, setForm] = useState<DirectionForm | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLDialogElement | null>(null);
   /** Подтверждение удаления направления. */
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
   const confirmRef = useRef<HTMLDialogElement | null>(null);
@@ -114,6 +116,14 @@ export function DirectionsPanel() {
     }, 'Не удалось удалить направление');
   };
 
+  // Окно направления: открывается и закрывается вместе с формой.
+  useEffect(() => {
+    const dialog = formRef.current;
+    if (!dialog) return;
+    if (form && !dialog.open) dialog.showModal();
+    if (!form && dialog.open) dialog.close();
+  }, [form]);
+
   // Окно подтверждения удаления: открывается и закрывается вместе с выбором.
   useEffect(() => {
     const dialog = confirmRef.current;
@@ -143,62 +153,28 @@ export function DirectionsPanel() {
         </p>
       ) : null}
 
-      <div className="sd-settings__top">
-        <button
-          type="button"
-          className="dictionaries__button dictionaries__button--ghost"
-          onClick={() => {
-            setFormErrors({});
-            setForm({ id: null, title: '', description: '', icon: 'info' });
-          }}
-          disabled={busy}
-        >
-          Создать направление
-        </button>
-      </div>
-
-      {form ? (
-        <div className="sd-settings__form">
-          <DirectionFields
-            title={form.title}
-            description={form.description}
-            icon={form.icon}
-            titleError={formErrors.title ?? null}
-            disabled={busy}
-            onTitleChange={(value) => {
-              setForm({ ...form, title: value });
-              setFormErrors({});
-            }}
-            onDescriptionChange={(value) => setForm({ ...form, description: value })}
-            onIconChange={(icon) => setForm({ ...form, icon })}
-          />
-          <div className="sd-settings__form-actions">
-            <button
-              type="button"
-              className="dictionaries__button"
-              onClick={saveDirection}
-              disabled={busy}
-            >
-              Сохранить
-            </button>
-            <button
-              type="button"
-              className="dictionaries__button dictionaries__button--ghost"
-              onClick={() => setForm(null)}
-              disabled={busy}
-            >
-              Отмена
-            </button>
-          </div>
-        </div>
-      ) : null}
       {status === 'loading' ? <p className="dictionaries__state">Загрузка…</p> : null}
       {status === 'error' ? (
         <p className="dictionaries__state">Не удалось загрузить справочники</p>
       ) : null}
 
       <section className="sd-settings__column" aria-label="Направления">
-        <h3 className="sd-settings__heading">Направления</h3>
+        <h3 className="sd-settings__heading">
+          Направления
+          <button
+            type="button"
+            className="sd-icon-button sd-icon-button--add"
+            title="Добавить направление"
+            aria-label="Добавить направление"
+            onClick={() => {
+              setFormErrors({});
+              setForm({ id: null, title: '', description: '', icon: 'info' });
+            }}
+            disabled={busy}
+          >
+            <PlusIcon />
+          </button>
+        </h3>
         <ul className="sd-settings__list">
           {directions.map((direction) => (
             <li
@@ -245,6 +221,60 @@ export function DirectionsPanel() {
         </ul>
       </section>
 
+      {/* Создание направления — окно по центру экрана. */}
+      <dialog
+        ref={formRef}
+        className="client-modal sd-confirm sd-direction-dialog"
+        aria-labelledby="sd-direction-form-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          setForm(null);
+        }}
+      >
+        <h2 className="client-modal__title" id="sd-direction-form-title">
+          Новое направление
+        </h2>
+        {form ? (
+          <>
+            <DirectionFields
+              title={form.title}
+              description={form.description}
+              icon={form.icon}
+              titleError={formErrors.title ?? null}
+              disabled={busy}
+              onTitleChange={(value) => {
+                setForm({ ...form, title: value });
+                setFormErrors({});
+              }}
+              onDescriptionChange={(value) => setForm({ ...form, description: value })}
+              onIconChange={(icon) => setForm({ ...form, icon })}
+            />
+            {error ? (
+              <p className="dictionaries__error" role="alert">
+                {error}
+              </p>
+            ) : null}
+            <div className="client-form__actions">
+              <button
+                type="button"
+                className="client-button client-button--primary"
+                onClick={saveDirection}
+                disabled={busy}
+              >
+                Сохранить
+              </button>
+              <button
+                type="button"
+                className="client-button client-button--secondary"
+                onClick={() => setForm(null)}
+                disabled={busy}
+              >
+                Отмена
+              </button>
+            </div>
+          </>
+        ) : null}
+      </dialog>
 
       {/* Подтверждение удаления — окно по центру экрана. */}
       <dialog

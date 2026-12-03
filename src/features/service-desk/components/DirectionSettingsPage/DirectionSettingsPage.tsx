@@ -19,7 +19,7 @@ import {
 } from '../../api/serviceDeskApi';
 import type { ServiceDeskDirection, ServiceDeskRequestType } from '../../types';
 import { DirectionFields } from '../DirectionFields/DirectionFields';
-import { PlusIcon } from '../SettingsPanel/panelIcons';
+import { PencilIcon, PlusIcon } from '../SettingsPanel/panelIcons';
 import { RowActions } from '../SettingsPanel/RowActions';
 
 type Status = 'loading' | 'ready' | 'error';
@@ -48,6 +48,8 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
 
   const [params, setParams] = useState<DirectionParams>({ title: '', description: '', icon: 'info' });
   const [paramsErrors, setParamsErrors] = useState<Record<string, string>>({});
+  const [paramsOpen, setParamsOpen] = useState(false);
+  const paramsRef = useRef<HTMLDialogElement | null>(null);
 
   const [templateForm, setTemplateForm] = useState<TemplateForm | null>(null);
   const [templateErrors, setTemplateErrors] = useState<Record<string, string>>({});
@@ -111,22 +113,29 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
       .finally(() => setBusy(false));
   };
 
-  /** Сохранение параметров направления. */
+  /** Открытие окна параметров: значения берутся из текущего направления. */
+  const openParams = () => {
+    if (!direction) return;
+    setParams({ title: direction.title, description: direction.description, icon: direction.icon });
+    setParamsErrors({});
+    setParamsOpen(true);
+  };
+
+  /** Сохранение параметров направления: окно закрывается при успехе. */
   const saveParams = () => {
     if (!direction) return;
     const nextErrors: Record<string, string> = {};
     if (params.title.trim() === '') nextErrors.title = 'Введите название';
     setParamsErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
-    void run(
-      () =>
-        updateServiceDeskDirection(direction.id, {
-          title: params.title.trim(),
-          description: params.description.trim(),
-          icon: params.icon,
-        }),
-      'Не удалось сохранить направление',
-    );
+    void run(async () => {
+      await updateServiceDeskDirection(direction.id, {
+        title: params.title.trim(),
+        description: params.description.trim(),
+        icon: params.icon,
+      });
+      setParamsOpen(false);
+    }, 'Не удалось сохранить направление');
   };
 
   /** Сохранение шаблона: название и тип запроса. */
@@ -193,6 +202,14 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
     void run(() => reorderServiceDeskTemplates(direction.id, ids), 'Не удалось сохранить порядок');
   };
 
+  // Окно параметров направления: открывается и закрывается вместе с формой.
+  useEffect(() => {
+    const dialog = paramsRef.current;
+    if (!dialog) return;
+    if (paramsOpen && !dialog.open) dialog.showModal();
+    if (!paramsOpen && dialog.open) dialog.close();
+  }, [paramsOpen]);
+
   // Окно шаблона: открывается и закрывается вместе с выбором строки.
   useEffect(() => {
     const dialog = templateRef.current;
@@ -243,7 +260,21 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
       <button type="button" className="sd-direction__back" onClick={() => navigate('/service-desk')}>
         ‹ Направления
       </button>
-      <h2 className="sd-direction__title">{direction ? direction.title : 'Направление'}</h2>
+      <div className="sd-direction__header">
+        <h2 className="sd-direction__title">{direction ? direction.title : 'Направление'}</h2>
+        {direction ? (
+          <button
+            type="button"
+            className="sd-icon-button"
+            title="Изменить"
+            aria-label="Изменить"
+            onClick={openParams}
+            disabled={busy}
+          >
+            <PencilIcon />
+          </button>
+        ) : null}
+      </div>
 
       {error ? (
         <p className="dictionaries__error" role="alert">
@@ -257,36 +288,6 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
 
       {direction ? (
         <>
-          <section className="sd-direction__params" aria-label="Параметры направления">
-            <h3 className="sd-settings__heading">Параметры направления</h3>
-            <div className="sd-settings__form">
-              <DirectionFields
-                title={params.title}
-                description={params.description}
-                icon={params.icon}
-                titleError={paramsErrors.title ?? null}
-                disabled={busy}
-                onTitleChange={(value) => {
-                  setParams({ ...params, title: value });
-                  setParamsErrors({});
-                }}
-                onDescriptionChange={(value) => setParams({ ...params, description: value })}
-                onIconChange={(icon) => setParams({ ...params, icon })}
-              />
-              <div className="sd-settings__form-actions">
-                <button
-                  type="button"
-                  className="dictionaries__button"
-                  onClick={saveParams}
-                  disabled={busy}
-                >
-                  Сохранить
-                </button>
-              </div>
-            </div>
-          </section>
-
-
           <section className="sd-direction__templates" aria-label={`Шаблоны: ${direction.title}`}>
             <h3 className="sd-settings__heading">
               Шаблоны: {direction.title}
@@ -381,6 +382,52 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
         </>
       ) : null}
 
+
+      {/* Параметры направления — окно по центру экрана. */}
+      <dialog
+        ref={paramsRef}
+        className="client-modal sd-confirm sd-direction-dialog"
+        aria-labelledby="sd-direction-params-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          setParamsOpen(false);
+        }}
+      >
+        <h2 className="client-modal__title" id="sd-direction-params-title">
+          Направление
+        </h2>
+        <DirectionFields
+          title={params.title}
+          description={params.description}
+          icon={params.icon}
+          titleError={paramsErrors.title ?? null}
+          disabled={busy}
+          onTitleChange={(value) => {
+            setParams({ ...params, title: value });
+            setParamsErrors({});
+          }}
+          onDescriptionChange={(value) => setParams({ ...params, description: value })}
+          onIconChange={(icon) => setParams({ ...params, icon })}
+        />
+        <div className="client-form__actions">
+          <button
+            type="button"
+            className="client-button client-button--primary"
+            onClick={saveParams}
+            disabled={busy}
+          >
+            Сохранить
+          </button>
+          <button
+            type="button"
+            className="client-button client-button--secondary"
+            onClick={() => setParamsOpen(false)}
+            disabled={busy}
+          >
+            Отмена
+          </button>
+        </div>
+      </dialog>
 
       {/* Окно шаблона: название и тип запроса. */}
       <dialog

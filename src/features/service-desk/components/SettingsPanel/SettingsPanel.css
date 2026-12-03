@@ -8,24 +8,10 @@
   gap: 12px;
 }
 
-/* Форма направления: поля и иконки в одну строку, кнопки — под ними. */
-.sd-settings__form {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-
-.sd-settings__form-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.sd-settings__top {
-  display: flex;
-  gap: 8px;
+/* Окно формы направления: шире обычных подтверждений — поля и иконки в строку. */
+.sd-confirm.sd-direction-dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-width: min(760px, calc(100vw - 32px));
 }
 
 /* Поля направления: название и описание друг под другом с подписями сверху
@@ -320,14 +306,11 @@
   color: var(--text-primary);
 }
 
-/* Параметры направления: карточка как у списков, по высоте содержимого. */
-.sd-direction__params {
+/* Заголовок страницы направления: название и карандаш правки рядом. */
+.sd-direction__header {
   display: flex;
-  flex-direction: column;
-  padding: 12px 14px;
-  background-color: var(--clients-surface);
-  border: 1px solid var(--clients-surface-border);
-  border-radius: 12px;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Блок шаблонов: на всю ширину под параметрами. */
