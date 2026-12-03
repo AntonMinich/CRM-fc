@@ -1,11 +1,80 @@
 /** Настройки Service Desk: направления и шаблоны. */
 
+/* Боковое меню разделов и рабочая область справа. */
 .sd-settings {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 16px;
+}
+
+/* Меню всегда на месте: высота по содержимому, не больше видимой области;
+   при переполнении прокручивается внутри себя. */
+.sd-settings__menu {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 200px;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.sd-settings__menu-item {
+  padding: 8px 12px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sd-settings__menu-item:hover {
+  background-color: var(--nav-hover-bg);
+  color: var(--text-primary);
+}
+
+.sd-settings__menu-item--active,
+.sd-settings__menu-item--active:hover {
+  background-color: var(--nav-active-bg, rgba(53, 90, 199, 0.16));
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Прокручивается только рабочая область, меню остаётся на месте. */
+.sd-settings__content {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
-  gap: 12px;
+  overflow-y: auto;
+}
+
+/* На узких экранах меню — закреплённая сверху горизонтальная полоса. */
+@media (max-width: 900px) {
+  .sd-settings {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .sd-settings__menu {
+    flex-direction: row;
+    align-self: stretch;
+    flex: 0 0 auto;
+    width: 100%;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
 }
 
 /* Окно формы направления: шире обычных подтверждений — поля и иконки в строку. */

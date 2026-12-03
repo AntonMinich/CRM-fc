@@ -21,14 +21,16 @@ export function SettingsPanel() {
 
   return (
     <div className="sd-settings">
-      <div className="crm-tabs" role="tablist" aria-label="Настройки Service Desk">
+      <nav className="sd-settings__menu" role="tablist" aria-label="Настройки Service Desk">
         {SUBTABS.map((item) => (
           <button
             key={item.id}
             type="button"
             role="tab"
             id={`sd-subtab-${item.id}`}
-            className={`crm-tab${subtab === item.id ? ' crm-tab--active' : ''}`}
+            className={`sd-settings__menu-item${
+              subtab === item.id ? ' sd-settings__menu-item--active' : ''
+            }`}
             aria-selected={subtab === item.id}
             aria-controls={`sd-subpanel-${item.id}`}
             tabIndex={subtab === item.id ? 0 : -1}
@@ -37,9 +39,16 @@ export function SettingsPanel() {
             {item.label}
           </button>
         ))}
-      </div>
+      </nav>
 
-      {subtab === 'requestTypes' ? <RequestTypesPanel /> : <DirectionsPanel />}
+      <div
+        className="sd-settings__content"
+        role="tabpanel"
+        id={`sd-subpanel-${subtab}`}
+        aria-labelledby={`sd-subtab-${subtab}`}
+      >
+        {subtab === 'requestTypes' ? <RequestTypesPanel /> : <DirectionsPanel />}
+      </div>
     </div>
   );
 }
