@@ -226,29 +226,6 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
                   <dd>{ticket.directionTitle}</dd>
                 </div>
                 <div className="sd-card__fact">
-                  <dt>Тип запроса</dt>
-                  <dd>
-                    {isManager ? (
-                      <select
-                        className="sd-card__fact-select"
-                        value={ticket.requestTypeId ?? ''}
-                        onChange={(event) => void changeType(event.target.value)}
-                        aria-label="Тип запроса"
-                        disabled={savingType}
-                      >
-                        <option value="">Не выбран</option>
-                        {typeOptions.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.title}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      ticket.requestTypeTitle || 'не задан'
-                    )}
-                  </dd>
-                </div>
-                <div className="sd-card__fact">
                   <dt>Инициатор</dt>
                   <dd>{ticket.initiatorFullName}</dd>
                 </div>
@@ -256,19 +233,41 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
                   <dt>Дата создания</dt>
                   <dd>{formatDateTime(ticket.createdAt)}</dd>
                 </div>
-                <div className="sd-card__fact">
+                <div className="sd-card__fact sd-card__fact--half">
                   <dt>Реакция</dt>
                   <dd>
                     {slaCell(ticket.reactionDueAt, ticket.createdAt, ticket.statusSlaRunning)}
                   </dd>
                 </div>
-                <div className="sd-card__fact">
+                <div className="sd-card__fact sd-card__fact--half">
                   <dt>Решение</dt>
                   <dd>
                     {slaCell(ticket.resolutionDueAt, ticket.createdAt, ticket.statusSlaRunning)}
                   </dd>
                 </div>
               </dl>
+
+              <label className="client-field sd-card__type" htmlFor="sd-card-type">
+                <span className="client-field__label">Тип запроса</span>
+                {isManager ? (
+                  <select
+                    id="sd-card-type"
+                    className="client-field__input"
+                    value={ticket.requestTypeId ?? ''}
+                    onChange={(event) => void changeType(event.target.value)}
+                    disabled={savingType}
+                  >
+                    <option value="">Не выбран</option>
+                    {typeOptions.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="sd-card__type-value">{ticket.requestTypeTitle || 'не задан'}</span>
+                )}
+              </label>
 
               {typeError ? (
                 <p className="client-form__error" role="alert">
