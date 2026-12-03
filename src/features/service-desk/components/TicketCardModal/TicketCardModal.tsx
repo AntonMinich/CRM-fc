@@ -239,7 +239,7 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
                     {slaCell(ticket.reactionDueAt, ticket.createdAt, ticket.statusSlaRunning)}
                   </dd>
                 </div>
-                <div className="sd-card__fact sd-card__fact--half">
+                <div className="sd-card__fact sd-card__fact--last">
                   <dt>Решение</dt>
                   <dd>
                     {slaCell(ticket.resolutionDueAt, ticket.createdAt, ticket.statusSlaRunning)}

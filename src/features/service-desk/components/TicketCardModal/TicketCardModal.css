@@ -58,9 +58,14 @@
   overflow-wrap: break-word;
 }
 
-/* Последние два поля — по половине строки. */
+/* Реакция — на ширину двух полей (4 колонки), Решение — на оставшиеся 2. */
 .sd-card__fact--half {
-  grid-column: span 3;
+  grid-column: span 4;
+  border-top: 1px solid var(--border);
+}
+
+.sd-card__fact--last {
+  grid-column: span 2;
   border-top: 1px solid var(--border);
 }
 
