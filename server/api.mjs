@@ -302,7 +302,7 @@ import {
   updateRequestType,
   updateTemplate,
 } from './serviceDeskRepository.mjs';
-import { canManageDictionaries, canViewTicket } from './serviceDeskAccess.mjs';
+import { canManageDictionaries, canViewTicket, isServiceDeskManager } from './serviceDeskAccess.mjs';
 import {
   validateDirectionPayload,
   validateRequestPayload,
@@ -815,7 +815,10 @@ async function handleCreateServiceDeskRequest(req, res, actorUserId) {
       initiator_user_id: 'Пользователь не найден',
     });
   }
-  sendJson(res, 201, createRequest(validation.data, actorUserId));
+  // Тип запроса задаёт только руководитель Service Desk.
+  const data = validation.data;
+  if (!isServiceDeskManager(actorUserId)) data.requestTypeId = null;
+  sendJson(res, 201, createRequest(data, actorUserId));
 }
 
 /** Карточка заявки: чужая заявка по прямой ссылке не открывается. */

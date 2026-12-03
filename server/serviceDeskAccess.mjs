@@ -1,13 +1,20 @@
 /**
  * Проверки доступа Service Desk: единственное место с правилами видимости.
  *
- * Администратор раздела — пользователь SERVICE_DESK_ADMIN_USER_ID (тот же
- * пользователь, что руководитель раздела задач). Новых признаков и ролей у
- * пользователя не добавляется.
+ * Администратор раздела — пользователь SERVICE_DESK_ADMIN_USER_ID (управляет
+ * справочниками). Руководители SERVICE_DESK_MANAGER_USER_IDS видят все заявки
+ * и задают у них тип запроса. Новых признаков и ролей у пользователя не
+ * добавляется — это фиксированный список.
  */
 
-/** Администратор Service Desk: справочники и просмотр всех заявок. */
+/** Администратор Service Desk: управляет справочниками раздела. */
 export const SERVICE_DESK_ADMIN_USER_ID = 'usr-minich-anton-andreevich';
+
+/** Руководители Service Desk: видят все заявки и задают тип запроса. */
+export const SERVICE_DESK_MANAGER_USER_IDS = [
+  'usr-minich-anton-andreevich',
+  'usr-nikitin-spartak-sergeevich',
+];
 
 /** Идентификатор пользователя: принимается и строка, и объект с полем id. */
 function userIdOf(user) {
@@ -16,19 +23,24 @@ function userIdOf(user) {
   return user.id ?? null;
 }
 
-/** Пользователь — администратор Service Desk. */
+/** Пользователь — администратор Service Desk (управляет справочниками). */
 export function isServiceDeskAdmin(user) {
   return userIdOf(user) === SERVICE_DESK_ADMIN_USER_ID;
 }
 
+/** Пользователь — руководитель Service Desk: видит все заявки. */
+export function isServiceDeskManager(user) {
+  return SERVICE_DESK_MANAGER_USER_IDS.includes(userIdOf(user));
+}
+
 /**
- * Видимость заявки: инициатор видит созданные им заявки, администратор — все.
+ * Видимость заявки: инициатор видит созданные им заявки, руководитель — все.
  * Используется списком, карточкой по прямой ссылке и ссылками на вложения.
  */
 export function canViewTicket(user, ticket) {
   const userId = userIdOf(user);
   if (!userId || !ticket) return false;
-  if (isServiceDeskAdmin(userId)) return true;
+  if (isServiceDeskManager(userId)) return true;
   return ticket.initiator_user_id === userId;
 }
 

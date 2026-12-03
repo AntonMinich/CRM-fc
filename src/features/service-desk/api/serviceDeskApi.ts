@@ -135,6 +135,7 @@ function toRequest(dto: ServiceDeskRequestDto): ServiceDeskRequest {
     directionId: dto.direction_id,
     directionTitle: dto.direction_title ?? '',
     directionIcon: dto.direction_icon ?? 'info',
+    requestTypeId: dto.request_type_id ?? null,
     statusCode: dto.status_code,
     statusTitle: dto.status_title,
     initiatorUserId: dto.initiator_user_id,
@@ -377,6 +378,8 @@ export async function createServiceDeskRequest(
     description: string;
     /** Инициатор: не передан — им становится создающий заявку. */
     initiatorUserId?: string | null;
+    /** Тип запроса: задают только руководители Service Desk. */
+    requestTypeId?: string | null;
     files: ServiceDeskUploadFile[];
   },
   signal?: AbortSignal,
@@ -389,6 +392,7 @@ export async function createServiceDeskRequest(
       title: payload.title,
       description: payload.description,
       initiator_user_id: payload.initiatorUserId ?? null,
+      request_type_id: payload.requestTypeId ?? null,
       files: payload.files.map((file) => ({
         file_name: file.fileName,
         mime_type: file.mimeType,

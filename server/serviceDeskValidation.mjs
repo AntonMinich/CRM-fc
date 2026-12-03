@@ -118,6 +118,8 @@ export function validateRequestPayload(body) {
       description,
       /** Инициатор: по умолчанию им становится создающий заявку. */
       initiatorUserId: asText(body.initiator_user_id).trim() || null,
+      /** Тип запроса: задают только руководители Service Desk. */
+      requestTypeId: asText(body.request_type_id).trim() || null,
       files: normalizeFiles(body.files),
     },
   };

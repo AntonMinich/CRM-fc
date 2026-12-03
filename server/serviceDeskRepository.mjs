@@ -592,6 +592,7 @@ function toRequest(row, files = null) {
     direction_id: row.direction_id,
     direction_title: row.direction_title ?? '',
     direction_icon: row.direction_icon ?? 'info',
+    request_type_id: row.request_type_id ?? null,
     status_code: row.status_code,
     status_title: SD_STATUS_NEW_TITLE,
     initiator_user_id: row.initiator_user_id,
@@ -674,10 +675,10 @@ export function getRequestFile(id) {
 
 /**
  * Создание заявки: номер, статус «Новая», инициатор, направление, наименование,
- * описание и вложения — одной операцией.
+ * описание, тип запроса (у руководителей) и вложения — одной операцией.
  */
 export function createRequest(
-  { title, description, directionId, initiatorUserId = null, files = [] },
+  { title, description, directionId, initiatorUserId = null, requestTypeId = null, files = [] },
   userId,
 ) {
   const db = getDb();
@@ -688,8 +689,8 @@ export function createRequest(
     const next = db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS next FROM sd_requests').get();
     db.prepare(
       `INSERT INTO sd_requests
-         (id, number, title, description, direction_id, status_code, initiator_user_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, number, title, description, direction_id, status_code, initiator_user_id, request_type_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       next.next,
@@ -698,6 +699,7 @@ export function createRequest(
       directionId,
       SD_STATUS_NEW,
       initiatorUserId ?? userId,
+      requestTypeId ?? null,
       now,
     );
 

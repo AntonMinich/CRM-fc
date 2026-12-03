@@ -14,11 +14,14 @@ import {
   ServiceDeskApiError,
   createServiceDeskRequest,
   fetchServiceDeskDirections,
+  fetchServiceDeskRequestTypes,
 } from '../../api/serviceDeskApi';
+import { isServiceDeskManager } from '../../config/access';
 import { DirectionIcon } from '../../config/directionIcons';
 import type {
   ServiceDeskDirection,
   ServiceDeskRequest,
+  ServiceDeskRequestType,
   ServiceDeskUploadFile,
 } from '../../types';
 import { AttachmentsField } from '../AttachmentsField/AttachmentsField';
@@ -41,6 +44,8 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
   const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
   const { user } = useAuth();
+  /** Руководитель Service Desk: видит все заявки и задаёт тип запроса. */
+  const isManager = isServiceDeskManager(user?.id);
 
   const [directions, setDirections] = useState<ServiceDeskDirection[]>([]);
   const [step, setStep] = useState<Step>(1);
@@ -49,6 +54,9 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
   const [templateSearch, setTemplateSearch] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  /** Тип запроса (только для руководителей): пусто — «не выбран». */
+  const [requestTypeId, setRequestTypeId] = useState('');
+  const [requestTypes, setRequestTypes] = useState<ServiceDeskRequestType[]>([]);
   /** Инициатор: по умолчанию — создающий заявку. */
   const [initiator, setInitiator] = useState<ResponsibleUser | null>(null);
   const [files, setFiles] = useState<ServiceDeskUploadFile[]>([]);
@@ -72,6 +80,7 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
     setTemplateSearch('');
     setTitle('');
     setDescription('');
+    setRequestTypeId('');
     setInitiator(user ? { id: user.id, fullName: user.fullName } : null);
     setFiles([]);
     setErrors({});
@@ -91,6 +100,18 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
       .catch(() => undefined);
     return () => controller.abort();
   }, [open]);
+
+  // Типы запроса для поля руководителя: только активные.
+  useEffect(() => {
+    if (!open || !isManager) return;
+    const controller = new AbortController();
+    void fetchServiceDeskRequestTypes({}, controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setRequestTypes(list);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [open, isManager]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -138,10 +159,12 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
     setStep(2);
   };
 
-  /** Выбор шаблона: его название подставляется в наименование. */
-  const chooseTemplate = (value: string, system: boolean) => {
+  /** Выбор шаблона: название — в наименование, тип запроса — по настройке. */
+  const chooseTemplate = (value: string, system: boolean, typeId: string | null = null) => {
     setTemplateTitle(system ? '' : value);
     setTitle(system ? '' : value);
+    // Тип запроса предустанавливается из шаблона; если не задан — руководитель выберет сам.
+    setRequestTypeId(typeId ?? '');
     setStep(3);
   };
 
@@ -181,6 +204,7 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
         title: title.trim(),
         description: description.trim(),
         initiatorUserId: initiator?.id ?? null,
+        requestTypeId: requestTypeId === '' ? null : requestTypeId,
         files,
       });
       onCreated(ticket);
@@ -285,7 +309,7 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
                 <button
                   type="button"
                   className="sd-template"
-                  onClick={() => chooseTemplate(template.title, false)}
+                  onClick={() => chooseTemplate(template.title, false, template.requestTypeId)}
                 >
                   {template.title}
                 </button>
@@ -357,7 +381,7 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
             </label>
           </div>
 
-          {/* Инициатор: поиск по ФИО, как в поле клиента. */}
+          {/* Инициатор и (для руководителей) тип запроса — поля в одну линию. */}
           <div className="sd-create__row">
             <label className="client-field" htmlFor="sd-create-initiator">
               <span className="client-field__label">Инициатор</span>
@@ -373,6 +397,26 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
                 onSelect={setInitiator}
               />
             </label>
+
+            {isManager ? (
+              <label className="client-field" htmlFor="sd-create-type">
+                <span className="client-field__label">Тип запроса</span>
+                <select
+                  id="sd-create-type"
+                  className="client-field__input"
+                  value={requestTypeId}
+                  onChange={(event) => setRequestTypeId(event.target.value)}
+                  disabled={submitting}
+                >
+                  <option value="">Не выбран</option>
+                  {requestTypes.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
           </div>
 
           <label className="client-field" htmlFor="sd-create-description">
