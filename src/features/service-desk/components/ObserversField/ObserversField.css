@@ -8,7 +8,9 @@
 
 .sd-observers__list {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 6px;
   margin: 0;
   padding: 0;

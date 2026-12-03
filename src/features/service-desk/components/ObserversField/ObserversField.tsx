@@ -83,6 +83,7 @@ export function ObserversField({
             (await loadOptions(search, signal)).filter((item) => !taken.has(item.id))
           }
           disabled={disabled}
+          autoOpen
           onSelect={(item) => {
             if (item) onAdd(item);
             setAdding(false);

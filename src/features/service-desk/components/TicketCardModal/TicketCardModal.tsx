@@ -403,27 +403,68 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
                 </div>
               </dl>
 
-              <label className="client-field sd-card__type" htmlFor="sd-card-type">
-                <span className="client-field__label">Тип запроса</span>
-                {isManager ? (
-                  <select
-                    id="sd-card-type"
-                    className="client-field__input"
-                    value={ticket.requestTypeId ?? ''}
-                    onChange={(event) => void changeType(event.target.value)}
-                    disabled={savingType}
-                  >
-                    <option value="">Не выбран</option>
-                    {typeOptions.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.title}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="sd-card__type-value">{ticket.requestTypeTitle || 'не задан'}</span>
-                )}
-              </label>
+              <div className="sd-card__row">
+                <label className="client-field sd-card__type" htmlFor="sd-card-type">
+                  <span className="client-field__label">Тип запроса</span>
+                  {isManager ? (
+                    <select
+                      id="sd-card-type"
+                      className="client-field__input"
+                      value={ticket.requestTypeId ?? ''}
+                      onChange={(event) => void changeType(event.target.value)}
+                      disabled={savingType}
+                    >
+                      <option value="">Не выбран</option>
+                      {typeOptions.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.title}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="sd-card__type-value">{ticket.requestTypeTitle || 'не задан'}</span>
+                  )}
+                </label>
+
+                <label className="client-field sd-card__assignee" htmlFor="sd-card-assignee">
+                  <span className="client-field__label">Исполнитель</span>
+                  {isManager ? (
+                    <span className="sd-card__assignee-field">
+                      <SearchSelect<ResponsibleUser>
+                        id="sd-card-assignee"
+                        value={
+                          ticket.assigneeUserId
+                            ? { id: ticket.assigneeUserId, fullName: ticket.assigneeFullName }
+                            : null
+                        }
+                        placeholder="Не назначен"
+                        ariaLabel="Исполнитель"
+                        getKey={(item) => item.id}
+                        getLabel={(item) => item.fullName}
+                        loadOptions={loadUserOptions}
+                        disabled={savingAssignee}
+                        onSelect={(item) => void changeAssignee(item)}
+                      />
+                      {ticket.assigneeUserId ? (
+                        <button
+                          type="button"
+                          className="sd-card__assignee-clear"
+                          aria-label="Снять исполнителя"
+                          title="Снять исполнителя"
+                          onClick={() => void changeAssignee(null)}
+                          disabled={savingAssignee}
+                        >
+                          ×
+                        </button>
+                      ) : null}
+                    </span>
+                  ) : (
+                    <span className="sd-card__type-value">
+                      {ticket.assigneeFullName || 'не назначен'}
+                    </span>
+                  )}
+                </label>
+              </div>
 
               {typeError ? (
                 <p className="client-form__error" role="alert">
@@ -432,7 +473,7 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
               ) : null}
 
               {canEdit && ticket.nextStatuses.length > 0 ? (
-                <label className="client-field sd-card__status" htmlFor="sd-card-status">
+                <label className="client-field sd-card__status-field" htmlFor="sd-card-status">
                   <span className="client-field__label">Статус</span>
                   <select
                     id="sd-card-status"
@@ -498,31 +539,6 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
                   </div>
                 </div>
               ) : null}
-
-              <label className="client-field sd-card__assignee" htmlFor="sd-card-assignee">
-                <span className="client-field__label">Исполнитель</span>
-                {isManager ? (
-                  <SearchSelect<ResponsibleUser>
-                    id="sd-card-assignee"
-                    value={
-                      ticket.assigneeUserId
-                        ? { id: ticket.assigneeUserId, fullName: ticket.assigneeFullName }
-                        : null
-                    }
-                    placeholder="Не назначен"
-                    ariaLabel="Исполнитель"
-                    getKey={(item) => item.id}
-                    getLabel={(item) => item.fullName}
-                    loadOptions={loadUserOptions}
-                    disabled={savingAssignee}
-                    onSelect={(item) => void changeAssignee(item)}
-                  />
-                ) : (
-                  <span className="sd-card__type-value">
-                    {ticket.assigneeFullName || 'не назначен'}
-                  </span>
-                )}
-              </label>
 
               <div className="client-field sd-card__observers">
                 <span className="client-field__label">Наблюдатели</span>

@@ -32,6 +32,8 @@ interface SearchSelectProps<T> {
   disabled?: boolean;
   /** Неверное поле: красная рамка и значок ошибки (aria-invalid). */
   invalid?: boolean;
+  /** Список вариантов открыт сразу при появлении поля. */
+  autoOpen?: boolean;
   onSelect: (item: T | null) => void;
   /** Иконка открытия карточки внутри поля; показывается при выбранном значении. */
   onOpenCard?: (item: T) => void;
@@ -49,11 +51,12 @@ export function SearchSelect<T>({
   loadOptions,
   disabled = false,
   invalid = false,
+  autoOpen = false,
   onSelect,
   onOpenCard,
   openCardTitle = 'Открыть карточку',
 }: SearchSelectProps<T>) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(autoOpen);
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<T[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('ready');

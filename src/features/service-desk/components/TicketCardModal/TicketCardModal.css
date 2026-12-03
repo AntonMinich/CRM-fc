@@ -200,8 +200,61 @@
   min-height: 36px;
 }
 
-/* Тип запроса — отдельным полем под плашкой. */
-.sd-card__type {
+/* Тип запроса и исполнитель — в одной строке под плашкой. */
+.sd-card__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 14px;
+}
+
+.sd-card__type,
+.sd-card__assignee {
+  min-width: 0;
+}
+
+/* Поле исполнителя с кнопкой очистки справа. */
+.sd-card__assignee-field {
+  position: relative;
+  display: block;
+}
+
+.sd-card__assignee-field .client-field__input {
+  padding-right: 34px;
+}
+
+.sd-card__assignee-clear {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sd-card__assignee-clear:hover {
+  color: var(--error-text);
+}
+
+.sd-card__assignee-clear:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+@media (max-width: 640px) {
+  .sd-card__row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Поле выбора статуса заявки. */
+.sd-card__status-field {
   margin-bottom: 14px;
 }
 
