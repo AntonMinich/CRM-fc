@@ -233,6 +233,7 @@
 }
 
 .sd-card__sla-due {
+  margin-left: 8px;
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 400;
