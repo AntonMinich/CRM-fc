@@ -1,0 +1,86 @@
+/** Наблюдатели заявки: чипы с крестиком и кнопка добавления. */
+
+.sd-observers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sd-observers__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sd-observers__chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 6px 10px 6px 8px;
+  border-radius: 8px;
+  background-color: var(--nav-hover-bg);
+}
+
+.sd-observers__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background-color: var(--clients-surface-border);
+  color: var(--text-muted);
+}
+
+.sd-observers__avatar svg {
+  fill: currentColor;
+}
+
+.sd-observers__name {
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.sd-observers__remove {
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sd-observers__remove:hover {
+  color: var(--error-text);
+}
+
+.sd-observers__remove:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.sd-observers__add {
+  align-self: flex-start;
+  border: 0;
+  padding: 4px 2px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.sd-observers__add:hover {
+  text-decoration: underline;
+}
+
+.sd-observers__add:disabled {
+  cursor: default;
+  opacity: 0.5;
+}

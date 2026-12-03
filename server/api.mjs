@@ -273,6 +273,8 @@ import {
 import { DEAL_DOCS_STAGE_TITLE, DEAL_CRM_COLUMNS, dealCommitteeApprovalRequired, dealCommitteeStage, dealLeaseItemFilled, dealLossStatus, dealStatusByTitle } from './dealsColumns.mjs';
 import {
   SD_OTHER_TEMPLATE,
+  addRequestFiles,
+  addRequestObservers,
   createDirection,
   createRequest,
   createRequestType,
@@ -291,10 +293,12 @@ import {
   listRequests,
   listTemplates,
   listTemplatesForForm,
+  removeRequestObserver,
   reorderDirections,
   reorderRequestTypes,
   reorderTemplates,
   requestTypeTitleTaken,
+  setRequestAssignee,
   setRequestTicketType,
   templateTitleTaken,
   directionTitleTaken,
@@ -315,18 +319,21 @@ import {
 } from './serviceDeskCalendar.mjs';
 import {
   applyRequestSla,
+  changeRequestStatus,
   createStatus,
   deleteStatus,
   getStatus,
   getTypeSla,
   listStatuses,
   reorderStatuses,
+  requestStatusView,
   statusTitleTaken,
   updateStatus,
   updateTypeSla,
 } from './serviceDeskStatuses.mjs';
 import { canManageDictionaries, canViewTicket, isServiceDeskManager } from './serviceDeskAccess.mjs';
 import {
+  normalizeFiles,
   validateCalendarExceptionPatch,
   validateCalendarExceptionPayload,
   validateCalendarSettingsPayload,
@@ -447,6 +454,9 @@ const SD_CALENDAR_EXCEPTION_ITEM_PATTERN = /^\/api\/service-desk\/calendar\/exce
 const SD_REQUESTS_PATTERN = /^\/api\/service-desk\/requests$/;
 const SD_REQUESTS_NEW_COUNT_PATTERN = /^\/api\/service-desk\/requests\/new-count$/;
 const SD_REQUEST_ITEM_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)$/;
+const SD_REQUEST_FILES_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)\/files$/;
+const SD_REQUEST_OBSERVERS_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)\/observers$/;
+const SD_REQUEST_OBSERVER_ITEM_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)\/observers\/([^/]+)$/;
 const SD_REQUEST_FILE_PATTERN = /^\/api\/service-desk\/files\/([^/]+)$/;
 
 
@@ -1004,28 +1014,120 @@ async function handleCreateServiceDeskRequest(req, res, actorUserId) {
     });
   }
   // Тип запроса система подставляет из выбранного шаблона (для всех пользователей).
+  // Наблюдатели: оставляем только реально существующих пользователей.
+  validation.data.observerIds = validation.data.observerIds.filter((userId) =>
+    isResponsibleSelectable(userId),
+  );
   const ticket = createRequest(validation.data, actorUserId);
   // Снимок SLA и плановые сроки из типа запроса.
   applyRequestSla(ticket.id);
-  sendJson(res, 201, getRequest(ticket.id));
+  sendJson(res, 201, serviceDeskRequestResponse(ticket.id));
 }
 
 /** Карточка заявки: чужая заявка по прямой ссылке не открывается. */
 function handleGetServiceDeskRequest(res, id, actorUserId) {
+  requireServiceDeskTicket(id, actorUserId);
+  sendJson(res, 200, serviceDeskRequestResponse(id));
+}
+
+/** Правка заявки доступна инициатору, исполнителю и руководителям. */
+function canEditServiceDeskTicket(userId, ticket) {
+  if (isServiceDeskManager(userId)) return true;
+  if (!ticket) return false;
+  return ticket.initiator_user_id === userId || ticket.assignee_user_id === userId;
+}
+
+/** Заявка с проверкой доступа: 404 и 403 — как в остальных карточках. */
+function requireServiceDeskTicket(id, actorUserId) {
   const ticket = getRequest(id);
   if (!ticket) throw new HttpError(404, 'Заявка не найдена');
   if (!canViewTicket(actorUserId, ticket)) throw new HttpError(403, 'Нет доступа');
+  return ticket;
+}
+
+/** Ответ карточки заявки: данные, история и доступные переходы статуса. */
+function serviceDeskRequestResponse(id) {
+  const ticket = getRequest(id);
+  return ticket ? { ...ticket, ...requestStatusView(id) } : ticket;
+}
+
+/** Правка заявки: тип запроса, исполнитель или смена статуса. */
+async function handlePatchServiceDeskRequest(req, res, id, actorUserId) {
+  const body = await readJsonBody(req, MAX_ATTACHMENT_BODY_BYTES);
+  const ticket = requireServiceDeskTicket(id, actorUserId);
+
+  if (body.request_type_id !== undefined) {
+    if (!isServiceDeskManager(actorUserId)) throw new HttpError(403, 'Нет доступа');
+    const requestTypeId = serviceDeskText(body.request_type_id).trim() || null;
+    setRequestTicketType(id, requestTypeId, actorUserId);
+    sendJson(res, 200, serviceDeskRequestResponse(id));
+    return;
+  }
+
+  if (!canEditServiceDeskTicket(actorUserId, ticket)) throw new HttpError(403, 'Нет доступа');
+
+  if (body.assignee_user_id !== undefined) {
+    const assignee = serviceDeskText(body.assignee_user_id).trim() || null;
+    if (assignee && !isResponsibleSelectable(assignee)) {
+      throw new HttpError(422, 'Проверьте заполнение полей', {
+        assignee_user_id: 'Пользователь не найден',
+      });
+    }
+    setRequestAssignee(id, assignee, actorUserId);
+    sendJson(res, 200, serviceDeskRequestResponse(id));
+    return;
+  }
+
+  if (body.status_id !== undefined) {
+    const statusId = serviceDeskText(body.status_id).trim();
+    const result = changeRequestStatus(id, statusId, body.comment, actorUserId);
+    if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
+    if (result.status === 'invalid_target') throw new HttpError(422, 'Статус не найден');
+    if (result.status === 'invalid_transition') {
+      throw new HttpError(422, 'Недопустимый переход статуса');
+    }
+    if (result.status === 'comment_required') {
+      throw new HttpError(422, 'Проверьте заполнение полей', {
+        comment: 'Укажите комментарий',
+      });
+    }
+    sendJson(res, 200, serviceDeskRequestResponse(id));
+    return;
+  }
+
   sendJson(res, 200, ticket);
 }
 
-/** Смена типа запроса у заявки: только руководитель Service Desk. */
-async function handleSetServiceDeskRequestType(req, res, id, actorUserId) {
-  if (!isServiceDeskManager(actorUserId)) throw new HttpError(403, 'Нет доступа');
-  const body = await readJsonBody(req);
-  const requestTypeId = serviceDeskText(body.request_type_id).trim() || null;
-  const result = setRequestTicketType(id, requestTypeId, actorUserId);
+/** Вложения заявки: добавляет инициатор, исполнитель или руководитель. */
+async function handleAddServiceDeskRequestFiles(req, res, id, actorUserId) {
+  const ticket = requireServiceDeskTicket(id, actorUserId);
+  if (!canEditServiceDeskTicket(actorUserId, ticket)) throw new HttpError(403, 'Нет доступа');
+  const body = await readJsonBody(req, MAX_ATTACHMENT_BODY_BYTES);
+  const result = addRequestFiles(id, normalizeFiles(body.files), actorUserId);
   if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
-  sendJson(res, 200, result.request);
+  sendJson(res, 200, serviceDeskRequestResponse(id));
+}
+
+/** Наблюдатели заявки: добавляет инициатор, исполнитель или руководитель. */
+async function handleAddServiceDeskRequestObservers(req, res, id, actorUserId) {
+  const ticket = requireServiceDeskTicket(id, actorUserId);
+  if (!canEditServiceDeskTicket(actorUserId, ticket)) throw new HttpError(403, 'Нет доступа');
+  const body = await readJsonBody(req);
+  const userIds = (Array.isArray(body.user_ids) ? body.user_ids : [])
+    .map((value) => serviceDeskText(value).trim())
+    .filter((value) => value !== '' && isResponsibleSelectable(value));
+  const result = addRequestObservers(id, userIds, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
+  sendJson(res, 200, serviceDeskRequestResponse(id));
+}
+
+/** Удаление наблюдателя заявки. */
+function handleRemoveServiceDeskRequestObserver(res, id, userId, actorUserId) {
+  const ticket = requireServiceDeskTicket(id, actorUserId);
+  if (!canEditServiceDeskTicket(actorUserId, ticket)) throw new HttpError(403, 'Нет доступа');
+  const result = removeRequestObserver(id, userId, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Наблюдатель не найден');
+  sendJson(res, 200, serviceDeskRequestResponse(id));
 }
 
 /** Отдача вложения: файл доступен тем, кто видит заявку. */
@@ -3209,13 +3311,46 @@ export async function handleApiRequest(req, res, url) {
       return true;
     }
 
+    const sdRequestFilesMatch = SD_REQUEST_FILES_PATTERN.exec(pathname);
+    if (sdRequestFilesMatch && req.method === 'POST') {
+      await handleAddServiceDeskRequestFiles(
+        req,
+        res,
+        decodeURIComponent(sdRequestFilesMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdRequestObserversMatch = SD_REQUEST_OBSERVERS_PATTERN.exec(pathname);
+    if (sdRequestObserversMatch && req.method === 'POST') {
+      await handleAddServiceDeskRequestObservers(
+        req,
+        res,
+        decodeURIComponent(sdRequestObserversMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdRequestObserverItemMatch = SD_REQUEST_OBSERVER_ITEM_PATTERN.exec(pathname);
+    if (sdRequestObserverItemMatch && req.method === 'DELETE') {
+      handleRemoveServiceDeskRequestObserver(
+        res,
+        decodeURIComponent(sdRequestObserverItemMatch[1]),
+        decodeURIComponent(sdRequestObserverItemMatch[2]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
     const sdRequestItemMatch = SD_REQUEST_ITEM_PATTERN.exec(pathname);
     if (sdRequestItemMatch && req.method === 'GET') {
       handleGetServiceDeskRequest(res, decodeURIComponent(sdRequestItemMatch[1]), sessionUser.id);
       return true;
     }
     if (sdRequestItemMatch && req.method === 'PATCH') {
-      await handleSetServiceDeskRequestType(
+      await handlePatchServiceDeskRequest(
         req,
         res,
         decodeURIComponent(sdRequestItemMatch[1]),

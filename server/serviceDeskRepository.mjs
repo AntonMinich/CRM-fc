@@ -575,12 +575,17 @@ const REQUEST_SELECT = `
          s.sla_running AS status_sla_running,
          u.last_name AS initiator_last_name,
          u.first_name AS initiator_first_name,
-         u.middle_name AS initiator_middle_name
+         u.middle_name AS initiator_middle_name,
+         a.last_name AS assignee_last_name,
+         a.first_name AS assignee_first_name,
+         a.middle_name AS assignee_middle_name,
+         (SELECT group_concat(o.user_id) FROM sd_request_observers o WHERE o.request_id = r.id) AS observer_ids
     FROM sd_requests r
     JOIN sd_directions d ON d.id = r.direction_id
     LEFT JOIN sd_request_types t ON t.id = r.request_type_id
     LEFT JOIN sd_statuses s ON s.id = r.request_status_id
-    JOIN users u ON u.id = r.initiator_user_id`;
+    JOIN users u ON u.id = r.initiator_user_id
+    LEFT JOIN users a ON a.id = r.assignee_user_id`;
 
 /** Номер заявки в читаемом виде: SD-0001. */
 export function requestNumberLabel(number) {
@@ -619,6 +624,11 @@ function toRequest(row, files = null) {
       row.initiator_first_name,
       row.initiator_middle_name,
     ),
+    assignee_user_id: row.assignee_user_id ?? null,
+    assignee_full_name: row.assignee_user_id
+      ? fullName(row.assignee_last_name, row.assignee_first_name, row.assignee_middle_name)
+      : '',
+    observer_user_ids: row.observer_ids ? String(row.observer_ids).split(',') : [],
     created_at: row.created_at,
     ...(files === null ? {} : { files }),
   };
@@ -675,7 +685,11 @@ export function listRequestHistory(requestId) {
 export function getRequest(id) {
   const row = getDb().prepare(`${REQUEST_SELECT} WHERE r.id = ?`).get(id);
   return row
-    ? { ...toRequest(row, listRequestFiles(id)), history: listRequestHistory(id) }
+    ? {
+        ...toRequest(row, listRequestFiles(id)),
+        observers: listRequestObservers(id),
+        history: listRequestHistory(id),
+      }
     : null;
 }
 
@@ -707,9 +721,10 @@ export function listRequests(
 /** Число новых заявок, видимых пользователю: статус «Новая». */
 export function countNewRequests(user) {
   return getDb()
-    .prepare('SELECT * FROM sd_requests WHERE status_code = ?')
+    .prepare(`${REQUEST_SELECT} WHERE r.status_code = ?`)
     .all(SD_STATUS_NEW)
-    .filter((row) => canViewTicket(user, row)).length;
+    .map((row) => toRequest(row))
+    .filter((ticket) => canViewTicket(user, ticket)).length;
 }
 
 /** Смена типа запроса у заявки: доступна руководителям Service Desk. */
@@ -732,6 +747,135 @@ export function setRequestTicketType(id, requestTypeId, userId = null) {
   }
   return { status: 'ok', request: getRequest(id) };
 }
+/** ФИО пользователя по идентификатору: пусто, если пользователя нет. */
+function userNameById(userId) {
+  if (!userId) return '';
+  const row = getDb()
+    .prepare('SELECT last_name, first_name, middle_name FROM users WHERE id = ?')
+    .get(userId);
+  return row ? fullName(row.last_name, row.first_name, row.middle_name) : '';
+}
+
+/** Наблюдатели заявки: пользователь и его ФИО. */
+export function listRequestObservers(requestId) {
+  return getDb()
+    .prepare(
+      `SELECT o.user_id, u.last_name, u.first_name, u.middle_name
+         FROM sd_request_observers o
+         LEFT JOIN users u ON u.id = o.user_id
+        WHERE o.request_id = ?
+        ORDER BY o.created_at, o.user_id`,
+    )
+    .all(requestId)
+    .map((row) => ({
+      user_id: row.user_id,
+      full_name: fullName(row.last_name, row.first_name, row.middle_name),
+    }));
+}
+
+/** Добавление наблюдателей заявки: лишние и повторные идентификаторы игнорируются. */
+export function addRequestObservers(requestId, userIds, actorId = null) {
+  const current = getRequest(requestId);
+  if (!current) return { status: 'not_found' };
+  const db = getDb();
+  const now = new Date().toISOString();
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO sd_request_observers (request_id, user_id, created_at) VALUES (?, ?, ?)',
+  );
+  const existing = new Set(current.observers.map((item) => item.user_id));
+  const added = [];
+  for (const userId of userIds) {
+    if (!userId || existing.has(userId)) continue;
+    insert.run(requestId, userId, now);
+    existing.add(userId);
+    added.push(userNameById(userId));
+  }
+  if (added.length > 0) {
+    insertRequestHistory(db, {
+      requestId,
+      userId: actorId,
+      action: 'observers',
+      description: `Добавил наблюдателей: ${added.join(', ')}`,
+    });
+  }
+  return { status: 'ok', request: getRequest(requestId) };
+}
+
+/** Удаление наблюдателя заявки. */
+export function removeRequestObserver(requestId, userId, actorId = null) {
+  const current = getRequest(requestId);
+  if (!current) return { status: 'not_found' };
+  if (!current.observers.some((item) => item.user_id === userId)) return { status: 'not_found' };
+  const db = getDb();
+  db.prepare('DELETE FROM sd_request_observers WHERE request_id = ? AND user_id = ?').run(
+    requestId,
+    userId,
+  );
+  insertRequestHistory(db, {
+    requestId,
+    userId: actorId,
+    action: 'observers',
+    description: `Убрал наблюдателя: ${userNameById(userId)}`,
+  });
+  return { status: 'ok', request: getRequest(requestId) };
+}
+
+/** Исполнитель заявки («кто взял в работу»). */
+export function setRequestAssignee(id, assigneeUserId, actorId = null) {
+  const current = getRequest(id);
+  if (!current) return { status: 'not_found' };
+  if ((assigneeUserId ?? null) === (current.assignee_user_id ?? null)) {
+    return { status: 'ok', request: current };
+  }
+  const db = getDb();
+  db.prepare('UPDATE sd_requests SET assignee_user_id = ? WHERE id = ?').run(
+    assigneeUserId ?? null,
+    id,
+  );
+  insertRequestHistory(db, {
+    requestId: id,
+    userId: actorId,
+    action: 'assignee',
+    description: assigneeUserId
+      ? `Назначил исполнителя: ${userNameById(assigneeUserId)}`
+      : 'Снял исполнителя',
+  });
+  return { status: 'ok', request: getRequest(id) };
+}
+
+/** Добавление вложений к существующей заявке. */
+export function addRequestFiles(id, files, actorId = null) {
+  const current = getRequest(id);
+  if (!current) return { status: 'not_found' };
+  if (files.length === 0) return { status: 'empty' };
+  const db = getDb();
+  const now = new Date().toISOString();
+  const insert = db.prepare(
+    `INSERT INTO sd_request_files (id, request_id, file_name, mime_type, size, content, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  for (const file of files) {
+    const content = Buffer.from(String(file.dataBase64 ?? ''), 'base64');
+    insert.run(
+      randomUUID(),
+      id,
+      file.fileName || 'файл',
+      file.mimeType || 'application/octet-stream',
+      content.length,
+      content,
+      now,
+    );
+  }
+  insertRequestHistory(db, {
+    requestId: id,
+    userId: actorId,
+    action: 'files',
+    description:
+      files.length === 1 ? `Добавил вложение «${files[0].fileName}»` : `Добавил вложений: ${files.length}`,
+  });
+  return { status: 'ok', request: getRequest(id) };
+}
+
 /** Содержимое вложения: имя, тип и данные для отдачи файла. */
 export function getRequestFile(id) {
   const row = getDb()
@@ -756,7 +900,15 @@ export function getRequestFile(id) {
  * описание, тип запроса (у руководителей) и вложения — одной операцией.
  */
 export function createRequest(
-  { title, description, directionId, initiatorUserId = null, requestTypeId = null, files = [] },
+  {
+    title,
+    description,
+    directionId,
+    initiatorUserId = null,
+    requestTypeId = null,
+    files = [],
+    observerIds = [],
+  },
   userId,
 ) {
   const db = getDb();
@@ -796,6 +948,12 @@ export function createRequest(
         content,
         now,
       );
+    }
+    const insertObserver = db.prepare(
+      'INSERT OR IGNORE INTO sd_request_observers (request_id, user_id, created_at) VALUES (?, ?, ?)',
+    );
+    for (const observerId of observerIds) {
+      if (observerId) insertObserver.run(id, observerId, now);
     }
     insertRequestHistory(db, {
       requestId: id,

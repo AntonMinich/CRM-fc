@@ -7,17 +7,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '../../../auth/AuthContext';
+import { fetchResponsibleUsers } from '../../../clients/api/clientsApi';
+import type { ResponsibleUser } from '../../../clients/types';
+import { SearchSelect } from '../../../crm/components/SearchSelect/SearchSelect';
 import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import {
   ServiceDeskApiError,
+  addServiceDeskObservers,
+  addServiceDeskRequestFiles,
   fetchServiceDeskRequest,
   fetchServiceDeskRequestTypes,
+  removeServiceDeskObserver,
   serviceDeskFileUrl,
+  updateServiceDeskTicketAssignee,
+  updateServiceDeskTicketStatus,
   updateServiceDeskTicketType,
 } from '../../api/serviceDeskApi';
 import { isServiceDeskManager } from '../../config/access';
-import type { ServiceDeskRequest, ServiceDeskRequestType } from '../../types';
+import type {
+  ServiceDeskRequest,
+  ServiceDeskRequestType,
+  ServiceDeskUploadFile,
+} from '../../types';
 import { formatFileSize } from '../AttachmentsField/AttachmentsField';
+import { ObserversField } from '../ObserversField/ObserversField';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './TicketCardModal.css';
 
@@ -78,6 +91,29 @@ function slaCell(due: string | null, created: string, slaRunning: boolean) {
   );
 }
 
+/** Файлы для отправки на сервер: содержимое в base64. */
+function readFiles(list: File[]): Promise<ServiceDeskUploadFile[]> {
+  return Promise.all(
+    list.map(
+      (file) =>
+        new Promise<ServiceDeskUploadFile>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const result = String(reader.result ?? '');
+            const base64 = result.includes(',') ? result.slice(result.indexOf(',') + 1) : result;
+            resolve({
+              fileName: file.name || 'файл',
+              mimeType: file.type || 'application/octet-stream',
+              dataBase64: base64,
+            });
+          };
+          reader.onerror = () => reject(new Error('Не удалось прочитать файл'));
+          reader.readAsDataURL(file);
+        }),
+    ),
+  );
+}
+
 export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [ticket, setTicket] = useState<ServiceDeskRequest | null>(null);
@@ -94,6 +130,22 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
   const [typeError, setTypeError] = useState<string | null>(null);
   /** Активная вкладка карточки: «Общая» или «История». */
   const [activeTab, setActiveTab] = useState<'main' | 'history'>('main');
+
+  /** Правка заявки: инициатор, исполнитель и руководители Service Desk. */
+  const canEdit =
+    isManager ||
+    (user !== null &&
+      ticket !== null &&
+      (ticket.initiatorUserId === user.id || ticket.assigneeUserId === user.id));
+
+  const [savingAssignee, setSavingAssignee] = useState(false);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [savingObservers, setSavingObservers] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [statusTarget, setStatusTarget] = useState('');
+  const [statusComment, setStatusComment] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Типы запроса для поля руководителя: только активные.
   useEffect(() => {
@@ -162,6 +214,94 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
       setSavingType(false);
     }
   };
+
+  /** Варианты поля «Исполнитель»: поиск по ФИО среди пользователей системы. */
+  const loadUserOptions = useCallback(async (search: string, signal?: AbortSignal) => {
+    const list = await fetchResponsibleUsers(signal);
+    const query = search.trim().toLocaleLowerCase('ru');
+    return query === ''
+      ? list
+      : list.filter((item) => item.fullName.toLocaleLowerCase('ru').includes(query));
+  }, []);
+
+  /** Смена исполнителя: сохраняется сразу после выбора. */
+  const changeAssignee = async (value: ResponsibleUser | null) => {
+    if (!requestId) return;
+    setSavingAssignee(true);
+    setActionError(null);
+    try {
+      setTicket(await updateServiceDeskTicketAssignee(requestId, value ? value.id : null));
+    } catch {
+      setActionError('Не удалось изменить исполнителя');
+    } finally {
+      setSavingAssignee(false);
+    }
+  };
+
+  /** Смена статуса: переход разрешён только по «Следующим» статусам. */
+  const applyStatus = async (statusId: string, comment: string) => {
+    if (!requestId) return;
+    setSavingStatus(true);
+    setActionError(null);
+    try {
+      setTicket(await updateServiceDeskTicketStatus(requestId, statusId, comment.trim() || null));
+      setStatusTarget('');
+      setStatusComment('');
+    } catch (caught) {
+      setActionError(
+        caught instanceof ServiceDeskApiError && caught.status === 422
+          ? 'Укажите комментарий'
+          : 'Не удалось изменить статус',
+      );
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+
+  /** Добавление наблюдателя: сохраняется сразу. */
+  const addObserver = async (person: ResponsibleUser) => {
+    if (!requestId) return;
+    setSavingObservers(true);
+    setActionError(null);
+    try {
+      setTicket(await addServiceDeskObservers(requestId, [person.id]));
+    } catch {
+      setActionError('Не удалось добавить наблюдателя');
+    } finally {
+      setSavingObservers(false);
+    }
+  };
+
+  /** Удаление наблюдателя по крестику. */
+  const removeObserver = async (observerId: string) => {
+    if (!requestId) return;
+    setSavingObservers(true);
+    setActionError(null);
+    try {
+      setTicket(await removeServiceDeskObserver(requestId, observerId));
+    } catch {
+      setActionError('Не удалось убрать наблюдателя');
+    } finally {
+      setSavingObservers(false);
+    }
+  };
+
+  /** Добавление вложений к заявке. */
+  const uploadFiles = async (list: File[]) => {
+    if (!requestId || list.length === 0) return;
+    setUploading(true);
+    setActionError(null);
+    try {
+      setTicket(await addServiceDeskRequestFiles(requestId, await readFiles(list)));
+    } catch {
+      setActionError('Не удалось добавить вложение');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const statusTargetOption =
+    ticket?.nextStatuses.find((item) => item.id === statusTarget) ?? null;
 
   return (
     <dialog
@@ -277,6 +417,123 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
                 </p>
               ) : null}
 
+              {canEdit && ticket.nextStatuses.length > 0 ? (
+                <label className="client-field sd-card__status" htmlFor="sd-card-status">
+                  <span className="client-field__label">Статус</span>
+                  <select
+                    id="sd-card-status"
+                    className="client-field__input"
+                    value={statusTarget}
+                    onChange={(event) => {
+                      setStatusTarget(event.target.value);
+                      setStatusComment('');
+                    }}
+                    disabled={savingStatus}
+                  >
+                    <option value="">Перевести в…</option>
+                    {ticket.nextStatuses.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+
+              {statusTarget ? (
+                <div className="sd-card__status-apply">
+                  {statusTargetOption?.requiresComment ? (
+                    <label className="client-field" htmlFor="sd-card-status-comment">
+                      <span className="client-field__label">
+                        Комментарий <span className="client-field__required">*</span>
+                      </span>
+                      <textarea
+                        id="sd-card-status-comment"
+                        className="client-field__input client-field__textarea"
+                        rows={2}
+                        value={statusComment}
+                        onChange={(event) => setStatusComment(event.target.value)}
+                        disabled={savingStatus}
+                      />
+                    </label>
+                  ) : null}
+                  <div className="client-form__actions">
+                    <button
+                      type="button"
+                      className="client-button client-button--primary"
+                      onClick={() => void applyStatus(statusTarget, statusComment)}
+                      disabled={
+                        savingStatus ||
+                        (statusTargetOption?.requiresComment === true &&
+                          statusComment.trim() === '')
+                      }
+                    >
+                      {savingStatus ? 'Сохранение…' : 'Применить'}
+                    </button>
+                    <button
+                      type="button"
+                      className="client-button client-button--secondary"
+                      onClick={() => {
+                        setStatusTarget('');
+                        setStatusComment('');
+                      }}
+                      disabled={savingStatus}
+                    >
+                      Отмена
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              <label className="client-field sd-card__assignee" htmlFor="sd-card-assignee">
+                <span className="client-field__label">Исполнитель</span>
+                {canEdit ? (
+                  <SearchSelect<ResponsibleUser>
+                    id="sd-card-assignee"
+                    value={
+                      ticket.assigneeUserId
+                        ? { id: ticket.assigneeUserId, fullName: ticket.assigneeFullName }
+                        : null
+                    }
+                    placeholder="Не назначен"
+                    ariaLabel="Исполнитель"
+                    getKey={(item) => item.id}
+                    getLabel={(item) => item.fullName}
+                    loadOptions={loadUserOptions}
+                    disabled={savingAssignee}
+                    onSelect={(item) => void changeAssignee(item)}
+                  />
+                ) : (
+                  <span className="sd-card__type-value">
+                    {ticket.assigneeFullName || 'не назначен'}
+                  </span>
+                )}
+              </label>
+
+              <div className="client-field sd-card__observers">
+                <span className="client-field__label">Наблюдатели</span>
+                {canEdit ? (
+                  <ObserversField
+                    observers={ticket.observers}
+                    disabled={savingObservers}
+                    onAdd={(item) => void addObserver(item)}
+                    onRemove={(userId) => void removeObserver(userId)}
+                  />
+                ) : (
+                  <span className="sd-card__type-value">
+                    {ticket.observers.length > 0
+                      ? ticket.observers.map((item) => item.fullName).join(', ')
+                      : 'нет'}
+                  </span>
+                )}
+              </div>
+
+              {actionError ? (
+                <p className="client-form__error" role="alert">
+                  {actionError}
+                </p>
+              ) : null}
+
           <section className="sd-card__description">
             <h3 className="sd-card__description-title">Описание</h3>
             <p
@@ -308,6 +565,30 @@ export function TicketCardModal({ requestId, onClose }: TicketCardModalProps) {
                 ))}
               </ul>
             )}
+            {canEdit ? (
+              <div className="sd-card__file-add">
+                <button
+                  type="button"
+                  className="client-button client-button--secondary"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploading}
+                >
+                  {uploading ? 'Загрузка…' : 'Добавить файл'}
+                </button>
+                <input
+                  ref={fileInputRef}
+                  className="sd-files__input"
+                  type="file"
+                  multiple
+                  aria-label="Добавить файл"
+                  onChange={(event) => {
+                    const list = Array.from(event.target.files ?? []);
+                    event.target.value = '';
+                    if (list.length > 0) void uploadFiles(list);
+                  }}
+                />
+              </div>
+            ) : null}
           </section>
             </>
           ) : null}

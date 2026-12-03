@@ -210,7 +210,7 @@ export function validateRequestTypePayload(body, { partial = false } = {}) {
 }
 
 /** Вложения заявки: имя, тип и содержимое в base64; лимитов нет. */
-function normalizeFiles(value) {
+export function normalizeFiles(value) {
   if (!Array.isArray(value)) return [];
   return value
     .filter((item) => item && typeof item === 'object')
@@ -252,6 +252,10 @@ export function validateRequestPayload(body) {
       /** Тип запроса: задают только руководители Service Desk. */
       requestTypeId: asText(body.request_type_id).trim() || null,
       files: normalizeFiles(body.files),
+      /** Наблюдатели заявки: инициатор может добавить их при создании. */
+      observerIds: Array.isArray(body.observer_ids)
+        ? body.observer_ids.map((value) => asText(value)).filter((value) => value !== '')
+        : [],
     },
   };
 }

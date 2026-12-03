@@ -239,6 +239,22 @@
   font-weight: 400;
 }
 
+/* Перевод заявки: поле комментария и кнопки подтверждения. */
+.sd-card__status-apply {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+/* Добавление вложений в карточке: кнопка, скрытое поле выбора файлов. */
+.sd-card__file-add {
+  margin-top: 12px;
+}
+
+.sd-card__file-add .sd-files__input {
+  display: none;
+}
+
 .sd-card__fact-muted {
   color: var(--text-muted);
   font-weight: 400;

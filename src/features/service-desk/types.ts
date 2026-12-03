@@ -130,10 +130,30 @@ export interface ServiceDeskRequest {
   resolutionDueAt: string | null;
   initiatorUserId: string;
   initiatorFullName: string;
+  /** Исполнитель («кто взял в работу»); пусто — не назначен. */
+  assigneeUserId: string | null;
+  assigneeFullName: string;
+  /** Наблюдатели заявки. */
+  observers: ServiceDeskObserver[];
+  /** Доступные переходы статуса: «Следующие» статусы текущего. */
+  nextStatuses: ServiceDeskStatusOption[];
   createdAt: string;
   files: ServiceDeskFile[];
   /** История действий: приходит только в карточке заявки. */
   history?: ServiceDeskRequestHistoryEntry[];
+}
+
+/** Наблюдатель заявки: пользователь и его ФИО. */
+export interface ServiceDeskObserver {
+  userId: string;
+  fullName: string;
+}
+
+/** Возможный переход статуса заявки. */
+export interface ServiceDeskStatusOption {
+  id: string;
+  title: string;
+  requiresComment: boolean;
 }
 
 /** Файл, подготовленный к отправке: содержимое в base64. */
@@ -177,6 +197,17 @@ export interface ServiceDeskRequestDto {
   resolution_due_at?: string | null;
   initiator_user_id: string;
   initiator_full_name: string;
+  assignee_user_id?: string | null;
+  assignee_full_name?: string;
+  observers?: {
+    user_id: string;
+    full_name: string;
+  }[];
+  next_statuses?: {
+    id: string;
+    title: string;
+    requires_comment: boolean;
+  }[];
   created_at: string;
   files?: ServiceDeskFileDto[];
   history?: {

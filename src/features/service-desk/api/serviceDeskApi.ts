@@ -157,6 +157,17 @@ function toRequest(dto: ServiceDeskRequestDto): ServiceDeskRequest {
     resolutionDueAt: dto.resolution_due_at ?? null,
     initiatorUserId: dto.initiator_user_id,
     initiatorFullName: dto.initiator_full_name,
+    assigneeUserId: dto.assignee_user_id ?? null,
+    assigneeFullName: dto.assignee_full_name ?? '',
+    observers: (dto.observers ?? []).map((item) => ({
+      userId: item.user_id,
+      fullName: item.full_name,
+    })),
+    nextStatuses: (dto.next_statuses ?? []).map((item) => ({
+      id: item.id,
+      title: item.title,
+      requiresComment: item.requires_comment,
+    })),
     createdAt: dto.created_at,
     files: (dto.files ?? []).map(toFile),
     ...(dto.history === undefined
@@ -661,6 +672,8 @@ export async function createServiceDeskRequest(
     initiatorUserId?: string | null;
     /** Тип запроса: задают только руководители Service Desk. */
     requestTypeId?: string | null;
+    /** Наблюдатели: инициатор может добавить их при создании заявки. */
+    observerIds?: string[];
     files: ServiceDeskUploadFile[];
   },
   signal?: AbortSignal,
@@ -674,6 +687,7 @@ export async function createServiceDeskRequest(
       description: payload.description,
       initiator_user_id: payload.initiatorUserId ?? null,
       request_type_id: payload.requestTypeId ?? null,
+      observer_ids: payload.observerIds ?? [],
       files: payload.files.map((file) => ({
         file_name: file.fileName,
         mime_type: file.mimeType,
@@ -711,6 +725,98 @@ export async function updateServiceDeskTicketType(
       body: JSON.stringify({ request_type_id: requestTypeId }),
       signal,
     },
+  );
+  return toRequest(dto);
+}
+
+/** Исполнитель заявки: назначение или снятие. */
+export async function updateServiceDeskTicketAssignee(
+  id: string,
+  assigneeUserId: string | null,
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequest> {
+  const dto = await request<ServiceDeskRequestDto>(
+    `/service-desk/requests/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assignee_user_id: assigneeUserId }),
+      signal,
+    },
+  );
+  return toRequest(dto);
+}
+
+/** Смена статуса заявки: только по «Следующим» статусам её типа. */
+export async function updateServiceDeskTicketStatus(
+  id: string,
+  statusId: string,
+  comment: string | null,
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequest> {
+  const dto = await request<ServiceDeskRequestDto>(
+    `/service-desk/requests/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status_id: statusId, comment: comment ?? null }),
+      signal,
+    },
+  );
+  return toRequest(dto);
+}
+
+/** Добавление вложений к существующей заявке. */
+export async function addServiceDeskRequestFiles(
+  id: string,
+  files: ServiceDeskUploadFile[],
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequest> {
+  const dto = await request<ServiceDeskRequestDto>(
+    `/service-desk/requests/${encodeURIComponent(id)}/files`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        files: files.map((file) => ({
+          file_name: file.fileName,
+          mime_type: file.mimeType,
+          data_base64: file.dataBase64,
+        })),
+      }),
+      signal,
+    },
+  );
+  return toRequest(dto);
+}
+
+/** Добавление наблюдателей заявки. */
+export async function addServiceDeskObservers(
+  id: string,
+  userIds: string[],
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequest> {
+  const dto = await request<ServiceDeskRequestDto>(
+    `/service-desk/requests/${encodeURIComponent(id)}/observers`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_ids: userIds }),
+      signal,
+    },
+  );
+  return toRequest(dto);
+}
+
+/** Удаление наблюдателя заявки. */
+export async function removeServiceDeskObserver(
+  id: string,
+  userId: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequest> {
+  const dto = await request<ServiceDeskRequestDto>(
+    `/service-desk/requests/${encodeURIComponent(id)}/observers/${encodeURIComponent(userId)}`,
+    { method: 'DELETE', signal },
   );
   return toRequest(dto);
 }

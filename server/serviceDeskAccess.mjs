@@ -34,14 +34,20 @@ export function isServiceDeskManager(user) {
 }
 
 /**
- * Видимость заявки: инициатор видит созданные им заявки, руководитель — все.
+ * Видимость заявки: инициатор видит созданные им заявки, исполнитель и
+ * наблюдатели — заявки, к которым причастны, руководитель — все.
  * Используется списком, карточкой по прямой ссылке и ссылками на вложения.
  */
 export function canViewTicket(user, ticket) {
   const userId = userIdOf(user);
   if (!userId || !ticket) return false;
   if (isServiceDeskManager(userId)) return true;
-  return ticket.initiator_user_id === userId;
+  if (ticket.initiator_user_id === userId) return true;
+  if (ticket.assignee_user_id === userId) return true;
+  if (Array.isArray(ticket.observer_user_ids) && ticket.observer_user_ids.includes(userId)) {
+    return true;
+  }
+  return false;
 }
 
 /** Справочники Service Desk: доступны только администратору. */

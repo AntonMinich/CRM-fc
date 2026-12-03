@@ -22,6 +22,15 @@ import './TicketsPanel.css';
 /** Задержка поиска по мере ввода, как в остальных списках. */
 const SEARCH_DELAY_MS = 300;
 
+/** «Фамилия И.О.» из полного ФИО для таблицы заявок. */
+function shortName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '';
+  const [last, ...rest] = parts;
+  const initials = rest.map((part) => `${part.charAt(0).toUpperCase()}.`).join('');
+  return initials ? `${last} ${initials}` : last;
+}
+
 type Status = 'loading' | 'ready' | 'error';
 
 interface TicketsPanelProps {
@@ -205,6 +214,7 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
                 <th scope="col">Наименование</th>
                 <th scope="col">Направление</th>
                 <th scope="col">Инициатор</th>
+                <th scope="col">Исполнитель</th>
                 <th scope="col">Статус</th>
                 <th scope="col">Дата создания</th>
               </tr>
@@ -225,7 +235,8 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
                     <span className="interaction-title">{request.title}</span>
                   </td>
                   <td>{request.directionTitle}</td>
-                  <td>{request.initiatorFullName}</td>
+                  <td>{shortName(request.initiatorFullName)}</td>
+                  <td>{request.assigneeFullName ? shortName(request.assigneeFullName) : '—'}</td>
                   <td>{request.statusTitle}</td>
                   <td>{formatDateTime(request.createdAt)}</td>
                 </tr>

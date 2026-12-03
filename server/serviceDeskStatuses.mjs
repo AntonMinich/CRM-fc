@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 
 import { getDb } from './db.mjs';
 import { addWorkingTime } from './serviceDeskCalendar.mjs';
-import { insertDictionaryLog } from './serviceDeskRepository.mjs';
+import { insertDictionaryLog, insertRequestHistory } from './serviceDeskRepository.mjs';
 
 /** Роли статуса. */
 export const STATUS_ROLES = ['initial', 'intermediate', 'acceptance', 'final'];
@@ -252,7 +252,56 @@ export function updateTypeSla(typeId, patch, userId) {
   return { status: 'ok', sla: getTypeSla(typeId) };
 }
 
-/** Снимок SLA и плановые сроки заявки по её типу и начальному статусу. */
+/** Доступные переходы статуса заявки: только активные «Следующие» статусы. */
+export function requestStatusView(requestId) {
+  const row = getDb()
+    .prepare('SELECT request_type_id, request_status_id FROM sd_requests WHERE id = ?')
+    .get(requestId);
+  if (!row || !row.request_status_id) return { next_statuses: [] };
+  const current = getStatus(row.request_status_id);
+  if (!current) return { next_statuses: [] };
+  const all = listStatuses(current.request_type_id, { includeInactive: true });
+  const next = current.next_status_ids
+    .map((id) => all.find((status) => status.id === id))
+    .filter((status) => status && status.is_active)
+    .map((status) => ({
+      id: status.id,
+      title: status.title,
+      requires_comment: status.requires_comment,
+    }));
+  return { next_statuses: next };
+}
+
+/** Смена статуса заявки: переход только по «Следующим» статусам текущего. */
+export function changeRequestStatus(requestId, statusId, comment, userId) {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT request_type_id, request_status_id FROM sd_requests WHERE id = ?')
+    .get(requestId);
+  if (!row) return { status: 'not_found' };
+  const target = getStatus(statusId);
+  if (!target || target.request_type_id !== row.request_type_id) {
+    return { status: 'invalid_target' };
+  }
+  const current = row.request_status_id ? getStatus(row.request_status_id) : null;
+  if (!current || !current.next_status_ids.includes(statusId)) {
+    return { status: 'invalid_transition' };
+  }
+  const text = String(comment ?? '').trim();
+  if (target.requires_comment && text === '') return { status: 'comment_required' };
+  db.prepare('UPDATE sd_requests SET request_status_id = ?, status_code = ? WHERE id = ?').run(
+    statusId,
+    target.role === 'initial' ? 'new' : 'in_work',
+    requestId,
+  );
+  insertRequestHistory(db, {
+    requestId,
+    userId,
+    action: 'status',
+    description: `Сменил статус на «${target.title}»${text ? `: ${text}` : ''}`,
+  });
+  return { status: 'ok' };
+}
 export function applyRequestSla(requestId) {
   const db = getDb();
   const row = db.prepare('SELECT * FROM sd_requests WHERE id = ?').get(requestId);

@@ -18,10 +18,12 @@ import {
 import { DirectionIcon } from '../../config/directionIcons';
 import type {
   ServiceDeskDirection,
+  ServiceDeskObserver,
   ServiceDeskRequest,
   ServiceDeskUploadFile,
 } from '../../types';
 import { AttachmentsField } from '../AttachmentsField/AttachmentsField';
+import { ObserversField } from '../ObserversField/ObserversField';
 import '../../../clients/components/ClientForm/ClientForm.css';
 import './CreateTicketModal.css';
 
@@ -53,6 +55,8 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
   const [requestTypeId, setRequestTypeId] = useState('');
   /** Инициатор: по умолчанию — создающий заявку. */
   const [initiator, setInitiator] = useState<ResponsibleUser | null>(null);
+  /** Наблюдатели заявки: инициатор может добавить одного или нескольких. */
+  const [observers, setObservers] = useState<ServiceDeskObserver[]>([]);
   const [files, setFiles] = useState<ServiceDeskUploadFile[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -63,7 +67,8 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
   /** Активные шаблоны направления без системного «Иное». */
   const templates = (direction?.templates ?? []).filter((template) => !template.system);
 
-  const hasData = title.trim() !== '' || description.trim() !== '' || files.length > 0;
+  const hasData =
+    title.trim() !== '' || description.trim() !== '' || files.length > 0 || observers.length > 0;
 
   // При открытии форма заполняется заново.
   useEffect(() => {
@@ -76,6 +81,7 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
     setDescription('');
     setRequestTypeId('');
     setInitiator(user ? { id: user.id, fullName: user.fullName } : null);
+    setObservers([]);
     setFiles([]);
     setErrors({});
     setFormError(null);
@@ -187,6 +193,7 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
         description: description.trim(),
         initiatorUserId: initiator?.id ?? null,
         requestTypeId: requestTypeId === '' ? null : requestTypeId,
+        observerIds: observers.map((item) => item.userId),
         files,
       });
       onCreated(ticket);
@@ -379,6 +386,21 @@ export function CreateTicketModal({ open, onClose, onCreated }: CreateTicketModa
                 onSelect={setInitiator}
               />
             </label>
+          </div>
+
+          {/* Наблюдатели: инициатор может добавить одного или нескольких. */}
+          <div className="client-field">
+            <span className="client-field__label">Наблюдатели</span>
+            <ObserversField
+              observers={observers}
+              disabled={submitting}
+              onAdd={(item) =>
+                setObservers((prev) => [...prev, { userId: item.id, fullName: item.fullName }])
+              }
+              onRemove={(userId) =>
+                setObservers((prev) => prev.filter((entry) => entry.userId !== userId))
+              }
+            />
           </div>
 
           <label className="client-field" htmlFor="sd-create-description">
