@@ -55,13 +55,15 @@ function formatDeadline(value: string): string {
 }
 
 /** Значение ячейки SLA: остаток/просрочка/пауза и плановый срок справа. */
-function slaCell(due: string | null, created: string, paused: boolean) {
+function slaCell(due: string | null, created: string, slaRunning: boolean) {
   if (!due) return <span className="sd-card__fact-muted">не задан</span>;
   const dueMs = new Date(due).getTime();
   const remaining = dueMs - Date.now();
   const total = dueMs - new Date(created).getTime();
   const overdue = remaining <= 0;
   const soon = !overdue && total > 0 && remaining < total * 0.2;
+  // Пауза — когда SLA текущего статуса остановлен («SLA идёт» выключено).
+  const paused = !slaRunning;
   const tone = overdue ? 'overdue' : paused ? 'paused' : soon ? 'soon' : 'ok';
   const value = paused
     ? 'пауза'
