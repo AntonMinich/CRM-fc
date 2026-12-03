@@ -81,12 +81,6 @@
   }
 }
 
-/* Кнопка-ссылка «Рабочий календарь» в заголовке «Типы запросов». */
-.sd-settings__calendar-link {
-  font-size: 13px;
-  padding: 6px 10px;
-}
-
 /* Окно формы направления: шире обычных подтверждений — поля и иконки в строку. */
 .sd-confirm.sd-direction-dialog {
   width: min(760px, calc(100vw - 32px));

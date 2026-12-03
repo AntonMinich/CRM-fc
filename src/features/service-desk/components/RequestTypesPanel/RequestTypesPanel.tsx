@@ -176,14 +176,6 @@ export function RequestTypesPanel() {
           >
             <PlusIcon />
           </button>
-          <button
-            type="button"
-            className="dictionaries__button dictionaries__button--ghost sd-settings__calendar-link"
-            onClick={() => navigate('/service-desk/calendar')}
-            disabled={busy}
-          >
-            Рабочий календарь
-          </button>
         </h3>
         <ul className="sd-settings__list">
           {types.map((type) => (

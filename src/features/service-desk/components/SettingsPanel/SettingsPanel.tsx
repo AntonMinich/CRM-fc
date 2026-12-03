@@ -12,11 +12,12 @@ import { DirectionsPanel } from '../DirectionsPanel/DirectionsPanel';
 import { RequestTypesPanel } from '../RequestTypesPanel/RequestTypesPanel';
 import './SettingsPanel.css';
 
-type SubTab = 'requestTypes' | 'directions';
+type SubTab = 'requestTypes' | 'directions' | 'calendar';
 
 const SUBTABS: { id: SubTab; label: string }[] = [
   { id: 'directions', label: 'Направления' },
   { id: 'requestTypes', label: 'Типы запросов' },
+  { id: 'calendar', label: 'Рабочий календарь' },
 ];
 
 /** Маршруты подстраниц настроек. */
@@ -31,9 +32,13 @@ export function SettingsPanel() {
   const directionMatch = DIRECTION_ROUTE.exec(location.pathname);
   const onCalendar = CALENDAR_ROUTE.test(location.pathname);
   /** Активный пункт меню: подстраница определяет его сама. */
-  const activeSubtab: SubTab = directionMatch ? 'directions' : onCalendar ? 'requestTypes' : subtab;
+  const activeSubtab: SubTab = directionMatch ? 'directions' : onCalendar ? 'calendar' : subtab;
 
   const selectSubtab = (id: SubTab) => {
+    if (id === 'calendar') {
+      navigate('/service-desk/calendar');
+      return;
+    }
     setSubtab(id);
     if (directionMatch || onCalendar) navigate('/service-desk');
   };
