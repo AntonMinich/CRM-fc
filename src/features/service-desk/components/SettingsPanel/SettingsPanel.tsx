@@ -9,6 +9,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { CalendarPage } from '../CalendarPage/CalendarPage';
 import { DirectionSettingsPage } from '../DirectionSettingsPage/DirectionSettingsPage';
 import { DirectionsPanel } from '../DirectionsPanel/DirectionsPanel';
+import { RequestTypePage } from '../RequestTypePage/RequestTypePage';
 import { RequestTypesPanel } from '../RequestTypesPanel/RequestTypesPanel';
 import './SettingsPanel.css';
 
@@ -22,6 +23,7 @@ const SUBTABS: { id: SubTab; label: string }[] = [
 
 /** Маршруты подстраниц настроек. */
 const DIRECTION_ROUTE = /^\/service-desk\/directions\/([^/]+)$/;
+const TYPE_ROUTE = /^\/service-desk\/request-types\/([^/]+)$/;
 const CALENDAR_ROUTE = /^\/service-desk\/calendar$/;
 
 export function SettingsPanel() {
@@ -30,9 +32,14 @@ export function SettingsPanel() {
   const [subtab, setSubtab] = useState<SubTab>('directions');
 
   const directionMatch = DIRECTION_ROUTE.exec(location.pathname);
+  const typeMatch = TYPE_ROUTE.exec(location.pathname);
   const onCalendar = CALENDAR_ROUTE.test(location.pathname);
   /** Активный пункт меню: подстраница определяет его сама. */
-  const activeSubtab: SubTab = directionMatch ? 'directions' : onCalendar ? 'calendar' : subtab;
+  const activeSubtab: SubTab = directionMatch
+    ? 'directions'
+    : typeMatch || onCalendar
+      ? 'requestTypes'
+      : subtab;
 
   const selectSubtab = (id: SubTab) => {
     if (id === 'calendar') {
@@ -40,12 +47,14 @@ export function SettingsPanel() {
       return;
     }
     setSubtab(id);
-    if (directionMatch || onCalendar) navigate('/service-desk');
+    if (directionMatch || typeMatch || onCalendar) navigate('/service-desk');
   };
 
   let content;
   if (directionMatch) {
     content = <DirectionSettingsPage directionId={decodeURIComponent(directionMatch[1])} />;
+  } else if (typeMatch) {
+    content = <RequestTypePage typeId={decodeURIComponent(typeMatch[1])} />;
   } else if (onCalendar) {
     content = <CalendarPage />;
   } else {

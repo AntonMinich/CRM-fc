@@ -207,10 +207,9 @@ export function RequestTypesPanel() {
                   editLabel="Изменить"
                   deleteLabel={`тип запроса «${type.title}»`}
                   onToggle={() => toggleType(type)}
-                  onEdit={() => {
-                    setFormErrors({});
-                    setForm({ id: type.id, title: type.title });
-                  }}
+                  onEdit={() =>
+                    navigate(`/service-desk/request-types/${encodeURIComponent(type.id)}`)
+                  }
                   onDelete={() => setConfirmDelete({ id: type.id, title: type.title })}
                   deleteDisabled={type.templateCount > 0}
                   deleteTitle={IN_USE_HINT}

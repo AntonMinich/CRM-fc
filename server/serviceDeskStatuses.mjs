@@ -1,0 +1,252 @@
+/**
+ * SLA и статусы типов запросов Service Desk.
+ */
+
+import { randomUUID } from 'node:crypto';
+
+import { getDb } from './db.mjs';
+import { insertDictionaryLog } from './serviceDeskRepository.mjs';
+
+/** Роли статуса. */
+export const STATUS_ROLES = ['initial', 'intermediate', 'acceptance', 'final'];
+
+/** Строка статуса -> объект для API. */
+function toStatus(row) {
+  let next = [];
+  try {
+    next = JSON.parse(row.next_status_ids || '[]');
+  } catch {
+    next = [];
+  }
+  return {
+    id: row.id,
+    request_type_id: row.request_type_id,
+    title: row.title,
+    sort_order: row.sort_order,
+    is_active: row.is_active === 1,
+    sla_running: row.sla_running === 1,
+    role: row.role,
+    requires_comment: row.requires_comment === 1,
+    next_status_ids: Array.isArray(next) ? next : [],
+  };
+}
+
+/** Статусы типа: активные сверху, деактивированные — внизу. */
+export function listStatuses(typeId, { includeInactive = false } = {}) {
+  const where = includeInactive ? '' : 'AND is_active = 1';
+  return getDb()
+    .prepare(
+      `SELECT * FROM sd_statuses WHERE request_type_id = ? ${where}
+        ORDER BY is_active DESC, sort_order, title, id`,
+    )
+    .all(typeId)
+    .map(toStatus);
+}
+
+/** Статус по идентификатору. */
+export function getStatus(id) {
+  const row = getDb().prepare('SELECT * FROM sd_statuses WHERE id = ?').get(id);
+  return row ? toStatus(row) : null;
+}
+
+/** Название статуса занято другим статусом этого типа. */
+export function statusTitleTaken(typeId, title, excludeId = null) {
+  const normalized = String(title ?? '').trim().toLocaleLowerCase('ru');
+  if (normalized === '') return false;
+  return listStatuses(typeId, { includeInactive: true }).some(
+    (status) =>
+      status.id !== excludeId && status.title.trim().toLocaleLowerCase('ru') === normalized,
+  );
+}
+
+/** Число заявок в статусе. */
+export function statusTicketsCount(id) {
+  const row = getDb()
+    .prepare('SELECT COUNT(*) AS n FROM sd_requests WHERE request_status_id = ?')
+    .get(id);
+  return row?.n ?? 0;
+}
+
+/** Ссылается ли на статус хотя бы один другой статус в «Следующих». */
+export function statusReferenced(id) {
+  const current = getStatus(id);
+  if (!current) return false;
+  return listStatuses(current.request_type_id, { includeInactive: true }).some(
+    (status) => status.id !== id && status.next_status_ids.includes(id),
+  );
+}
+
+/** Создание статуса. */
+export function createStatus(typeId, payload, userId) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  const next = db
+    .prepare(
+      'SELECT COALESCE(MAX(sort_order), 0) + 1 AS position FROM sd_statuses WHERE request_type_id = ?',
+    )
+    .get(typeId);
+  db.prepare(
+    `INSERT INTO sd_statuses
+       (id, request_type_id, title, sort_order, is_active, sla_running, role, requires_comment, next_status_ids, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    typeId,
+    payload.title,
+    next.position,
+    payload.slaRunning ? 1 : 0,
+    payload.role,
+    payload.requiresComment ? 1 : 0,
+    JSON.stringify(payload.nextStatusIds ?? []),
+    now,
+    now,
+  );
+  insertDictionaryLog(db, {
+    entity: 'status',
+    entityId: id,
+    userId,
+    action: 'create',
+    description: `Создан статус «${payload.title}»`,
+  });
+  return getStatus(id);
+}
+
+/** Правка статуса. */
+export function updateStatus(id, patch, userId) {
+  const current = getStatus(id);
+  if (!current) return { status: 'not_found' };
+  const db = getDb();
+  const now = new Date().toISOString();
+  const role = patch.role ?? current.role;
+  const statuses = listStatuses(current.request_type_id, { includeInactive: true });
+  // Нельзя убрать последний начальный или завершающий статус.
+  if (current.role === 'initial' && role !== 'initial') {
+    if (statuses.filter((s) => s.role === 'initial').length <= 1) return { status: 'last_initial' };
+  }
+  if (current.role === 'final' && role !== 'final') {
+    if (statuses.filter((s) => s.role === 'final').length <= 1) return { status: 'last_final' };
+  }
+  const next = patch.nextStatusIds ?? current.next_status_ids;
+  db.prepare(
+    `UPDATE sd_statuses
+        SET title = ?, is_active = ?, sla_running = ?, role = ?, requires_comment = ?, next_status_ids = ?, updated_at = ?
+      WHERE id = ?`,
+  ).run(
+    patch.title ?? current.title,
+    patch.isActive === undefined ? (current.is_active ? 1 : 0) : patch.isActive ? 1 : 0,
+    patch.slaRunning === undefined ? (current.sla_running ? 1 : 0) : patch.slaRunning ? 1 : 0,
+    role,
+    patch.requiresComment === undefined
+      ? current.requires_comment
+        ? 1
+        : 0
+      : patch.requiresComment
+        ? 1
+        : 0,
+    JSON.stringify(next),
+    now,
+    id,
+  );
+  insertDictionaryLog(db, {
+    entity: 'status',
+    entityId: id,
+    userId,
+    action: 'update',
+    description: `Изменён статус «${getStatus(id).title}»`,
+  });
+  return { status: 'ok', item: getStatus(id) };
+}
+
+/** Удаление статуса: только если нет заявок и ссылок в «Следующих». */
+export function deleteStatus(id, userId) {
+  const current = getStatus(id);
+  if (!current) return { status: 'not_found' };
+  if (statusTicketsCount(id) > 0) return { status: 'in_use' };
+  if (statusReferenced(id)) return { status: 'referenced' };
+  const statuses = listStatuses(current.request_type_id, { includeInactive: true });
+  if (current.role === 'initial' && statuses.filter((s) => s.role === 'initial').length <= 1) {
+    return { status: 'last_initial' };
+  }
+  if (current.role === 'final' && statuses.filter((s) => s.role === 'final').length <= 1) {
+    return { status: 'last_final' };
+  }
+  const db = getDb();
+  db.prepare('DELETE FROM sd_statuses WHERE id = ?').run(id);
+  for (const status of statuses) {
+    if (status.next_status_ids.includes(id)) {
+      db.prepare('UPDATE sd_statuses SET next_status_ids = ? WHERE id = ?').run(
+        JSON.stringify(status.next_status_ids.filter((value) => value !== id)),
+        status.id,
+      );
+    }
+  }
+  insertDictionaryLog(db, {
+    entity: 'status',
+    entityId: id,
+    userId,
+    action: 'delete',
+    description: `Удалён статус «${current.title}»`,
+  });
+  return { status: 'ok' };
+}
+
+/** Новый порядок статусов типа. */
+export function reorderStatuses(typeId, ids, userId) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const update = db.prepare(
+    'UPDATE sd_statuses SET sort_order = ?, updated_at = ? WHERE id = ? AND request_type_id = ?',
+  );
+  ids.forEach((id, index) => update.run(index + 1, now, id, typeId));
+  insertDictionaryLog(db, {
+    entity: 'status',
+    entityId: typeId,
+    userId,
+    action: 'reorder',
+    description: 'Изменён порядок статусов типа',
+  });
+  return listStatuses(typeId, { includeInactive: true });
+}
+
+/** SLA типа запроса. */
+export function getTypeSla(typeId) {
+  const row = getDb().prepare('SELECT * FROM sd_request_types WHERE id = ?').get(typeId);
+  if (!row) return null;
+  return {
+    reaction_value: row.reaction_value ?? null,
+    reaction_unit: row.reaction_unit ?? null,
+    resolution_value: row.resolution_value ?? null,
+    resolution_unit: row.resolution_unit ?? null,
+    auto_close_days: row.auto_close_days ?? null,
+  };
+}
+
+/** Правка SLA типа запроса (полная замена полей). */
+export function updateTypeSla(typeId, patch, userId) {
+  const db = getDb();
+  if (!db.prepare('SELECT id FROM sd_request_types WHERE id = ?').get(typeId)) {
+    return { status: 'not_found' };
+  }
+  db.prepare(
+    `UPDATE sd_request_types
+        SET reaction_value = ?, reaction_unit = ?, resolution_value = ?, resolution_unit = ?, auto_close_days = ?, updated_at = ?
+      WHERE id = ?`,
+  ).run(
+    patch.reactionValue ?? null,
+    patch.reactionUnit ?? null,
+    patch.resolutionValue ?? null,
+    patch.resolutionUnit ?? null,
+    patch.autoCloseDays ?? null,
+    new Date().toISOString(),
+    typeId,
+  );
+  insertDictionaryLog(db, {
+    entity: 'request_type',
+    entityId: typeId,
+    userId,
+    action: 'update',
+    description: 'Изменены SLA типа запроса',
+  });
+  return { status: 'ok', sla: getTypeSla(typeId) };
+}

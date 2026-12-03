@@ -157,6 +157,53 @@ export interface ServiceDeskRequestFilters {
   direction: string;
 }
 
+/** Роль статуса типа запроса. */
+export type ServiceDeskStatusRole = 'initial' | 'intermediate' | 'acceptance' | 'final';
+
+/** Статус типа запроса. */
+export interface ServiceDeskStatus {
+  id: string;
+  requestTypeId: string;
+  title: string;
+  sortOrder: number;
+  isActive: boolean;
+  slaRunning: boolean;
+  role: ServiceDeskStatusRole;
+  requiresComment: boolean;
+  nextStatusIds: string[];
+}
+
+/** Ответ сервера: статус. */
+export interface ServiceDeskStatusDto {
+  id: string;
+  request_type_id: string;
+  title: string;
+  sort_order: number;
+  is_active: boolean;
+  sla_running: boolean;
+  role: string;
+  requires_comment: boolean;
+  next_status_ids: string[];
+}
+
+/** SLA типа запроса. */
+export interface ServiceDeskTypeSla {
+  reactionValue: number | null;
+  reactionUnit: 'hours' | 'days' | null;
+  resolutionValue: number | null;
+  resolutionUnit: 'hours' | 'days' | null;
+  autoCloseDays: number | null;
+}
+
+/** Ответ сервера: SLA типа. */
+export interface ServiceDeskTypeSlaDto {
+  reaction_value: number | null;
+  reaction_unit: string | null;
+  resolution_value: number | null;
+  resolution_unit: string | null;
+  auto_close_days: number | null;
+}
+
 /** Настройки рабочего времени календаря. */
 export interface ServiceDeskCalendarSettings {
   workdays: number[];

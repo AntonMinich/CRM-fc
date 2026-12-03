@@ -20,6 +20,76 @@ const TIME_PATTERN = /^\d{2}:\d{2}$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const CALENDAR_KINDS = ['holiday', 'workday'];
 
+const SLA_UNITS = ['hours', 'days'];
+const STATUS_ROLE_VALUES = ['initial', 'intermediate', 'acceptance', 'final'];
+
+/** Целое положительное или пусто (0 и пустое — «отключено»). */
+function positiveIntOrNull(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number.parseInt(value, 10);
+  if (!Number.isInteger(n)) return NaN;
+  return n > 0 ? n : null;
+}
+
+/** SLA типа: числа целые положительные, единицы — рабочие часы или дни. */
+export function validateTypeSlaPayload(body) {
+  const fieldErrors = {};
+  const data = {};
+  for (const key of ['reaction', 'resolution']) {
+    const value = positiveIntOrNull(body[`${key}_value`]);
+    if (Number.isNaN(value)) {
+      fieldErrors[`${key}_value`] = 'Целое положительное число';
+      continue;
+    }
+    if (value === null) {
+      data[`${key}Value`] = null;
+      data[`${key}Unit`] = null;
+      continue;
+    }
+    const unit = asText(body[`${key}_unit`]).trim();
+    if (!SLA_UNITS.includes(unit)) fieldErrors[`${key}_unit`] = 'Выберите единицу';
+    else {
+      data[`${key}Value`] = value;
+      data[`${key}Unit`] = unit;
+    }
+  }
+  const autoClose = positiveIntOrNull(body.auto_close_days);
+  if (Number.isNaN(autoClose)) fieldErrors.auto_close_days = 'Целое положительное число';
+  else data.autoCloseDays = autoClose;
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data };
+}
+
+/** Статус типа запроса. */
+export function validateStatusPayload(body, { partial = false } = {}) {
+  const fieldErrors = {};
+  const data = {};
+  if (!partial || body.title !== undefined) {
+    const title = asText(body.title).trim();
+    if (title === '') fieldErrors.title = 'Укажите название';
+    else if (title.length > MAX_TEMPLATE_TITLE) {
+      fieldErrors.title = `Не более ${MAX_TEMPLATE_TITLE} символов`;
+    } else data.title = title;
+  }
+  if (body.role !== undefined) {
+    const role = asText(body.role).trim();
+    if (!STATUS_ROLE_VALUES.includes(role)) fieldErrors.role = 'Выберите роль';
+    else data.role = role;
+  } else if (!partial) {
+    fieldErrors.role = 'Выберите роль';
+  }
+  if (body.sla_running !== undefined) data.slaRunning = body.sla_running === true;
+  if (body.requires_comment !== undefined) data.requiresComment = body.requires_comment === true;
+  if (body.next_status_ids !== undefined) {
+    data.nextStatusIds = Array.isArray(body.next_status_ids)
+      ? body.next_status_ids.map((value) => asText(value)).filter((value) => value !== '')
+      : [];
+  }
+  if (body.is_active !== undefined) data.isActive = body.is_active === true;
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data };
+}
+
 /** Настройки рабочего времени: хотя бы один день, конец позже начала. */
 export function validateCalendarSettingsPayload(body) {
   const fieldErrors = {};

@@ -313,6 +313,17 @@ import {
   updateCalendarException,
   updateCalendarSettings,
 } from './serviceDeskCalendar.mjs';
+import {
+  createStatus,
+  deleteStatus,
+  getStatus,
+  getTypeSla,
+  listStatuses,
+  reorderStatuses,
+  statusTitleTaken,
+  updateStatus,
+  updateTypeSla,
+} from './serviceDeskStatuses.mjs';
 import { canManageDictionaries, canViewTicket, isServiceDeskManager } from './serviceDeskAccess.mjs';
 import {
   validateCalendarExceptionPatch,
@@ -321,7 +332,9 @@ import {
   validateDirectionPayload,
   validateRequestPayload,
   validateRequestTypePayload,
+  validateStatusPayload,
   validateTemplatePayload,
+  validateTypeSlaPayload,
 } from './serviceDeskValidation.mjs';
 
 /** Ограничение размера тела запроса. */
@@ -423,6 +436,10 @@ const SD_TEMPLATE_ITEM_PATTERN = /^\/api\/service-desk\/templates\/([^/]+)$/;
 const SD_REQUEST_TYPES_PATTERN = /^\/api\/service-desk\/request-types$/;
 const SD_REQUEST_TYPE_ORDER_PATTERN = /^\/api\/service-desk\/request-types\/order$/;
 const SD_REQUEST_TYPE_ITEM_PATTERN = /^\/api\/service-desk\/request-types\/([^/]+)$/;
+const SD_REQUEST_TYPE_SLA_PATTERN = /^\/api\/service-desk\/request-types\/([^/]+)\/sla$/;
+const SD_TYPE_STATUSES_PATTERN = /^\/api\/service-desk\/request-types\/([^/]+)\/statuses$/;
+const SD_TYPE_STATUSES_ORDER_PATTERN = /^\/api\/service-desk\/request-types\/([^/]+)\/statuses\/order$/;
+const SD_STATUS_ITEM_PATTERN = /^\/api\/service-desk\/statuses\/([^/]+)$/;
 const SD_CALENDAR_PATTERN = /^\/api\/service-desk\/calendar$/;
 const SD_CALENDAR_EXCEPTIONS_PATTERN = /^\/api\/service-desk\/calendar\/exceptions$/;
 const SD_CALENDAR_EXCEPTION_ITEM_PATTERN = /^\/api\/service-desk\/calendar\/exceptions\/([^/]+)$/;
@@ -864,6 +881,88 @@ function handleDeleteServiceDeskCalendarException(res, id, actorUserId) {
   assertServiceDeskSettings(actorUserId);
   const result = deleteCalendarException(id, actorUserId);
   if (result.status === 'not_found') throw new HttpError(404, 'Запись не найдена');
+  sendJson(res, 200, { ok: true });
+}
+
+/** Страница типа запроса: тип, его SLA и статусы. */
+function handleGetServiceDeskRequestType(res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const item = getRequestType(id);
+  if (!item) throw new HttpError(404, 'Тип запроса не найден');
+  sendJson(res, 200, {
+    item,
+    sla: getTypeSla(id),
+    statuses: listStatuses(id, { includeInactive: true }),
+  });
+}
+
+/** Сохранение SLA типа запроса. */
+async function handleUpdateServiceDeskTypeSla(req, res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateTypeSlaPayload(body);
+  if (!validation.ok) throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  const result = updateTypeSla(id, validation.data, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Тип запроса не найден');
+  sendJson(res, 200, result.sla);
+}
+
+/** Создание статуса типа. */
+async function handleCreateServiceDeskStatus(req, res, typeId, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  if (!getRequestType(typeId)) throw new HttpError(404, 'Тип запроса не найден');
+  const body = await readJsonBody(req);
+  const validation = validateStatusPayload(body);
+  if (!validation.ok) throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  if (statusTitleTaken(typeId, validation.data.title)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { title: 'Такой статус уже есть' });
+  }
+  sendJson(res, 201, createStatus(typeId, validation.data, actorUserId));
+}
+
+/** Правка статуса. */
+async function handleUpdateServiceDeskStatus(req, res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const current = getStatus(id);
+  if (!current) throw new HttpError(404, 'Статус не найден');
+  const body = await readJsonBody(req);
+  const validation = validateStatusPayload(body, { partial: true });
+  if (!validation.ok) throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  const data = validation.data;
+  if (data.title && statusTitleTaken(current.request_type_id, data.title, id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { title: 'Такой статус уже есть' });
+  }
+  const result = updateStatus(id, data, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Статус не найден');
+  if (result.status === 'last_initial' || result.status === 'last_final') {
+    throw new HttpError(409, 'Нельзя оставить тип без начального или завершающего статуса');
+  }
+  sendJson(res, 200, result.item);
+}
+
+/** Новый порядок статусов типа. */
+async function handleReorderServiceDeskStatuses(req, res, typeId, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  if (!getRequestType(typeId)) throw new HttpError(404, 'Тип запроса не найден');
+  const body = await readJsonBody(req);
+  const ids = Array.isArray(body.ids) ? body.ids.map((id) => serviceDeskText(id)) : [];
+  if (ids.length === 0) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { ids: 'Передайте порядок статусов' });
+  }
+  sendJson(res, 200, { items: reorderStatuses(typeId, ids, actorUserId) });
+}
+
+/** Удаление статуса. */
+function handleDeleteServiceDeskStatus(res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const result = deleteStatus(id, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Статус не найден');
+  if (result.status === 'in_use' || result.status === 'referenced') {
+    throw new HttpError(409, 'Нельзя удалить: используется', { title: 'Нельзя удалить: используется' });
+  }
+  if (result.status === 'last_initial' || result.status === 'last_final') {
+    throw new HttpError(409, 'Нельзя оставить тип без начального или завершающего статуса');
+  }
   sendJson(res, 200, { ok: true });
 }
 
@@ -2911,6 +3010,64 @@ export async function handleApiRequest(req, res, url) {
         decodeURIComponent(sdRequestTypeItemMatch[1]),
         sessionUser.id,
       );
+      return true;
+    }
+
+    // Service Desk: страница типа — SLA и статусы.
+    if (sdRequestTypeItemMatch && req.method === 'GET') {
+      handleGetServiceDeskRequestType(
+        res,
+        decodeURIComponent(sdRequestTypeItemMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdTypeSlaMatch = SD_REQUEST_TYPE_SLA_PATTERN.exec(pathname);
+    if (sdTypeSlaMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskTypeSla(
+        req,
+        res,
+        decodeURIComponent(sdTypeSlaMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdTypeStatusesOrderMatch = SD_TYPE_STATUSES_ORDER_PATTERN.exec(pathname);
+    if (sdTypeStatusesOrderMatch && req.method === 'POST') {
+      await handleReorderServiceDeskStatuses(
+        req,
+        res,
+        decodeURIComponent(sdTypeStatusesOrderMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdTypeStatusesMatch = SD_TYPE_STATUSES_PATTERN.exec(pathname);
+    if (sdTypeStatusesMatch && req.method === 'POST') {
+      await handleCreateServiceDeskStatus(
+        req,
+        res,
+        decodeURIComponent(sdTypeStatusesMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    const sdStatusItemMatch = SD_STATUS_ITEM_PATTERN.exec(pathname);
+    if (sdStatusItemMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskStatus(
+        req,
+        res,
+        decodeURIComponent(sdStatusItemMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+    if (sdStatusItemMatch && req.method === 'DELETE') {
+      handleDeleteServiceDeskStatus(res, decodeURIComponent(sdStatusItemMatch[1]), sessionUser.id);
       return true;
     }
 

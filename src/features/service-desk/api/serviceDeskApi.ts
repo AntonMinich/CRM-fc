@@ -16,8 +16,13 @@ import type {
   ServiceDeskRequestFilters,
   ServiceDeskRequestType,
   ServiceDeskRequestTypeDto,
+  ServiceDeskStatus,
+  ServiceDeskStatusDto,
+  ServiceDeskStatusRole,
   ServiceDeskTemplate,
   ServiceDeskTemplateDto,
+  ServiceDeskTypeSla,
+  ServiceDeskTypeSlaDto,
   ServiceDeskUploadFile,
 } from '../types';
 
@@ -464,6 +469,159 @@ export async function deleteServiceDeskCalendarException(
 ): Promise<void> {
   await request(`/service-desk/calendar/exceptions/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    signal,
+  });
+}
+
+/** Ответ сервера -> статус типа. */
+function toStatus(dto: ServiceDeskStatusDto): ServiceDeskStatus {
+  return {
+    id: dto.id,
+    requestTypeId: dto.request_type_id,
+    title: dto.title,
+    sortOrder: dto.sort_order,
+    isActive: dto.is_active === true,
+    slaRunning: dto.sla_running === true,
+    role: (dto.role as ServiceDeskStatusRole) ?? 'intermediate',
+    requiresComment: dto.requires_comment === true,
+    nextStatusIds: Array.isArray(dto.next_status_ids) ? dto.next_status_ids : [],
+  };
+}
+
+/** Ответ сервера -> SLA типа. */
+function toSla(dto: ServiceDeskTypeSlaDto): ServiceDeskTypeSla {
+  const unit = (value: string | null): 'hours' | 'days' | null =>
+    value === 'hours' || value === 'days' ? value : null;
+  return {
+    reactionValue: dto.reaction_value ?? null,
+    reactionUnit: unit(dto.reaction_unit),
+    resolutionValue: dto.resolution_value ?? null,
+    resolutionUnit: unit(dto.resolution_unit),
+    autoCloseDays: dto.auto_close_days ?? null,
+  };
+}
+
+/** Страница типа: тип, его SLA и статусы. */
+export async function fetchServiceDeskRequestTypePage(
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ item: ServiceDeskRequestType; sla: ServiceDeskTypeSla; statuses: ServiceDeskStatus[] }> {
+  const dto = await request<{
+    item: ServiceDeskRequestTypeDto;
+    sla: ServiceDeskTypeSlaDto;
+    statuses: ServiceDeskStatusDto[];
+  }>(`/service-desk/request-types/${encodeURIComponent(id)}`, { signal });
+  return {
+    item: toRequestType(dto.item),
+    sla: toSla(dto.sla),
+    statuses: (dto.statuses ?? []).map(toStatus),
+  };
+}
+
+/** Сохранение SLA типа запроса. */
+export async function updateServiceDeskTypeSla(
+  id: string,
+  payload: {
+    reactionValue: number | null;
+    reactionUnit: 'hours' | 'days' | null;
+    resolutionValue: number | null;
+    resolutionUnit: 'hours' | 'days' | null;
+    autoCloseDays: number | null;
+  },
+  signal?: AbortSignal,
+): Promise<ServiceDeskTypeSla> {
+  const dto = await request<ServiceDeskTypeSlaDto>(
+    `/service-desk/request-types/${encodeURIComponent(id)}/sla`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        reaction_value: payload.reactionValue,
+        reaction_unit: payload.reactionUnit,
+        resolution_value: payload.resolutionValue,
+        resolution_unit: payload.resolutionUnit,
+        auto_close_days: payload.autoCloseDays,
+      }),
+      signal,
+    },
+  );
+  return toSla(dto);
+}
+
+/** Создание статуса типа. */
+export async function createServiceDeskStatus(
+  typeId: string,
+  payload: {
+    title: string;
+    slaRunning: boolean;
+    role: ServiceDeskStatusRole;
+    requiresComment: boolean;
+    nextStatusIds: string[];
+  },
+  signal?: AbortSignal,
+): Promise<ServiceDeskStatus> {
+  const dto = await request<ServiceDeskStatusDto>(
+    `/service-desk/request-types/${encodeURIComponent(typeId)}/statuses`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: payload.title,
+        sla_running: payload.slaRunning,
+        role: payload.role,
+        requires_comment: payload.requiresComment,
+        next_status_ids: payload.nextStatusIds,
+      }),
+      signal,
+    },
+  );
+  return toStatus(dto);
+}
+
+/** Правка статуса. */
+export async function updateServiceDeskStatus(
+  id: string,
+  payload: {
+    title?: string;
+    is_active?: boolean;
+    slaRunning?: boolean;
+    role?: ServiceDeskStatusRole;
+    requiresComment?: boolean;
+    nextStatusIds?: string[];
+  },
+  signal?: AbortSignal,
+): Promise<ServiceDeskStatus> {
+  const dto = await request<ServiceDeskStatusDto>(`/service-desk/statuses/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: payload.title,
+      is_active: payload.is_active,
+      sla_running: payload.slaRunning,
+      role: payload.role,
+      requires_comment: payload.requiresComment,
+      next_status_ids: payload.nextStatusIds,
+    }),
+    signal,
+  });
+  return toStatus(dto);
+}
+
+/** Удаление статуса. */
+export async function deleteServiceDeskStatus(id: string, signal?: AbortSignal): Promise<void> {
+  await request(`/service-desk/statuses/${encodeURIComponent(id)}`, { method: 'DELETE', signal });
+}
+
+/** Новый порядок статусов типа. */
+export async function reorderServiceDeskStatuses(
+  typeId: string,
+  ids: string[],
+  signal?: AbortSignal,
+): Promise<void> {
+  await request(`/service-desk/request-types/${encodeURIComponent(typeId)}/statuses/order`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
     signal,
   });
 }
