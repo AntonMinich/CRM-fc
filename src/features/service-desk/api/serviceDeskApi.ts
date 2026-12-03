@@ -89,6 +89,12 @@ function toRequestType(dto: ServiceDeskRequestTypeDto): ServiceDeskRequestType {
     sortOrder: dto.sort_order,
     isActive: dto.is_active === true,
     templateCount: dto.template_count ?? 0,
+    templates: (dto.templates ?? []).map((item) => ({
+      id: item.id,
+      title: item.title,
+      directionId: item.direction_id,
+      directionTitle: item.direction_title ?? '',
+    })),
   };
 }
 

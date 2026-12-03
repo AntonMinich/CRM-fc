@@ -34,6 +34,8 @@ export interface ServiceDeskRequestType {
   isActive: boolean;
   /** Сколько шаблонов используют тип. */
   templateCount: number;
+  /** Шаблоны, использующие тип: для справки в форме типа. */
+  templates: ServiceDeskRequestTypeTemplate[];
 }
 
 /** Ответ сервера: тип запроса. */
@@ -43,6 +45,20 @@ export interface ServiceDeskRequestTypeDto {
   sort_order: number;
   is_active: boolean;
   template_count: number;
+  templates?: {
+    id: string;
+    title: string;
+    direction_id: string;
+    direction_title: string;
+  }[];
+}
+
+/** Шаблон, использующий тип запроса: для справки в форме типа. */
+export interface ServiceDeskRequestTypeTemplate {
+  id: string;
+  title: string;
+  directionId: string;
+  directionTitle: string;
 }
 
 /** Направление с шаблонами. */

@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import {
   ServiceDeskApiError,
   createServiceDeskDirection,
@@ -15,8 +14,9 @@ import {
   reorderServiceDeskDirections,
   updateServiceDeskDirection,
 } from '../../api/serviceDeskApi';
-import { DIRECTION_ICONS, DirectionIcon } from '../../config/directionIcons';
+import { DirectionIcon } from '../../config/directionIcons';
 import type { ServiceDeskDirection } from '../../types';
+import { DirectionFields } from '../DirectionFields/DirectionFields';
 import { RowActions } from '../SettingsPanel/RowActions';
 
 type Status = 'loading' | 'ready' | 'error';
@@ -159,68 +159,37 @@ export function DirectionsPanel() {
 
       {form ? (
         <div className="sd-settings__form">
-          <span
-            className={`field-error-tip__control sd-settings__half${
-              formErrors.title ? ' field-error-tip__control--invalid' : ''
-            }`}
-          >
-            <input
-              className="dictionaries__input sd-settings__title-input"
-              value={form.title}
-              onChange={(event) => {
-                setForm({ ...form, title: event.target.value });
-                setFormErrors({});
-              }}
-              placeholder="Название направления"
-              aria-label="Название направления"
-              maxLength={100}
-              disabled={busy}
-            />
-            <FieldErrorTip message={formErrors.title ?? null} />
-          </span>
-          <input
-            className="dictionaries__input sd-settings__half"
-            value={form.description}
-            onChange={(event) => setForm({ ...form, description: event.target.value })}
-            placeholder="Описание"
-            aria-label="Описание направления"
-            maxLength={300}
+          <DirectionFields
+            title={form.title}
+            description={form.description}
+            icon={form.icon}
+            titleError={formErrors.title ?? null}
             disabled={busy}
+            onTitleChange={(value) => {
+              setForm({ ...form, title: value });
+              setFormErrors({});
+            }}
+            onDescriptionChange={(value) => setForm({ ...form, description: value })}
+            onIconChange={(icon) => setForm({ ...form, icon })}
           />
-          <div className="sd-settings__icons" role="group" aria-label="Иконка направления">
-            {DIRECTION_ICONS.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                className={`sd-settings__icon-button${
-                  form.icon === item.key ? ' sd-settings__icon-button--active' : ''
-                }`}
-                title={item.label}
-                aria-label={item.label}
-                aria-pressed={form.icon === item.key}
-                onClick={() => setForm({ ...form, icon: item.key })}
-                disabled={busy}
-              >
-                {item.render()}
-              </button>
-            ))}
+          <div className="sd-settings__form-actions">
+            <button
+              type="button"
+              className="dictionaries__button"
+              onClick={saveDirection}
+              disabled={busy}
+            >
+              Сохранить
+            </button>
+            <button
+              type="button"
+              className="dictionaries__button dictionaries__button--ghost"
+              onClick={() => setForm(null)}
+              disabled={busy}
+            >
+              Отмена
+            </button>
           </div>
-          <button
-            type="button"
-            className="dictionaries__button"
-            onClick={saveDirection}
-            disabled={busy}
-          >
-            Сохранить
-          </button>
-          <button
-            type="button"
-            className="dictionaries__button dictionaries__button--ghost"
-            onClick={() => setForm(null)}
-            disabled={busy}
-          >
-            Отмена
-          </button>
         </div>
       ) : null}
       {status === 'loading' ? <p className="dictionaries__state">Загрузка…</p> : null}

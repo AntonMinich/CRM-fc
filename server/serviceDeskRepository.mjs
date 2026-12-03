@@ -376,7 +376,28 @@ function toRequestType(row) {
     is_active: row.is_active === 1,
     /** Число шаблонов, использующих тип. */
     template_count: row.template_count ?? 0,
+    /** Шаблоны, использующие тип: для справки в форме типа. */
+    templates: listRequestTypeTemplates(row.id),
   };
+}
+
+/** Шаблоны, использующие тип запроса: с направлением — для перехода. */
+export function listRequestTypeTemplates(typeId) {
+  return getDb()
+    .prepare(
+      `SELECT t.id, t.title, t.direction_id, d.title AS direction_title
+         FROM sd_templates t
+         JOIN sd_directions d ON d.id = t.direction_id
+        WHERE t.request_type_id = ?
+        ORDER BY d.title, t.sort_order, t.title`,
+    )
+    .all(typeId)
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      direction_id: row.direction_id,
+      direction_title: row.direction_title ?? '',
+    }));
 }
 
 /** Типы запросов в порядке отображения: активные сверху, деактивированные — внизу. */

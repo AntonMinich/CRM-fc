@@ -17,8 +17,8 @@ import {
   updateServiceDeskDirection,
   updateServiceDeskTemplate,
 } from '../../api/serviceDeskApi';
-import { DIRECTION_ICONS } from '../../config/directionIcons';
 import type { ServiceDeskDirection, ServiceDeskRequestType } from '../../types';
+import { DirectionFields } from '../DirectionFields/DirectionFields';
 import { PlusIcon } from '../SettingsPanel/panelIcons';
 import { RowActions } from '../SettingsPanel/RowActions';
 
@@ -260,60 +260,29 @@ export function DirectionSettingsPage({ directionId }: { directionId: string }) 
           <section className="sd-direction__params" aria-label="Параметры направления">
             <h3 className="sd-settings__heading">Параметры направления</h3>
             <div className="sd-settings__form">
-              <span
-                className={`field-error-tip__control sd-settings__half${
-                  paramsErrors.title ? ' field-error-tip__control--invalid' : ''
-                }`}
-              >
-                <input
-                  className="dictionaries__input sd-settings__title-input"
-                  value={params.title}
-                  onChange={(event) => {
-                    setParams({ ...params, title: event.target.value });
-                    setParamsErrors({});
-                  }}
-                  placeholder="Название направления"
-                  aria-label="Название направления"
-                  maxLength={100}
-                  disabled={busy}
-                />
-                <FieldErrorTip message={paramsErrors.title ?? null} />
-              </span>
-              <input
-                className="dictionaries__input sd-settings__half"
-                value={params.description}
-                onChange={(event) => setParams({ ...params, description: event.target.value })}
-                placeholder="Описание"
-                aria-label="Описание направления"
-                maxLength={300}
+              <DirectionFields
+                title={params.title}
+                description={params.description}
+                icon={params.icon}
+                titleError={paramsErrors.title ?? null}
                 disabled={busy}
+                onTitleChange={(value) => {
+                  setParams({ ...params, title: value });
+                  setParamsErrors({});
+                }}
+                onDescriptionChange={(value) => setParams({ ...params, description: value })}
+                onIconChange={(icon) => setParams({ ...params, icon })}
               />
-              <div className="sd-settings__icons" role="group" aria-label="Иконка направления">
-                {DIRECTION_ICONS.map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    className={`sd-settings__icon-button${
-                      params.icon === item.key ? ' sd-settings__icon-button--active' : ''
-                    }`}
-                    title={item.label}
-                    aria-label={item.label}
-                    aria-pressed={params.icon === item.key}
-                    onClick={() => setParams({ ...params, icon: item.key })}
-                    disabled={busy}
-                  >
-                    {item.render()}
-                  </button>
-                ))}
+              <div className="sd-settings__form-actions">
+                <button
+                  type="button"
+                  className="dictionaries__button"
+                  onClick={saveParams}
+                  disabled={busy}
+                >
+                  Сохранить
+                </button>
               </div>
-              <button
-                type="button"
-                className="dictionaries__button"
-                onClick={saveParams}
-                disabled={busy}
-              >
-                Сохранить
-              </button>
             </div>
           </section>
 

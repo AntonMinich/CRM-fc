@@ -5,6 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { FieldErrorTip } from '../../../../components/FieldErrorTip/FieldErrorTip';
 import {
@@ -16,6 +17,7 @@ import {
   updateServiceDeskRequestType,
 } from '../../api/serviceDeskApi';
 import type { ServiceDeskRequestType } from '../../types';
+import { PlusIcon } from '../SettingsPanel/panelIcons';
 import { RowActions } from '../SettingsPanel/RowActions';
 
 type Status = 'loading' | 'ready' | 'error';
@@ -30,6 +32,7 @@ interface TypeForm {
 const IN_USE_HINT = 'Нельзя удалить: используется в шаблонах. Можно деактивировать';
 
 export function RequestTypesPanel() {
+  const navigate = useNavigate();
   const [types, setTypes] = useState<ServiceDeskRequestType[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +40,7 @@ export function RequestTypesPanel() {
 
   const [form, setForm] = useState<TypeForm | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLDialogElement | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; title: string } | null>(null);
   const confirmRef = useRef<HTMLDialogElement | null>(null);
   const [dragTypeId, setDragTypeId] = useState<string | null>(null);
@@ -108,6 +112,14 @@ export function RequestTypesPanel() {
     }, 'Не удалось удалить тип запроса');
   };
 
+  // Окно типа запроса: открывается и закрывается вместе с формой.
+  useEffect(() => {
+    const dialog = formRef.current;
+    if (!dialog) return;
+    if (form && !dialog.open) dialog.showModal();
+    if (!form && dialog.open) dialog.close();
+  }, [form]);
+
   // Окно подтверждения удаления: открывается и закрывается вместе с выбором.
   useEffect(() => {
     const dialog = confirmRef.current;
@@ -129,6 +141,11 @@ export function RequestTypesPanel() {
     void run(() => reorderServiceDeskRequestTypes(ids), 'Не удалось сохранить порядок');
   };
 
+  /** Шаблоны типа, открытого в форме: для справки с переходом. */
+  const editingTemplates = form?.id
+    ? types.find((item) => item.id === form.id)?.templates ?? []
+    : [];
+
   return (
     <>
       {error ? (
@@ -137,61 +154,28 @@ export function RequestTypesPanel() {
         </p>
       ) : null}
 
-      <div className="sd-settings__top">
-        <button
-          type="button"
-          className="dictionaries__button dictionaries__button--ghost"
-          onClick={() => {
-            setFormErrors({});
-            setForm({ id: null, title: '' });
-          }}
-          disabled={busy}
-        >
-          Создать тип запроса
-        </button>
-      </div>
-
-      {form ? (
-        <div className="sd-settings__form">
-          <span
-            className={`field-error-tip__control sd-settings__half${
-              formErrors.title ? ' field-error-tip__control--invalid' : ''
-            }`}
-          >
-            <input
-              className="dictionaries__input sd-settings__title-input"
-              value={form.title}
-              onChange={(event) => {
-                setForm({ ...form, title: event.target.value });
-                setFormErrors({});
-              }}
-              placeholder="Название типа запроса"
-              aria-label="Название типа запроса"
-              maxLength={100}
-              disabled={busy}
-            />
-            <FieldErrorTip message={formErrors.title ?? null} />
-          </span>
-          <button type="button" className="dictionaries__button" onClick={saveType} disabled={busy}>
-            Сохранить
-          </button>
-          <button
-            type="button"
-            className="dictionaries__button dictionaries__button--ghost"
-            onClick={() => setForm(null)}
-            disabled={busy}
-          >
-            Отмена
-          </button>
-        </div>
-      ) : null}
       {status === 'loading' ? <p className="dictionaries__state">Загрузка…</p> : null}
       {status === 'error' ? (
         <p className="dictionaries__state">Не удалось загрузить справочники</p>
       ) : null}
 
       <section className="sd-settings__column" aria-label="Типы запросов">
-        <h3 className="sd-settings__heading">Типы запросов</h3>
+        <h3 className="sd-settings__heading">
+          Типы запросов
+          <button
+            type="button"
+            className="sd-icon-button sd-icon-button--add"
+            title="Добавить тип запроса"
+            aria-label="Добавить тип запроса"
+            onClick={() => {
+              setFormErrors({});
+              setForm({ id: null, title: '' });
+            }}
+            disabled={busy}
+          >
+            <PlusIcon />
+          </button>
+        </h3>
         <ul className="sd-settings__list">
           {types.map((type) => (
             <li
@@ -237,6 +221,88 @@ export function RequestTypesPanel() {
         </ul>
       </section>
 
+      {/* Окно типа запроса: создание и правка со списком шаблонов. */}
+      <dialog
+        ref={formRef}
+        className="client-modal sd-confirm"
+        aria-labelledby="sd-type-form-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          setForm(null);
+        }}
+      >
+        <h2 className="client-modal__title" id="sd-type-form-title">
+          {form?.id ? 'Тип запроса' : 'Новый тип запроса'}
+        </h2>
+        <span
+          className={`field-error-tip__control${
+            formErrors.title ? ' field-error-tip__control--invalid' : ''
+          }`}
+        >
+          <input
+            className="dictionaries__input"
+            value={form?.title ?? ''}
+            onChange={(event) => {
+              if (!form) return;
+              setForm({ ...form, title: event.target.value });
+              setFormErrors({});
+            }}
+            placeholder="Название типа запроса"
+            aria-label="Название типа запроса"
+            maxLength={100}
+            disabled={busy}
+          />
+          <FieldErrorTip message={formErrors.title ?? null} />
+        </span>
+
+        {form?.id ? (
+          <div className="sd-type-templates">
+            <span className="sd-type-templates__label">Шаблоны типа</span>
+            {editingTemplates.length > 0 ? (
+              <ul className="sd-type-templates__list">
+                {editingTemplates.map((template) => (
+                  <li key={template.id}>
+                    <button
+                      type="button"
+                      className="sd-type-templates__link"
+                      onClick={() =>
+                        navigate(`/service-desk/directions/${encodeURIComponent(template.directionId)}`)
+                      }
+                    >
+                      {template.title}
+                      <span className="sd-type-templates__direction">
+                        {' '}
+                        — {template.directionTitle}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="sd-confirm__text">Тип пока не используется в шаблонах</p>
+            )}
+          </div>
+        ) : null}
+
+        <div className="client-form__actions">
+          <button
+            type="button"
+            className="client-button client-button--primary"
+            onClick={saveType}
+            disabled={busy}
+          >
+            Сохранить
+          </button>
+          <button
+            type="button"
+            className="client-button client-button--secondary"
+            onClick={() => setForm(null)}
+            disabled={busy}
+          >
+            Отмена
+          </button>
+        </div>
+      </dialog>
 
       {/* Подтверждение удаления — окно по центру экрана. */}
       <dialog
