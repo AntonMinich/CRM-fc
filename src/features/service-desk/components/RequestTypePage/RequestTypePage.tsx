@@ -16,7 +16,11 @@ import {
   updateServiceDeskStatus,
   updateServiceDeskTypeSla,
 } from '../../api/serviceDeskApi';
-import type { ServiceDeskStatus, ServiceDeskStatusRole } from '../../types';
+import type {
+  ServiceDeskRequestTypeTemplate,
+  ServiceDeskStatus,
+  ServiceDeskStatusRole,
+} from '../../types';
 import { PencilIcon, PlusIcon } from '../SettingsPanel/panelIcons';
 import { RowActions } from '../SettingsPanel/RowActions';
 import { SlaBlock, type SlaForm } from './SlaBlock';
@@ -37,6 +41,15 @@ const ROLE_LABEL: Record<ServiceDeskStatusRole, string> = {
   acceptance: 'на приёмке',
   final: 'завершающий',
 };
+
+/** Вкладки рабочей страницы типа. */
+type TypeTab = 'sla' | 'statuses' | 'templates';
+
+const TABS: { id: TypeTab; label: string }[] = [
+  { id: 'sla', label: 'SLA' },
+  { id: 'statuses', label: 'Статусы' },
+  { id: 'templates', label: 'Шаблоны' },
+];
 
 interface StatusForm {
   id: string | null;
@@ -64,6 +77,8 @@ export function RequestTypePage({ typeId }: { typeId: string }) {
   const [sla, setSla] = useState<SlaForm>(EMPTY_SLA);
   const [slaErrors, setSlaErrors] = useState<Record<string, string>>({});
   const [statuses, setStatuses] = useState<ServiceDeskStatus[]>([]);
+  const [templates, setTemplates] = useState<ServiceDeskRequestTypeTemplate[]>([]);
+  const [tab, setTab] = useState<TypeTab>('sla');
   const [statusForm, setStatusForm] = useState<StatusForm | null>(null);
   const [statusErrors, setStatusErrors] = useState<Record<string, string>>({});
   const statusRef = useRef<HTMLDialogElement | null>(null);
@@ -90,6 +105,7 @@ export function RequestTypePage({ typeId }: { typeId: string }) {
           autoCloseDays: data.sla.autoCloseDays == null ? '' : String(data.sla.autoCloseDays),
         });
         setStatuses(data.statuses);
+        setTemplates(data.item.templates ?? []);
         setStatus('ready');
       } catch {
         if (signal?.aborted) return;
@@ -288,15 +304,33 @@ export function RequestTypePage({ typeId }: { typeId: string }) {
 
       {status === 'ready' ? (
         <>
-          <SlaBlock
-            sla={sla}
-            errors={slaErrors}
-            busy={busy}
-            onChange={setSla}
-            onClearErrors={() => setSlaErrors({})}
-            onSave={saveSla}
-          />
+          <div className="crm-tabs sd-type__tabs" role="tablist" aria-label="Тип запроса">
+            {TABS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                className={`crm-tab${tab === item.id ? ' crm-tab--active' : ''}`}
+                aria-selected={tab === item.id}
+                onClick={() => setTab(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
 
+          {tab === 'sla' ? (
+            <SlaBlock
+              sla={sla}
+              errors={slaErrors}
+              busy={busy}
+              onChange={setSla}
+              onClearErrors={() => setSlaErrors({})}
+              onSave={saveSla}
+            />
+          ) : null}
+
+          {tab === 'statuses' ? (
           <section className="sd-calendar__block" aria-label="Статусы">
             <h3 className="sd-settings__heading">
               Статусы
@@ -349,6 +383,38 @@ export function RequestTypePage({ typeId }: { typeId: string }) {
               ))}
             </ul>
           </section>
+          ) : null}
+
+          {tab === 'templates' ? (
+            <section className="sd-calendar__block" aria-label="Шаблоны">
+              <h3 className="sd-settings__heading">Шаблоны</h3>
+              {templates.length > 0 ? (
+                <ul className="sd-settings__list">
+                  {templates.map((item) => (
+                    <li key={item.id} className="sd-settings__row">
+                      <button
+                        type="button"
+                        className="sd-type-templates__link"
+                        onClick={() =>
+                          navigate(
+                            `/service-desk/directions/${encodeURIComponent(item.directionId ?? '')}`,
+                          )
+                        }
+                      >
+                        {item.title}
+                        <span className="sd-type-templates__direction">
+                          {' '}
+                          — {item.directionTitle}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="sd-confirm__text">Тип пока не используется в шаблонах</p>
+              )}
+            </section>
+          ) : null}
         </>
       ) : null}
 

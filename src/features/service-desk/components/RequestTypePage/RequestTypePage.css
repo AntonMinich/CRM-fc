@@ -16,3 +16,38 @@
   gap: 4px 14px;
   margin-top: 6px;
 }
+
+/* Поля SLA в один ряд: число + единица измерения. */
+.sd-sla__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.sd-sla__row > * {
+  flex: 1 1 200px;
+  min-width: 180px;
+}
+
+.sd-sla__value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sd-sla__value .field-error-tip__control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sd-sla__unit {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 64px;
+}
+
+/* Вкладки рабочей страницы типа. */
+.sd-type__tabs {
+  padding: 0;
+  margin-bottom: 12px;
+}
