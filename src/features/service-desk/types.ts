@@ -11,6 +11,8 @@ export interface ServiceDeskTemplate {
   sortOrder: number;
   isActive: boolean;
   system: boolean;
+  /** Тип запроса шаблона: пусто — «не выбран». */
+  requestTypeId: string | null;
 }
 
 /** Ответ сервера: шаблон. */
@@ -21,6 +23,26 @@ export interface ServiceDeskTemplateDto {
   sort_order: number;
   is_active: boolean;
   system: boolean;
+  request_type_id?: string | null;
+}
+
+/** Тип запроса: справочник настроек Service Desk. */
+export interface ServiceDeskRequestType {
+  id: string;
+  title: string;
+  sortOrder: number;
+  isActive: boolean;
+  /** Сколько шаблонов используют тип. */
+  templateCount: number;
+}
+
+/** Ответ сервера: тип запроса. */
+export interface ServiceDeskRequestTypeDto {
+  id: string;
+  title: string;
+  sort_order: number;
+  is_active: boolean;
+  template_count: number;
 }
 
 /** Направление с шаблонами. */

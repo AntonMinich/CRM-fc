@@ -222,6 +222,7 @@ function toTemplate(row) {
     sort_order: row.sort_order,
     is_active: row.is_active === 1,
     system: false,
+    request_type_id: row.request_type_id ?? null,
   };
 }
 
@@ -282,15 +283,22 @@ export function createTemplate(directionId, { title }, userId) {
   return getTemplate(id);
 }
 
-/** Правка шаблона: название и активность. */
+/** Правка шаблона: название, активность и тип запроса. */
 export function updateTemplate(id, patch, userId) {
   const current = getTemplate(id);
   if (!current) return { status: 'not_found' };
   const db = getDb();
   const now = new Date().toISOString();
-  db.prepare('UPDATE sd_templates SET title = ?, is_active = ?, updated_at = ? WHERE id = ?').run(
+  const nextRequestTypeId =
+    patch.requestTypeId === undefined ? current.request_type_id : patch.requestTypeId;
+  db.prepare(
+    `UPDATE sd_templates
+        SET title = ?, is_active = ?, request_type_id = ?, updated_at = ?
+      WHERE id = ?`,
+  ).run(
     patch.title ?? current.title,
     patch.isActive === undefined ? (current.is_active ? 1 : 0) : patch.isActive ? 1 : 0,
+    nextRequestTypeId ?? null,
     now,
     id,
   );
@@ -303,6 +311,13 @@ export function updateTemplate(id, patch, userId) {
       field: 'Активность',
       before: current.is_active ? 'Активно' : 'Неактивно',
       after: patch.isActive ? 'Активно' : 'Неактивно',
+    });
+  }
+  if (patch.requestTypeId !== undefined && nextRequestTypeId !== current.request_type_id) {
+    changes.push({
+      field: 'Тип запроса',
+      before: requestTypeTitleOf(current.request_type_id),
+      after: requestTypeTitleOf(nextRequestTypeId),
     });
   }
   if (changes.length > 0) {
@@ -350,6 +365,165 @@ export function reorderTemplates(directionId, ids, userId) {
     description: 'Изменён порядок шаблонов направления',
   });
   return listTemplates(directionId, { includeInactive: true });
+}
+
+/** Строка типа запроса -> объект для API. */
+function toRequestType(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    sort_order: row.sort_order,
+    is_active: row.is_active === 1,
+    /** Число шаблонов, использующих тип. */
+    template_count: row.template_count ?? 0,
+  };
+}
+
+/** Типы запросов в порядке отображения: активные сверху, деактивированные — внизу. */
+export function listRequestTypes({ includeInactive = false } = {}) {
+  const where = includeInactive ? '' : 'WHERE t.is_active = 1';
+  return getDb()
+    .prepare(
+      `SELECT t.*,
+              (SELECT COUNT(*) FROM sd_templates s
+                WHERE s.request_type_id = t.id) AS template_count
+         FROM sd_request_types t
+         ${where}
+        ORDER BY t.is_active DESC, t.sort_order, t.title, t.id`,
+    )
+    .all()
+    .map(toRequestType);
+}
+
+/** Тип запроса по идентификатору. */
+export function getRequestType(id) {
+  if (!id) return null;
+  const row = getDb()
+    .prepare(
+      `SELECT t.*,
+              (SELECT COUNT(*) FROM sd_templates s
+                WHERE s.request_type_id = t.id) AS template_count
+         FROM sd_request_types t WHERE t.id = ?`,
+    )
+    .get(id);
+  return row ? toRequestType(row) : null;
+}
+
+/** Название типа по идентификатору: пустое значение — «—». */
+function requestTypeTitleOf(id) {
+  const type = getRequestType(id);
+  return type ? type.title : '—';
+}
+
+/** Название типа занято другим типом (без учёта регистра и пробелов по краям). */
+export function requestTypeTitleTaken(title, excludeId = null) {
+  const normalized = String(title ?? '').trim().toLocaleLowerCase('ru');
+  if (normalized === '') return false;
+  return listRequestTypes({ includeInactive: true }).some(
+    (type) =>
+      type.id !== excludeId && type.title.trim().toLocaleLowerCase('ru') === normalized,
+  );
+}
+
+/** Число шаблонов, использующих тип: удаление используемого типа запрещено. */
+export function requestTypeTemplatesCount(id) {
+  const row = getDb()
+    .prepare('SELECT COUNT(*) AS n FROM sd_templates WHERE request_type_id = ?')
+    .get(id);
+  return row?.n ?? 0;
+}
+
+/** Создание типа запроса. */
+export function createRequestType({ title }, userId) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  const next = db
+    .prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS position FROM sd_request_types')
+    .get();
+  db.prepare(
+    `INSERT INTO sd_request_types (id, title, sort_order, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, 1, ?, ?)`,
+  ).run(id, title, next.position, now, now);
+  insertDictionaryLog(db, {
+    entity: 'request_type',
+    entityId: id,
+    userId,
+    action: 'create',
+    description: `Создан тип запроса «${title}»`,
+  });
+  return getRequestType(id);
+}
+
+/** Правка типа запроса: название и активность. */
+export function updateRequestType(id, patch, userId) {
+  const current = getRequestType(id);
+  if (!current) return { status: 'not_found' };
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare('UPDATE sd_request_types SET title = ?, is_active = ?, updated_at = ? WHERE id = ?').run(
+    patch.title ?? current.title,
+    patch.isActive === undefined ? (current.is_active ? 1 : 0) : patch.isActive ? 1 : 0,
+    now,
+    id,
+  );
+  const changes = [];
+  if (patch.title !== undefined && patch.title !== current.title) {
+    changes.push({ field: 'Название', before: current.title, after: patch.title });
+  }
+  if (patch.isActive !== undefined && patch.isActive !== current.is_active) {
+    changes.push({
+      field: 'Активность',
+      before: current.is_active ? 'Активно' : 'Неактивно',
+      after: patch.isActive ? 'Активно' : 'Неактивно',
+    });
+  }
+  if (changes.length > 0) {
+    insertDictionaryLog(db, {
+      entity: 'request_type',
+      entityId: id,
+      userId,
+      action: patch.isActive === false ? 'deactivate' : 'update',
+      description: `Изменён тип запроса «${getRequestType(id).title}»`,
+      changes,
+    });
+  }
+  return { status: 'ok', requestType: getRequestType(id) };
+}
+
+/** Удаление типа запроса: используемый в шаблонах тип удалить нельзя. */
+export function deleteRequestType(id, userId) {
+  const current = getRequestType(id);
+  if (!current) return { status: 'not_found' };
+  const templates = requestTypeTemplatesCount(id);
+  if (templates > 0) return { status: 'in_use', templates };
+  const db = getDb();
+  db.prepare('DELETE FROM sd_request_types WHERE id = ?').run(id);
+  insertDictionaryLog(db, {
+    entity: 'request_type',
+    entityId: id,
+    userId,
+    action: 'delete',
+    description: `Удалён тип запроса «${current.title}»`,
+  });
+  return { status: 'ok' };
+}
+
+/** Новый порядок типов запросов: перетаскивание строк в настройках. */
+export function reorderRequestTypes(ids, userId) {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const update = db.prepare(
+    'UPDATE sd_request_types SET sort_order = ?, updated_at = ? WHERE id = ?',
+  );
+  ids.forEach((id, index) => update.run(index + 1, now, id));
+  insertDictionaryLog(db, {
+    entity: 'request_type',
+    userId,
+    action: 'reorder',
+    description: 'Изменён порядок типов запросов',
+  });
+  return listRequestTypes({ includeInactive: true });
 }
 
 /** Запись в журнал изменений справочников Service Desk. */

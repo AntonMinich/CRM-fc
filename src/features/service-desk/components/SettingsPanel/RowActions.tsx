@@ -20,6 +20,10 @@ interface RowActionsProps {
   onSave?: () => void;
   onCancel?: () => void;
   disabled?: boolean;
+  /** Корзина недоступна: строку удалить нельзя (используется в шаблонах). */
+  deleteDisabled?: boolean;
+  /** Подсказка недоступной корзины. */
+  deleteTitle?: string;
 }
 
 export function RowActions({
@@ -33,6 +37,8 @@ export function RowActions({
   onSave,
   onCancel,
   disabled = false,
+  deleteDisabled = false,
+  deleteTitle,
 }: RowActionsProps) {
   return (
     <span className="sd-row-actions">
@@ -90,10 +96,10 @@ export function RowActions({
       <button
         type="button"
         className="sd-icon-button sd-icon-button--danger"
-        title="Удалить"
+        title={deleteDisabled ? (deleteTitle ?? 'Удалить') : 'Удалить'}
         aria-label={`Удалить: ${deleteLabel}`}
         onClick={onDelete}
-        disabled={disabled}
+        disabled={disabled || deleteDisabled}
       >
         <TrashIcon />
       </button>

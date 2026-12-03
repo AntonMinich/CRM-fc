@@ -267,3 +267,85 @@
   font-size: 12px;
   color: var(--text-muted);
 }
+
+/* Неактивный тип запроса: подпись «неактивно» курсивом. */
+.sd-settings__note--inactive {
+  font-style: italic;
+}
+
+/* Корзина недоступной строки: серая и не нажимается. */
+.sd-icon-button:disabled {
+  color: var(--text-muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Страница направления внутри настроек: ссылка назад, заголовок и блоки. */
+.sd-direction {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 12px;
+}
+
+.sd-direction__back {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.sd-direction__back:hover {
+  text-decoration: underline;
+}
+
+.sd-direction__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Параметры направления: карточка как у списков, по высоте содержимого. */
+.sd-direction__params {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  background-color: var(--clients-surface);
+  border: 1px solid var(--clients-surface-border);
+  border-radius: 12px;
+}
+
+/* Блок шаблонов: на всю ширину под параметрами. */
+.sd-direction__templates {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 12px 14px;
+  background-color: var(--clients-surface);
+  border: 1px solid var(--clients-surface-border);
+  border-radius: 12px;
+}
+
+/* Поле «Тип запроса» в окне шаблона. */
+.sd-template__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.sd-template__label {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.sd-template__select {
+  width: 100%;
+}

@@ -11,6 +11,8 @@ import type {
   ServiceDeskRequest,
   ServiceDeskRequestDto,
   ServiceDeskRequestFilters,
+  ServiceDeskRequestType,
+  ServiceDeskRequestTypeDto,
   ServiceDeskTemplate,
   ServiceDeskTemplateDto,
   ServiceDeskUploadFile,
@@ -75,6 +77,18 @@ function toTemplate(dto: ServiceDeskTemplateDto): ServiceDeskTemplate {
     sortOrder: dto.sort_order,
     isActive: dto.is_active === true,
     system: dto.system === true,
+    requestTypeId: dto.request_type_id ?? null,
+  };
+}
+
+/** Ответ сервера -> тип запроса. */
+function toRequestType(dto: ServiceDeskRequestTypeDto): ServiceDeskRequestType {
+  return {
+    id: dto.id,
+    title: dto.title,
+    sortOrder: dto.sort_order,
+    isActive: dto.is_active === true,
+    templateCount: dto.template_count ?? 0,
   };
 }
 
@@ -216,10 +230,10 @@ export async function createServiceDeskTemplate(
   return toTemplate(dto);
 }
 
-/** Правка шаблона: название и активность. */
+/** Правка шаблона: название, активность и тип запроса. */
 export async function updateServiceDeskTemplate(
   id: string,
-  payload: { title?: string; is_active?: boolean },
+  payload: { title?: string; is_active?: boolean; requestTypeId?: string | null },
   signal?: AbortSignal,
 ): Promise<ServiceDeskTemplate> {
   const dto = await request<ServiceDeskTemplateDto>(
@@ -227,7 +241,11 @@ export async function updateServiceDeskTemplate(
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        title: payload.title,
+        is_active: payload.is_active,
+        ...(payload.requestTypeId === undefined ? {} : { request_type_id: payload.requestTypeId }),
+      }),
       signal,
     },
   );
@@ -249,6 +267,75 @@ export async function reorderServiceDeskTemplates(
   signal?: AbortSignal,
 ): Promise<void> {
   await request(`/service-desk/directions/${encodeURIComponent(directionId)}/templates/order`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+    signal,
+  });
+}
+
+/** Типы запросов: форма получает активные, настройки — все со счётчиком шаблонов. */
+export async function fetchServiceDeskRequestTypes(
+  { settings = false }: { settings?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequestType[]> {
+  const query = settings ? '?settings=1' : '';
+  const dto = await request<{ items: ServiceDeskRequestTypeDto[] }>(
+    `/service-desk/request-types${query}`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toRequestType);
+}
+
+/** Создание типа запроса. */
+export async function createServiceDeskRequestType(
+  payload: { title: string },
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequestType> {
+  const dto = await request<ServiceDeskRequestTypeDto>('/service-desk/request-types', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  return toRequestType(dto);
+}
+
+/** Правка типа запроса: название и активность. */
+export async function updateServiceDeskRequestType(
+  id: string,
+  payload: { title?: string; is_active?: boolean },
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequestType> {
+  const dto = await request<ServiceDeskRequestTypeDto>(
+    `/service-desk/request-types/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  return toRequestType(dto);
+}
+
+/** Удаление типа запроса: используемый в шаблонах тип удалить нельзя. */
+export async function deleteServiceDeskRequestType(
+  id: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await request(`/service-desk/request-types/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    signal,
+  });
+}
+
+/** Новый порядок типов запросов: перетаскивание строк. */
+export async function reorderServiceDeskRequestTypes(
+  ids: string[],
+  signal?: AbortSignal,
+): Promise<void> {
+  await request('/service-desk/request-types/order', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ids }),

@@ -275,29 +275,37 @@ import {
   SD_OTHER_TEMPLATE,
   createDirection,
   createRequest,
+  createRequestType,
   createTemplate,
   deleteDirection,
+  deleteRequestType,
   deleteTemplate,
   getDirection,
+  getRequestType,
   getTemplate,
   getRequest,
   getRequestFile,
   listDirections,
+  listRequestTypes,
   listRequests,
   listTemplates,
   listTemplatesForForm,
   reorderDirections,
+  reorderRequestTypes,
   reorderTemplates,
+  requestTypeTitleTaken,
   templateTitleTaken,
   directionTitleTaken,
   directionRequestsCount,
   updateDirection,
+  updateRequestType,
   updateTemplate,
 } from './serviceDeskRepository.mjs';
 import { canManageDictionaries, canViewTicket } from './serviceDeskAccess.mjs';
 import {
   validateDirectionPayload,
   validateRequestPayload,
+  validateRequestTypePayload,
   validateTemplatePayload,
 } from './serviceDeskValidation.mjs';
 
@@ -397,6 +405,9 @@ const SD_DIRECTION_TEMPLATES_PATTERN = /^\/api\/service-desk\/directions\/([^/]+
 const SD_TEMPLATE_ORDER_PATTERN = /^\/api\/service-desk\/directions\/([^/]+)\/templates\/order$/;
 const SD_DIRECTION_ITEM_PATTERN = /^\/api\/service-desk\/directions\/([^/]+)$/;
 const SD_TEMPLATE_ITEM_PATTERN = /^\/api\/service-desk\/templates\/([^/]+)$/;
+const SD_REQUEST_TYPES_PATTERN = /^\/api\/service-desk\/request-types$/;
+const SD_REQUEST_TYPE_ORDER_PATTERN = /^\/api\/service-desk\/request-types\/order$/;
+const SD_REQUEST_TYPE_ITEM_PATTERN = /^\/api\/service-desk\/request-types\/([^/]+)$/;
 const SD_REQUESTS_PATTERN = /^\/api\/service-desk\/requests$/;
 const SD_REQUEST_ITEM_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)$/;
 const SD_REQUEST_FILE_PATTERN = /^\/api\/service-desk\/files\/([^/]+)$/;
@@ -694,6 +705,72 @@ function handleDeleteServiceDeskTemplate(res, id, actorUserId) {
   assertServiceDeskSettings(actorUserId);
   const result = deleteTemplate(id, actorUserId);
   if (result.status === 'not_found') throw new HttpError(404, 'Шаблон не найден');
+  sendJson(res, 200, { ok: true });
+}
+
+/** Типы запросов: форма получает активные, настройки — все со счётчиком шаблонов. */
+function handleListServiceDeskRequestTypes(url, res, actorUserId) {
+  const settings = url.searchParams.get('settings') === '1';
+  if (settings) assertServiceDeskSettings(actorUserId);
+  sendJson(res, 200, { items: listRequestTypes({ includeInactive: settings }) });
+}
+
+/** Создание типа запроса. */
+async function handleCreateServiceDeskRequestType(req, res, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateRequestTypePayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const title = validation.data.title;
+  if (requestTypeTitleTaken(title)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { title: 'Такой тип уже есть' });
+  }
+  sendJson(res, 201, createRequestType({ title }, actorUserId));
+}
+
+/** Правка типа запроса: название и активность. */
+async function handleUpdateServiceDeskRequestType(req, res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  if (!getRequestType(id)) throw new HttpError(404, 'Тип запроса не найден');
+  const body = await readJsonBody(req);
+  const validation = validateRequestTypePayload(body, { partial: true });
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  const data = validation.data;
+  if (data.title && requestTypeTitleTaken(data.title, id)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { title: 'Такой тип уже есть' });
+  }
+  const result = updateRequestType(id, data, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Тип запроса не найден');
+  sendJson(res, 200, result.requestType);
+}
+
+/** Новый порядок типов запросов: перетаскивание строк. */
+async function handleReorderServiceDeskRequestTypes(req, res, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const body = await readJsonBody(req);
+  const ids = Array.isArray(body.ids) ? body.ids.map((id) => serviceDeskText(id)) : [];
+  if (ids.length === 0) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { ids: 'Передайте порядок типов' });
+  }
+  sendJson(res, 200, { items: reorderRequestTypes(ids, actorUserId) });
+}
+
+/** Удаление типа запроса: используемый в шаблонах тип удалить нельзя. */
+function handleDeleteServiceDeskRequestType(res, id, actorUserId) {
+  assertServiceDeskSettings(actorUserId);
+  const result = deleteRequestType(id, actorUserId);
+  if (result.status === 'not_found') throw new HttpError(404, 'Тип запроса не найден');
+  if (result.status === 'in_use') {
+    throw new HttpError(
+      409,
+      `Нельзя удалить тип запроса: используется в шаблонах — ${result.templates}`,
+      { title: 'Нельзя удалить: используется в шаблонах. Можно деактивировать' },
+    );
+  }
   sendJson(res, 200, { ok: true });
 }
 
@@ -2687,6 +2764,43 @@ export async function handleApiRequest(req, res, url) {
         await handleCreateServiceDeskDirection(req, res, sessionUser.id);
         return true;
       }
+    }
+
+    // Service Desk: справочник типов запросов (порядок — до шаблона с id).
+    if (SD_REQUEST_TYPES_PATTERN.test(pathname)) {
+      if (req.method === 'GET') {
+        handleListServiceDeskRequestTypes(url, res, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateServiceDeskRequestType(req, res, sessionUser.id);
+        return true;
+      }
+    }
+
+    if (SD_REQUEST_TYPE_ORDER_PATTERN.test(pathname) && req.method === 'POST') {
+      await handleReorderServiceDeskRequestTypes(req, res, sessionUser.id);
+      return true;
+    }
+
+    const sdRequestTypeItemMatch = SD_REQUEST_TYPE_ITEM_PATTERN.exec(pathname);
+    if (sdRequestTypeItemMatch && req.method === 'PATCH') {
+      await handleUpdateServiceDeskRequestType(
+        req,
+        res,
+        decodeURIComponent(sdRequestTypeItemMatch[1]),
+        sessionUser.id,
+      );
+      return true;
+    }
+
+    if (sdRequestTypeItemMatch && req.method === 'DELETE') {
+      handleDeleteServiceDeskRequestType(
+        res,
+        decodeURIComponent(sdRequestTypeItemMatch[1]),
+        sessionUser.id,
+      );
+      return true;
     }
 
     if (SD_DIRECTION_ORDER_PATTERN.test(pathname) && req.method === 'POST') {

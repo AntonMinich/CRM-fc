@@ -10,6 +10,7 @@ function asText(value) {
 const MAX_DIRECTION_TITLE = 100;
 const MAX_DIRECTION_DESCRIPTION = 300;
 const MAX_TEMPLATE_TITLE = 100;
+const MAX_REQUEST_TYPE_TITLE = 100;
 const MAX_REQUEST_TITLE = 200;
 const MAX_REQUEST_DESCRIPTION = 800;
 
@@ -49,6 +50,27 @@ export function validateTemplatePayload(body, { partial = false } = {}) {
     if (title === '') fieldErrors.title = 'Введите название';
     else if (title.length > MAX_TEMPLATE_TITLE) {
       fieldErrors.title = `Не более ${MAX_TEMPLATE_TITLE} символов`;
+    } else data.title = title;
+  }
+  if (body.is_active !== undefined) data.isActive = body.is_active === true;
+  // Тип запроса: пустое значение снимает выбор; иначе — идентификатор типа.
+  if (body.request_type_id !== undefined) {
+    const requestTypeId = asText(body.request_type_id).trim();
+    data.requestTypeId = requestTypeId === '' ? null : requestTypeId;
+  }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data };
+}
+
+/** Тип запроса: название обязательно, уникальность проверяет вызывающая сторона. */
+export function validateRequestTypePayload(body, { partial = false } = {}) {
+  const fieldErrors = {};
+  const data = {};
+  if (!partial || body.title !== undefined) {
+    const title = asText(body.title).trim();
+    if (title === '') fieldErrors.title = 'Укажите название';
+    else if (title.length > MAX_REQUEST_TYPE_TITLE) {
+      fieldErrors.title = `Не более ${MAX_REQUEST_TYPE_TITLE} символов`;
     } else data.title = title;
   }
   if (body.is_active !== undefined) data.isActive = body.is_active === true;

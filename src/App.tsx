@@ -80,7 +80,7 @@ export default function App() {
             <Route path="interactions" element={<InteractionsTab />} />
             <Route path="*" element={<Navigate to={DEFAULT_CRM_TAB_PATH} replace />} />
           </Route>
-          <Route path="/service-desk" element={<ServiceDeskPage />} />
+          <Route path="/service-desk/*" element={<ServiceDeskPage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/notes" element={<NotesPage />} />
           <Route path="/committees" element={<CommitteesPage />} />
