@@ -93,6 +93,24 @@ export interface ServiceDeskFile {
   mimeType: string;
   size: number;
   createdAt: string;
+  /** Сообщение чата, в котором отправлен файл; null — вложение карточки. */
+  messageId: string | null;
+  /** Автор вложения (кто добавил файл). */
+  userId: string | null;
+  userFullName: string;
+}
+
+/** Сообщение чата заявки. */
+export interface ServiceDeskMessage {
+  id: string;
+  requestId: string;
+  /** Автор сообщения; null — системная запись. */
+  userId: string | null;
+  userFullName: string;
+  text: string;
+  createdAt: string;
+  /** Вложения сообщения: показываются и во вкладке «Файлы». */
+  files: ServiceDeskFile[];
 }
 
 /** Запись истории заявки: дата, пользователь и действие. */
@@ -128,6 +146,10 @@ export interface ServiceDeskRequest {
   slaResolutionUnit: string | null;
   reactionDueAt: string | null;
   resolutionDueAt: string | null;
+  /** Фактическое время реакции: null — реакции ещё не было (заявка в «Новая»). */
+  reactionAt: string | null;
+  /** Пройденные паузы SLA: сдвигают плановый срок решения. */
+  resolutionPausedMs: number;
   initiatorUserId: string;
   initiatorFullName: string;
   /** Исполнитель («кто взял в работу»); пусто — не назначен. */
@@ -171,6 +193,20 @@ export interface ServiceDeskFileDto {
   mime_type: string;
   size: number;
   created_at: string;
+  message_id?: string | null;
+  user_id?: string | null;
+  user_full_name?: string;
+}
+
+/** Ответ сервера: сообщение чата заявки. */
+export interface ServiceDeskMessageDto {
+  id: string;
+  request_id: string;
+  user_id: string | null;
+  user_full_name: string;
+  text: string;
+  created_at: string;
+  files?: ServiceDeskFileDto[];
 }
 
 /** Ответ сервера: заявка. */
@@ -195,6 +231,8 @@ export interface ServiceDeskRequestDto {
   sla_resolution_unit?: string | null;
   reaction_due_at?: string | null;
   resolution_due_at?: string | null;
+  reaction_at?: string | null;
+  resolution_paused_ms?: number;
   initiator_user_id: string;
   initiator_full_name: string;
   assignee_user_id?: string | null;

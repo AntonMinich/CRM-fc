@@ -4,7 +4,7 @@
  * Состав строк определяет сервер.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Toast } from '../../../../components/Toast/Toast';
 import { useDebouncedValue } from '../../../clients/hooks/useDebouncedValue';
@@ -51,8 +51,13 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
   const [cardId, setCardId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; version: number } | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  /** Тихий перезапрос: не показывает «Загрузку…», если список уже загружен. */
+  const silentReloadRef = useRef(false);
 
-  const reload = useCallback(() => setReloadToken((token) => token + 1), []);
+  const reload = useCallback(() => {
+    silentReloadRef.current = true;
+    setReloadToken((token) => token + 1);
+  }, []);
 
   const filters = useMemo(
     () => ({ search: debouncedSearch.trim(), directions: directionIds, dateFrom, dateTo }),
@@ -64,10 +69,13 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
     setDirectionIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   }, []);
 
-  // Список заявок: отбор выполняет сервер по функции видимости.
+  // Список заявок: отбор выполняет сервер по функции видимости. Тихий перезапрос
+  // (после правки карточки) обновляет строки без мигания «Загрузки».
   useEffect(() => {
+    const silent = silentReloadRef.current;
+    silentReloadRef.current = false;
     const controller = new AbortController();
-    setStatus('loading');
+    if (!silent) setStatus('loading');
     void fetchServiceDeskRequests(filters, controller.signal)
       .then((items) => {
         if (controller.signal.aborted) return;
@@ -76,8 +84,10 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setRequests([]);
-        setStatus('error');
+        if (!silent) {
+          setRequests([]);
+          setStatus('error');
+        }
       });
     return () => controller.abort();
   }, [filters, reloadToken]);
@@ -257,7 +267,15 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
         }}
       />
 
-      <TicketCardModal requestId={cardId} onClose={() => setCardId(null)} />
+      <TicketCardModal
+        requestId={cardId}
+        onClose={() => setCardId(null)}
+        onChanged={() => {
+          // Таблица заявок и счётчик вкладки обновляются без перезагрузки страницы.
+          reload();
+          onChanged?.();
+        }}
+      />
 
       <Toast visible={toast !== null} version={toast?.version ?? 0} onClose={() => setToast(null)}>
         {toast?.message ?? ''}

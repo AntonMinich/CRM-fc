@@ -166,32 +166,81 @@
   color: var(--text-muted);
 }
 
-.sd-card__files {
+/* Вкладка «Файлы»: документы списком — имя, размер, кто и когда добавил. */
+.sd-card__file-list {
   margin: 0;
   padding: 0;
   list-style: none;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.sd-card__file {
-  display: flex;
+.sd-card__file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 180px) auto auto;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 12px;
+  border-radius: 10px;
+  background-color: var(--clients-surface);
+  font-size: 13px;
 }
 
-.sd-card__file a {
+.sd-card__file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--accent);
+  font-weight: 600;
   text-decoration: none;
 }
 
-.sd-card__file-size {
+.sd-card__file-name:hover {
+  text-decoration: underline;
+}
+
+.sd-card__file-size,
+.sd-card__file-date {
   color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.sd-card__file-author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.sd-card__file-actions {
+  display: flex;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.sd-card__file-action {
+  color: var(--accent);
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.sd-card__file-action:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 640px) {
+  .sd-card__file-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .sd-card__file-actions {
+    justify-content: flex-start;
+  }
 }
 
 /* Вкладки карточки: компактная строка с подчёркиванием активной. */
@@ -297,25 +346,23 @@
   color: #e0b164;
 }
 
-/* Кнопки перехода в следующий статус — столбцом. */
-.sd-card__status-buttons {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.sd-card__status-button {
+/* Кнопка сохранения всех правок карточки — во всю ширину бокового меню. */
+.sd-card__save {
+  width: 100%;
   justify-content: center;
 }
 
-.sd-card__status-button--active {
-  border-color: var(--accent);
-  color: var(--accent);
+/* Подсказка в боковом меню: почему нет доступных переходов статуса. */
+.sd-card__side-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
 }
 
-/* Кнопка сохранения исполнителя. */
-.sd-card__assignee-save {
-  justify-self: start;
+/* Поле комментария к смене статуса в боковом меню. */
+.sd-card__side-comment {
+  margin: 0;
 }
 
 @media (max-width: 900px) {
@@ -353,16 +400,8 @@
   color: var(--accent);
 }
 
-.sd-card__sla-value--soon {
-  color: #e0b164;
-}
-
 .sd-card__sla-value--overdue {
   color: var(--error-text);
-}
-
-.sd-card__sla-value--paused {
-  color: var(--text-muted);
 }
 
 .sd-card__sla-due {
@@ -372,19 +411,335 @@
   font-weight: 400;
 }
 
-/* Перевод заявки: поле комментария и кнопки подтверждения. */
-.sd-card__status-apply {
-  display: grid;
+/* Вкладка «Файлы»: список вложений и форма добавления под ним. */
+.sd-card__files-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-top: 4px;
+}
+
+/* Чат заявки: лента сообщений и поле отправки. */
+.sd-chat {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  margin-bottom: 14px;
+  flex: 1;
+  min-height: 0;
 }
 
-/* Добавление вложений в карточке: кнопка, скрытое поле выбора файлов. */
-.sd-card__file-add {
-  margin-top: 12px;
+/* Лента занимает свободную высоту; прокручивается только список. */
+.sd-chat__stream {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 240px;
+  max-height: 62vh;
 }
 
-.sd-card__file-add .sd-files__input {
+.sd-chat__list {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* Разделитель дней: капсула с датой и линии по бокам. */
+.sd-chat__day {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sd-chat__day-line {
+  flex: 1 1 auto;
+  height: 1px;
+  background-color: var(--border);
+}
+
+.sd-chat__day-label {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Серия сообщений одного автора: имя один раз, интервал внутри 4 px. */
+.sd-chat__series {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.sd-chat__series-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.sd-chat__series--own .sd-chat__series-body {
+  align-items: flex-end;
+}
+
+.sd-chat__series-author {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* Аватар автора: инициалы, цвет — из палитры темы. */
+.sd-chat__avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--brand-white);
+}
+
+.sd-chat__avatar--0 {
+  background-color: var(--create-button-bg);
+}
+
+.sd-chat__avatar--1 {
+  background-color: var(--brand-green);
+}
+
+.sd-chat__avatar--2 {
+  background-color: var(--nav-active-bg);
+}
+
+.sd-chat__avatar--3 {
+  background-color: var(--crm-tab-accent);
+}
+
+/* Сообщение: свои справа, чужие слева; ширина ≤ 70 % ленты. */
+.sd-chat__msg {
+  display: flex;
+  width: fit-content;
+  max-width: 70%;
+}
+
+.sd-chat__series--own .sd-chat__msg {
+  align-self: flex-end;
+}
+
+.sd-chat__bubble {
+  position: relative;
+  min-width: 0;
+  padding: 8px 12px 20px;
+  border-radius: 12px;
+  background-color: var(--nav-hover-bg);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--brand-white);
+}
+
+.sd-chat__series--own .sd-chat__bubble {
+  background-color: rgb(53 90 199 / 26%);
+  background-color: color-mix(in srgb, var(--create-button-bg) 26%, transparent);
+}
+
+/* Угол возле автора — 4 px у первого сообщения серии. */
+.sd-chat__series:not(.sd-chat__series--own) .sd-chat__msg--first .sd-chat__bubble {
+  border-top-left-radius: 4px;
+}
+
+.sd-chat__series--own .sd-chat__msg--first .sd-chat__bubble {
+  border-top-right-radius: 4px;
+}
+
+.sd-chat__text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sd-chat__time {
+  position: absolute;
+  right: 10px;
+  bottom: 4px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-muted);
+}
+
+/* Вложения сообщения: карточка с меткой типа, именем и скачиванием. */
+.sd-chat__files {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.sd-chat__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background-color: rgb(255 255 255 / 8%);
+  font-size: 12px;
+}
+
+.sd-chat__file-kind {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background-color: rgb(255 255 255 / 10%);
+  color: var(--brand-white);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.sd-chat__file-thumb {
+  flex: none;
+  display: block;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.sd-chat__file-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sd-chat__file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--brand-white);
+  text-decoration: none;
+}
+
+.sd-chat__file-name:hover {
+  text-decoration: underline;
+}
+
+.sd-chat__file-size {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.sd-chat__file-download {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.sd-chat__file-download:hover {
+  color: var(--brand-white);
+}
+
+/* Кнопка «Новые сообщения»: внизу ленты над формой ввода. */
+.sd-chat__new {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background-color: var(--surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sd-chat__new:hover {
+  background-color: var(--nav-hover-bg);
+}
+
+/* Поле отправки: текст, приложенные файлы и кнопки. Также зона перетаскивания. */
+.sd-chat__composer {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--field-radius);
+  background-color: var(--clients-surface);
+}
+
+.sd-chat__composer--active {
+  border-color: var(--accent);
+  border-style: solid;
+}
+
+.sd-chat__hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sd-chat__composer textarea {
+  resize: vertical;
+}
+
+.sd-chat__pending {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sd-chat__pending-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.sd-chat__pending-name {
+  color: var(--text-primary);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sd-chat__pending-remove {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sd-chat__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.sd-chat__file-input {
   display: none;
 }
 

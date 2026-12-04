@@ -40,6 +40,11 @@ export function formatFileSize(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} МБ`;
 }
 
+/** Подготовка выбранных файлов к отправке: содержимое в base64. */
+export function readServiceDeskFiles(list: File[]): Promise<ServiceDeskUploadFile[]> {
+  return Promise.all(list.map((file) => readFile(file)));
+}
+
 export function AttachmentsField({ files, onChange, disabled = false }: AttachmentsFieldProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -48,7 +53,7 @@ export function AttachmentsField({ files, onChange, disabled = false }: Attachme
 
   const addFiles = useCallback(
     async (list: File[]) => {
-      const prepared = await Promise.all(list.map((file) => readFile(file)));
+      const prepared = await readServiceDeskFiles(list);
       const nextPreviews: Record<string, string> = {};
       for (const [index, file] of list.entries()) {
         if (file.type.startsWith('image/')) {

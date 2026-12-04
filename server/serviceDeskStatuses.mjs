@@ -276,7 +276,10 @@ export function requestStatusView(requestId) {
 export function changeRequestStatus(requestId, statusId, comment, userId) {
   const db = getDb();
   const row = db
-    .prepare('SELECT request_type_id, request_status_id FROM sd_requests WHERE id = ?')
+    .prepare(
+      `SELECT request_type_id, request_status_id, reaction_at, sla_paused_ms, sla_paused_at
+         FROM sd_requests WHERE id = ?`,
+    )
     .get(requestId);
   if (!row) return { status: 'not_found' };
   const target = getStatus(statusId);
@@ -289,9 +292,33 @@ export function changeRequestStatus(requestId, statusId, comment, userId) {
   }
   const text = String(comment ?? '').trim();
   if (target.requires_comment && text === '') return { status: 'comment_required' };
-  db.prepare('UPDATE sd_requests SET request_status_id = ?, status_code = ? WHERE id = ?').run(
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  // Фактическое время реакции: первый выход из начального статуса («Новая»).
+  const reactionAt = row.reaction_at ?? (current.role === 'initial' ? nowIso : null);
+
+  // Пауза SLA: уход из пауза-статуса закрывает текущую паузу, вход в пауза-статус
+  // открывает новую. Пройденное время паузы сдвигает срок решения заявки.
+  let pausedMs = row.sla_paused_ms ?? 0;
+  let pausedAt = row.sla_paused_at ?? null;
+  if (current.sla_running === false && pausedAt) {
+    pausedMs += Math.max(0, now.getTime() - new Date(pausedAt).getTime());
+    pausedAt = null;
+  }
+  if (target.sla_running === false) pausedAt = nowIso;
+
+  db.prepare(
+    `UPDATE sd_requests
+        SET request_status_id = ?, status_code = ?, reaction_at = ?, sla_paused_ms = ?, sla_paused_at = ?
+      WHERE id = ?`,
+  ).run(
     statusId,
     target.role === 'initial' ? 'new' : 'in_work',
+    reactionAt,
+    pausedMs,
+    pausedAt,
     requestId,
   );
   insertRequestHistory(db, {
@@ -300,6 +327,12 @@ export function changeRequestStatus(requestId, statusId, comment, userId) {
     action: 'status',
     description: `Сменил статус на «${target.title}»${text ? `: ${text}` : ''}`,
   });
+  // Комментарий к смене статуса дублируется в чат заявки от имени пользователя.
+  if (text) {
+    db.prepare(
+      'INSERT INTO sd_request_messages (id, request_id, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(randomUUID(), requestId, userId, text, new Date().toISOString());
+  }
   return { status: 'ok' };
 }
 export function applyRequestSla(requestId) {
@@ -328,7 +361,8 @@ export function applyRequestSla(requestId) {
   db.prepare(
     `UPDATE sd_requests
         SET request_status_id = ?, sla_reaction_value = ?, sla_reaction_unit = ?,
-            sla_resolution_value = ?, sla_resolution_unit = ?, reaction_due_at = ?, resolution_due_at = ?
+            sla_resolution_value = ?, sla_resolution_unit = ?, reaction_due_at = ?, resolution_due_at = ?,
+            reaction_at = NULL, sla_paused_ms = 0, sla_paused_at = NULL
       WHERE id = ?`,
   ).run(
     initial?.id ?? null,
@@ -340,4 +374,33 @@ export function applyRequestSla(requestId) {
     resolutionDue,
     requestId,
   );
+}
+
+/**
+ * Смена типа заявки: возвращает заявку на начальный статус нового типа и
+ * пересчитывает сроки SLA, если прежний статус к новому типу не относится.
+ * Без этого набор переходов нового типа недоступен и блок статусов пуст.
+ */
+export function syncRequestStatusWithType(requestId) {
+  const db = getDb();
+  const row = db
+    .prepare('SELECT request_type_id, request_status_id FROM sd_requests WHERE id = ?')
+    .get(requestId);
+  if (!row) return;
+  const current = row.request_status_id ? getStatus(row.request_status_id) : null;
+  // Статус уже принадлежит новому типу — набор переходов менять не нужно.
+  if (current && current.request_type_id === row.request_type_id) return;
+  if (row.request_type_id) {
+    applyRequestSla(requestId);
+    return;
+  }
+  // Тип убран: статуса и сроков SLA больше нет.
+  db.prepare(
+    `UPDATE sd_requests
+        SET request_status_id = NULL, sla_reaction_value = NULL, sla_reaction_unit = NULL,
+            sla_resolution_value = NULL, sla_resolution_unit = NULL,
+            reaction_due_at = NULL, resolution_due_at = NULL,
+            reaction_at = NULL, sla_paused_ms = 0, sla_paused_at = NULL
+      WHERE id = ?`,
+  ).run(requestId);
 }

@@ -592,8 +592,22 @@ export function requestNumberLabel(number) {
   return `SD-${String(number ?? 0).padStart(4, '0')}`;
 }
 
+/** Момент времени со сдвигом на указанное число миллисекунд (пусто — пусто). */
+function shiftIso(value, ms) {
+  if (!value) return null;
+  return new Date(new Date(value).getTime() + ms).toISOString();
+}
+
+/** Суммарное время пауз SLA заявки: пройденные + текущая незакрытая (мс). */
+function totalPausedMs(row) {
+  const base = Number(row.sla_paused_ms ?? 0);
+  if (!row.sla_paused_at) return base;
+  return base + Math.max(0, Date.now() - new Date(row.sla_paused_at).getTime());
+}
+
 /** Строка заявки -> объект для API. */
 function toRequest(row, files = null) {
+  const pausedMs = totalPausedMs(row);
   return {
     id: row.id,
     number: row.number,
@@ -617,7 +631,11 @@ function toRequest(row, files = null) {
     sla_resolution_value: row.sla_resolution_value ?? null,
     sla_resolution_unit: row.sla_resolution_unit ?? null,
     reaction_due_at: row.reaction_due_at ?? null,
-    resolution_due_at: row.resolution_due_at ?? null,
+    resolution_due_at: shiftIso(row.resolution_due_at, pausedMs),
+    /** Фактическое время реакции: null — реакции ещё не было. */
+    reaction_at: row.reaction_at ?? null,
+    /** Пройденные паузы SLA: сдвигают срок решения. */
+    resolution_paused_ms: pausedMs,
     initiator_user_id: row.initiator_user_id,
     initiator_full_name: fullName(
       row.initiator_last_name,
@@ -634,22 +652,56 @@ function toRequest(row, files = null) {
   };
 }
 
-/** Вложения заявки: без содержимого файлов. */
+/** Строка вложения -> объект для API (автор файла и время добавления). */
+function fileToApi(row) {
+  return {
+    id: row.id,
+    request_id: row.request_id,
+    file_name: row.file_name,
+    mime_type: row.mime_type,
+    size: row.size,
+    created_at: row.created_at,
+    message_id: row.message_id ?? null,
+    user_id: row.user_id ?? null,
+    user_full_name:
+      row.user_id == null ? '' : fullName(row.last_name, row.first_name, row.middle_name),
+  };
+}
+
+/** Вставка вложений заявки: общий код для карточки, создания и чата. */
+function insertRequestFiles(db, requestId, files, { now, messageId = null, userId = null }) {
+  const insert = db.prepare(
+    `INSERT INTO sd_request_files (id, request_id, file_name, mime_type, size, content, created_at, message_id, user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  for (const file of files) {
+    const content = Buffer.from(String(file.dataBase64 ?? ''), 'base64');
+    insert.run(
+      randomUUID(),
+      requestId,
+      file.fileName || 'файл',
+      file.mimeType || 'application/octet-stream',
+      content.length,
+      content,
+      now,
+      messageId,
+      userId,
+    );
+  }
+}
+
+/** Вложения заявки: без содержимого файлов, с автором каждого файла. */
 export function listRequestFiles(requestId) {
   return getDb()
     .prepare(
-      `SELECT id, request_id, file_name, mime_type, size, created_at
-         FROM sd_request_files WHERE request_id = ? ORDER BY created_at, rowid`,
+      `SELECT f.id, f.request_id, f.file_name, f.mime_type, f.size, f.created_at,
+              f.message_id, f.user_id, u.last_name, u.first_name, u.middle_name
+         FROM sd_request_files f
+         LEFT JOIN users u ON u.id = f.user_id
+        WHERE f.request_id = ? ORDER BY f.created_at, f.rowid`,
     )
     .all(requestId)
-    .map((row) => ({
-      id: row.id,
-      request_id: row.request_id,
-      file_name: row.file_name,
-      mime_type: row.mime_type,
-      size: row.size,
-      created_at: row.created_at,
-    }));
+    .map(fileToApi);
 }
 
 /** Запись в историю заявки. */
@@ -850,22 +902,7 @@ export function addRequestFiles(id, files, actorId = null) {
   if (files.length === 0) return { status: 'empty' };
   const db = getDb();
   const now = new Date().toISOString();
-  const insert = db.prepare(
-    `INSERT INTO sd_request_files (id, request_id, file_name, mime_type, size, content, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  );
-  for (const file of files) {
-    const content = Buffer.from(String(file.dataBase64 ?? ''), 'base64');
-    insert.run(
-      randomUUID(),
-      id,
-      file.fileName || 'файл',
-      file.mimeType || 'application/octet-stream',
-      content.length,
-      content,
-      now,
-    );
-  }
+  insertRequestFiles(db, id, files, { now, userId: actorId });
   insertRequestHistory(db, {
     requestId: id,
     userId: actorId,
@@ -874,6 +911,91 @@ export function addRequestFiles(id, files, actorId = null) {
       files.length === 1 ? `Добавил вложение «${files[0].fileName}»` : `Добавил вложений: ${files.length}`,
   });
   return { status: 'ok', request: getRequest(id) };
+}
+
+/** Строка сообщения -> объект для API (ФИО автора и вложения). */
+function toMessage(row, files) {
+  return {
+    id: row.id,
+    request_id: row.request_id,
+    user_id: row.user_id ?? null,
+    user_full_name: fullName(row.last_name, row.first_name, row.middle_name),
+    text: row.text ?? '',
+    created_at: row.created_at,
+    files: files ?? [],
+  };
+}
+
+/** Сообщение чата по идентификатору: с автором и вложениями. */
+function getRequestMessage(id) {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT m.*, u.last_name, u.first_name, u.middle_name
+         FROM sd_request_messages m
+         LEFT JOIN users u ON u.id = m.user_id
+        WHERE m.id = ?`,
+    )
+    .get(id);
+  if (!row) return null;
+  const files = db
+    .prepare(
+      `SELECT f.id, f.request_id, f.file_name, f.mime_type, f.size, f.created_at,
+              f.message_id, f.user_id, u.last_name, u.first_name, u.middle_name
+         FROM sd_request_files f
+         LEFT JOIN users u ON u.id = f.user_id
+        WHERE f.message_id = ? ORDER BY f.created_at, f.rowid`,
+    )
+    .all(id)
+    .map(fileToApi);
+  return toMessage(row, files);
+}
+
+/** Сообщения чата заявки: от старых к новым, с вложениями каждого сообщения. */
+export function listRequestMessages(requestId) {
+  const rows = getDb()
+    .prepare(
+      `SELECT m.*, u.last_name, u.first_name, u.middle_name
+         FROM sd_request_messages m
+         LEFT JOIN users u ON u.id = m.user_id
+        WHERE m.request_id = ?
+        ORDER BY m.created_at, m.rowid`,
+    )
+    .all(requestId);
+  const byMessage = new Map();
+  for (const file of listRequestFiles(requestId)) {
+    if (!file.message_id) continue;
+    const list = byMessage.get(file.message_id) ?? [];
+    list.push(file);
+    byMessage.set(file.message_id, list);
+  }
+  return rows.map((row) => toMessage(row, byMessage.get(row.id) ?? []));
+}
+
+/**
+ * Новое сообщение чата: текст и вложения одной операцией. Вложения получают
+ * ссылку на сообщение и потому показываются и во вкладке «Файлы».
+ */
+export function createRequestMessage(requestId, { userId = null, text = '', files = [] }) {
+  const current = getRequest(requestId);
+  if (!current) return { status: 'not_found' };
+  const db = getDb();
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      'INSERT INTO sd_request_messages (id, request_id, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(id, requestId, userId, text, now);
+    if (files.length > 0) {
+      insertRequestFiles(db, requestId, files, { now, messageId: id, userId });
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  return { status: 'ok', message: getRequestMessage(id) };
 }
 
 /** Содержимое вложения: имя, тип и данные для отдачи файла. */
@@ -933,21 +1055,8 @@ export function createRequest(
       now,
     );
 
-    const insertFile = db.prepare(
-      `INSERT INTO sd_request_files (id, request_id, file_name, mime_type, size, content, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    );
-    for (const file of files) {
-      const content = Buffer.from(String(file.dataBase64 ?? ''), 'base64');
-      insertFile.run(
-        randomUUID(),
-        id,
-        file.fileName || 'файл',
-        file.mimeType || 'application/octet-stream',
-        content.length,
-        content,
-        now,
-      );
+    if (files.length > 0) {
+      insertRequestFiles(db, id, files, { now, userId });
     }
     const insertObserver = db.prepare(
       'INSERT OR IGNORE INTO sd_request_observers (request_id, user_id, created_at) VALUES (?, ?, ?)',

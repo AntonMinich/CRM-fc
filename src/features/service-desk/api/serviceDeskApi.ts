@@ -11,6 +11,8 @@ import type {
   ServiceDeskDirectionDto,
   ServiceDeskFile,
   ServiceDeskFileDto,
+  ServiceDeskMessage,
+  ServiceDeskMessageDto,
   ServiceDeskRequest,
   ServiceDeskRequestDto,
   ServiceDeskRequestFilters,
@@ -129,6 +131,22 @@ function toFile(dto: ServiceDeskFileDto): ServiceDeskFile {
     mimeType: dto.mime_type,
     size: dto.size,
     createdAt: dto.created_at,
+    messageId: dto.message_id ?? null,
+    userId: dto.user_id ?? null,
+    userFullName: dto.user_full_name ?? '',
+  };
+}
+
+/** Ответ сервера -> сообщение чата. */
+function toMessage(dto: ServiceDeskMessageDto): ServiceDeskMessage {
+  return {
+    id: dto.id,
+    requestId: dto.request_id,
+    userId: dto.user_id ?? null,
+    userFullName: dto.user_full_name ?? '',
+    text: dto.text ?? '',
+    createdAt: dto.created_at,
+    files: (dto.files ?? []).map(toFile),
   };
 }
 
@@ -155,6 +173,8 @@ function toRequest(dto: ServiceDeskRequestDto): ServiceDeskRequest {
     slaResolutionUnit: dto.sla_resolution_unit ?? null,
     reactionDueAt: dto.reaction_due_at ?? null,
     resolutionDueAt: dto.resolution_due_at ?? null,
+    reactionAt: dto.reaction_at ?? null,
+    resolutionPausedMs: dto.resolution_paused_ms ?? 0,
     initiatorUserId: dto.initiator_user_id,
     initiatorFullName: dto.initiator_full_name,
     assigneeUserId: dto.assignee_user_id ?? null,
@@ -819,4 +839,41 @@ export async function removeServiceDeskObserver(
     { method: 'DELETE', signal },
   );
   return toRequest(dto);
+}
+
+/** Сообщения чата заявки: доступны всем участникам. */
+export async function fetchServiceDeskMessages(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ServiceDeskMessage[]> {
+  const dto = await request<{ items: ServiceDeskMessageDto[] }>(
+    `/service-desk/requests/${encodeURIComponent(id)}/messages`,
+    { signal },
+  );
+  return (dto.items ?? []).map(toMessage);
+}
+
+/** Отправка сообщения чата: текст и вложения отправляются одной операцией. */
+export async function sendServiceDeskMessage(
+  id: string,
+  payload: { text: string; files: ServiceDeskUploadFile[] },
+  signal?: AbortSignal,
+): Promise<ServiceDeskMessage> {
+  const dto = await request<ServiceDeskMessageDto>(
+    `/service-desk/requests/${encodeURIComponent(id)}/messages`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: payload.text,
+        files: payload.files.map((file) => ({
+          file_name: file.fileName,
+          mime_type: file.mimeType,
+          data_base64: file.dataBase64,
+        })),
+      }),
+      signal,
+    },
+  );
+  return toMessage(dto);
 }

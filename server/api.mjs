@@ -277,6 +277,7 @@ import {
   addRequestObservers,
   createDirection,
   createRequest,
+  createRequestMessage,
   createRequestType,
   createTemplate,
   countNewRequests,
@@ -290,6 +291,7 @@ import {
   getRequestFile,
   listDirections,
   listRequestTypes,
+  listRequestMessages,
   listRequests,
   listTemplates,
   listTemplatesForForm,
@@ -328,6 +330,7 @@ import {
   reorderStatuses,
   requestStatusView,
   statusTitleTaken,
+  syncRequestStatusWithType,
   updateStatus,
   updateTypeSla,
 } from './serviceDeskStatuses.mjs';
@@ -457,6 +460,7 @@ const SD_REQUEST_ITEM_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)$/;
 const SD_REQUEST_FILES_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)\/files$/;
 const SD_REQUEST_OBSERVERS_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)\/observers$/;
 const SD_REQUEST_OBSERVER_ITEM_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)\/observers\/([^/]+)$/;
+const SD_REQUEST_MESSAGES_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)\/messages$/;
 const SD_REQUEST_FILE_PATTERN = /^\/api\/service-desk\/files\/([^/]+)$/;
 
 
@@ -1060,6 +1064,9 @@ async function handlePatchServiceDeskRequest(req, res, id, actorUserId) {
     if (!isServiceDeskManager(actorUserId)) throw new HttpError(403, 'Нет доступа');
     const requestTypeId = serviceDeskText(body.request_type_id).trim() || null;
     setRequestTicketType(id, requestTypeId, actorUserId);
+    // Смена типа: прежний статус к новому типу не относится — заявку возвращаем
+    // на начальный статус нового типа и пересчитываем сроки SLA.
+    syncRequestStatusWithType(id);
     sendJson(res, 200, serviceDeskRequestResponse(id));
     return;
   }
@@ -1128,6 +1135,26 @@ function handleRemoveServiceDeskRequestObserver(res, id, userId, actorUserId) {
   const result = removeRequestObserver(id, userId, actorUserId);
   if (result.status === 'not_found') throw new HttpError(404, 'Наблюдатель не найден');
   sendJson(res, 200, serviceDeskRequestResponse(id));
+}
+
+/** Сообщения чата заявки: доступны всем, кто видит заявку. */
+function handleListServiceDeskMessages(res, id, actorUserId) {
+  requireServiceDeskTicket(id, actorUserId);
+  sendJson(res, 200, { items: listRequestMessages(id) });
+}
+
+/** Новое сообщение чата: текст и вложения одной операцией. */
+async function handleCreateServiceDeskMessage(req, res, id, actorUserId) {
+  requireServiceDeskTicket(id, actorUserId);
+  const body = await readJsonBody(req, MAX_ATTACHMENT_BODY_BYTES);
+  const text = serviceDeskText(body.text).trim();
+  const files = normalizeFiles(body.files);
+  if (text === '' && files.length === 0) {
+    throw new HttpError(422, 'Сообщение не может быть пустым');
+  }
+  const result = createRequestMessage(id, { userId: actorUserId, text, files });
+  if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
+  sendJson(res, 201, result.message);
 }
 
 /** Отдача вложения: файл доступен тем, кто видит заявку. */
@@ -3342,6 +3369,19 @@ export async function handleApiRequest(req, res, url) {
         sessionUser.id,
       );
       return true;
+    }
+
+    const sdRequestMessagesMatch = SD_REQUEST_MESSAGES_PATTERN.exec(pathname);
+    if (sdRequestMessagesMatch) {
+      const requestId = decodeURIComponent(sdRequestMessagesMatch[1]);
+      if (req.method === 'GET') {
+        handleListServiceDeskMessages(res, requestId, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateServiceDeskMessage(req, res, requestId, sessionUser.id);
+        return true;
+      }
     }
 
     const sdRequestItemMatch = SD_REQUEST_ITEM_PATTERN.exec(pathname);
