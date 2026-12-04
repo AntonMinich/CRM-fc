@@ -16,12 +16,14 @@ import {
   addServiceDeskObservers,
   addServiceDeskRequestFiles,
   fetchServiceDeskMessages,
+  fetchServiceDeskProjects,
   fetchServiceDeskRequest,
   fetchServiceDeskRequestTypes,
   removeServiceDeskObserver,
   sendServiceDeskMessage,
   serviceDeskFileUrl,
   updateServiceDeskTicketAssignee,
+  updateServiceDeskTicketProject,
   updateServiceDeskTicketStatus,
   updateServiceDeskTicketType,
 } from '../../api/serviceDeskApi';
@@ -29,6 +31,7 @@ import { isServiceDeskManager } from '../../config/access';
 import type {
   ServiceDeskMessage,
   ServiceDeskObserver,
+  ServiceDeskProject,
   ServiceDeskRequest,
   ServiceDeskRequestType,
   ServiceDeskUploadFile,
@@ -48,18 +51,10 @@ interface TicketCardModalProps {
 
 type Status = 'loading' | 'ready' | 'error' | 'denied';
 
-/** Длительность «23 ч 23 мин» из миллисекунд; меньше минуты — «< 1 мин». */
-function formatDuration(ms: number): string {
-  const totalMinutes = Math.max(0, Math.round(ms / 60000));
-  if (totalMinutes < 1) return '< 1 мин';
-  const days = Math.floor(totalMinutes / (60 * 24));
-  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
-  const minutes = totalMinutes % 60;
-  const parts: string[] = [];
-  if (days > 0) parts.push(`${days} д`);
-  if (hours > 0) parts.push(`${hours} ч`);
-  if (minutes > 0 || parts.length === 0) parts.push(`${minutes} мин`);
-  return parts.join(' ');
+/** Вариант поля «Проект»: идентификатор и наименование. */
+interface ProjectOption {
+  id: string;
+  title: string;
 }
 
 /** Плановый срок «04.12 15:24». */
@@ -189,61 +184,44 @@ function buildChatFeed(
   return entries;
 }
 
-/** Плановая длительность SLA в миллисекундах; null — не задано. */
-function slaPlanMs(value: number | null, unit: string | null): number | null {
-  if (value === null || value === undefined || value <= 0) return null;
-  const hours = unit === 'days' ? value * 24 : value;
-  return hours * 3600 * 1000;
-}
-
 /**
- * Ячейка «Реакция»: пока реакции не было — ориентировочное (плановое) время
- * реакции; после выхода из «Новая» — фактическое время реакции.
+ * Ячейка «Реакция»: пока заявку не приняли в работу — ориентировочное (плановое)
+ * время реакции; после принятия (любой статус кроме «Новая») — фактическое время.
  */
 function reactionCell(ticket: ServiceDeskRequest) {
   if (ticket.reactionAt) {
-    const actual = new Date(ticket.reactionAt).getTime() - new Date(ticket.createdAt).getTime();
     return (
       <>
         <span className="sd-card__sla-value sd-card__sla-value--ok">
-          {formatDuration(Math.max(0, actual))}
+          {formatDeadline(ticket.reactionAt)}
         </span>
-        <span className="sd-card__sla-due">{formatDeadline(ticket.reactionAt)}</span>
+        <span className="sd-card__sla-due">фактическое</span>
       </>
     );
   }
-  const planned = slaPlanMs(ticket.slaReactionValue, ticket.slaReactionUnit);
-  if (planned === null) return <span className="sd-card__fact-muted">не задан</span>;
+  if (!ticket.reactionDueAt) return <span className="sd-card__fact-muted">не задан</span>;
   return (
     <>
-      <span className="sd-card__sla-value">{formatDuration(planned)}</span>
-      {ticket.reactionDueAt ? (
-        <span className="sd-card__sla-due">до {formatDeadline(ticket.reactionDueAt)}</span>
-      ) : null}
+      <span className="sd-card__sla-value">{formatDeadline(ticket.reactionDueAt)}</span>
+      <span className="sd-card__sla-due">ориентировочное</span>
     </>
   );
 }
 
 /**
- * Ячейка «Решение»: плановое время решения плюс пройденные паузы SLA. Срок
- * пересчитывается с учётом пауз при каждом открытии карточки.
+ * Ячейка «Решение»: прогнозируемое время решения по SLA. Если в текущем статусе
+ * SLA не учитывается, срок пересчитывается с добавлением пройденных пауз при
+ * каждом открытии карточки.
  */
 function resolutionCell(ticket: ServiceDeskRequest) {
-  const planned = slaPlanMs(ticket.slaResolutionValue, ticket.slaResolutionUnit) ?? 0;
-  const total = planned + (ticket.resolutionPausedMs ?? 0);
-  if (total === 0 && !ticket.resolutionDueAt) {
-    return <span className="sd-card__fact-muted">не задан</span>;
-  }
-  const overdue =
-    ticket.resolutionDueAt !== null && new Date(ticket.resolutionDueAt).getTime() <= Date.now();
+  if (!ticket.resolutionDueAt) return <span className="sd-card__fact-muted">не задан</span>;
+  const overdue = new Date(ticket.resolutionDueAt).getTime() <= Date.now();
   return (
     <>
       <span className={`sd-card__sla-value${overdue ? ' sd-card__sla-value--overdue' : ''}`}>
-        {total > 0 ? formatDuration(total) : '—'}
+        {formatDeadline(ticket.resolutionDueAt)}
       </span>
-      {ticket.resolutionDueAt ? (
-        <span className="sd-card__sla-due">до {formatDeadline(ticket.resolutionDueAt)}</span>
-      ) : null}
+      <span className="sd-card__sla-due">прогнозируемое</span>
     </>
   );
 }
@@ -260,6 +238,10 @@ export function TicketCardModal({ requestId, onClose, onChanged }: TicketCardMod
   /** Руководитель Service Desk: может задать тип запроса. */
   const isManager = isServiceDeskManager(user?.id);
   const [requestTypes, setRequestTypes] = useState<ServiceDeskRequestType[]>([]);
+  /** Проекты для поля «Проект»: только у тех, кто видит все заявки. */
+  const [projects, setProjects] = useState<ServiceDeskProject[]>([]);
+  /** Проект заявки — черновик поля; сохраняется сразу при выборе или очистке. */
+  const [projectDraft, setProjectDraft] = useState<ProjectOption | null>(null);
   /** Активная вкладка карточки: «Общая», «Чат», «Файлы» или «История». */
   const [activeTab, setActiveTab] = useState<'main' | 'chat' | 'files' | 'history'>('main');
 
@@ -315,6 +297,18 @@ export function TicketCardModal({ requestId, onClose, onChanged }: TicketCardMod
     return () => controller.abort();
   }, [requestId, isManager]);
 
+  // Проекты для поля «Проект»: грузятся при открытии карточки руководителем.
+  useEffect(() => {
+    if (!requestId || !isManager) return;
+    const controller = new AbortController();
+    void fetchServiceDeskProjects(controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setProjects(list);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [requestId, isManager]);
+
   useEffect(() => {
     if (!requestId) return;
     const controller = new AbortController();
@@ -360,6 +354,7 @@ export function TicketCardModal({ requestId, onClose, onChanged }: TicketCardMod
       setAssigneeDraft(null);
     }
     setObserversDraft(ticket.observers);
+    setProjectDraft(ticket.projectId ? { id: ticket.projectId, title: ticket.projectTitle } : null);
     setStatusDraft('');
     setStatusComment('');
   }, [requestId, status, ticket, isManager, user]);
@@ -452,6 +447,17 @@ export function TicketCardModal({ requestId, onClose, onChanged }: TicketCardMod
       : list.filter((item) => item.fullName.toLocaleLowerCase('ru').includes(query));
   }, []);
 
+  /** Варианты поля «Проект»: фильтр по вхождению подстроки без учёта регистра. */
+  const loadProjectOptions = useCallback(
+    async (search: string) => {
+      const query = search.trim().toLocaleLowerCase('ru');
+      return query === ''
+        ? projects
+        : projects.filter((item) => item.title.toLocaleLowerCase('ru').includes(query));
+    },
+    [projects],
+  );
+
   /** Тип запроса — черновик: отличается от сохранённого значения. */
   const typeDirty = isManager && (typeDraft || null) !== (ticket?.requestTypeId ?? null);
   /** Исполнитель — черновик: отличается от сохранённого значения. */
@@ -540,6 +546,26 @@ export function TicketCardModal({ requestId, onClose, onChanged }: TicketCardMod
           ? 'Укажите комментарий к смене статуса'
           : 'Не удалось сохранить изменения',
       );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Смена проекта заявки: сохраняется сразу при выборе значения или очистке. */
+  const saveProject = async (next: ProjectOption | null) => {
+    if (!requestId || !ticket) return;
+    const previous = projectDraft;
+    setProjectDraft(next);
+    setSaving(true);
+    setActionError(null);
+    try {
+      const updated = await updateServiceDeskTicketProject(requestId, next ? next.id : null);
+      setTicket(updated);
+      // Список заявок, страница проекта и счётчик проектов обновляются сразу.
+      onChanged?.();
+    } catch {
+      setProjectDraft(previous);
+      setActionError('Не удалось сохранить изменения');
     } finally {
       setSaving(false);
     }
@@ -768,6 +794,42 @@ export function TicketCardModal({ requestId, onClose, onChanged }: TicketCardMod
                   )}
                 </div>
               </div>
+
+              {/* Поле «Проект»: под строкой «Тип запроса», во всю ширину, только для
+                  тех, кто видит все заявки. Значение сохраняется сразу. */}
+              {isManager ? (
+                <div className="client-field sd-card__project">
+                  <span className="client-field__label">Проект</span>
+                  <span className="sd-card__project-field">
+                    <SearchSelect<ProjectOption>
+                      id="sd-card-project"
+                      value={projectDraft}
+                      placeholder="Не выбран"
+                      ariaLabel="Проект"
+                      getKey={(item) => item.id}
+                      getLabel={(item) => item.title}
+                      loadOptions={loadProjectOptions}
+                      disabled={saving}
+                      onSelect={(item) => {
+                        // Очистка — только крестиком; ввод текста значение не сбрасывает.
+                        if (item) void saveProject(item);
+                      }}
+                    />
+                    {projectDraft ? (
+                      <button
+                        type="button"
+                        className="sd-card__project-clear"
+                        aria-label="Очистить проект"
+                        title="Очистить проект"
+                        onClick={() => void saveProject(null)}
+                        disabled={saving}
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                  </span>
+                </div>
+              ) : null}
 
               <div className="client-field sd-card__observers">
                 <span className="client-field__label">Наблюдатели</span>

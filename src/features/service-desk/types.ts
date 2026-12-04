@@ -135,6 +135,9 @@ export interface ServiceDeskRequest {
   /** Тип запроса: подставляется системой из шаблона; иначе пусто. */
   requestTypeId: string | null;
   requestTypeTitle: string;
+  /** Проект заявки: задаётся вручную; пусто — заявка без проекта. */
+  projectId: string | null;
+  projectTitle: string;
   statusCode: string;
   statusTitle: string;
   statusRole: string | null;
@@ -221,6 +224,8 @@ export interface ServiceDeskRequestDto {
   direction_icon: string;
   request_type_id?: string | null;
   request_type_title?: string;
+  project_id?: string | null;
+  project_title?: string;
   status_code: string;
   status_title: string;
   status_role?: string | null;
@@ -257,11 +262,34 @@ export interface ServiceDeskRequestDto {
   }[];
 }
 
+/** Проект Service Desk: справочник для отнесения заявок к проекту. */
+export interface ServiceDeskProject {
+  id: string;
+  title: string;
+  /** Автор проекта (кто создал); пусто — автор не определён. */
+  authorFullName: string;
+  createdAt: string;
+  /** Число заявок проекта: для счётчика «Заявок: N». */
+  requestCount: number;
+}
+
+/** Ответ сервера: проект. */
+export interface ServiceDeskProjectDto {
+  id: string;
+  title: string;
+  author_id?: string | null;
+  author_full_name?: string;
+  created_at: string;
+  request_count?: number;
+}
+
 /** Фильтры списка заявок. */
 export interface ServiceDeskRequestFilters {
   search: string;
   /** Выбранные направления; пусто — без отбора по направлению. */
   directions: string[];
+  /** Выбранные статусы (названия); пусто — без отбора по статусу. */
+  statuses: string[];
   /** Дата создания «с» (YYYY-MM-DD); пусто — без нижней границы. */
   dateFrom: string;
   /** Дата создания «по» (YYYY-MM-DD); пусто — без верхней границы. */

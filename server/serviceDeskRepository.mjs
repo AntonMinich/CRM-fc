@@ -565,11 +565,110 @@ export function insertDictionaryLog(db, { entity, entityId = null, userId = null
   );
 }
 
+/** Строка проекта -> объект для API: автор и число заявок. */
+function toProject(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    author_id: row.author_id ?? null,
+    author_full_name:
+      row.author_id == null
+        ? ''
+        : fullName(row.author_last_name, row.author_first_name, row.author_middle_name),
+    created_at: row.created_at,
+    /** Число заявок проекта: для счётчика «Заявок: N». */
+    request_count: row.request_count ?? 0,
+  };
+}
+
+const PROJECT_SELECT = `
+  SELECT p.*,
+         u.last_name AS author_last_name,
+         u.first_name AS author_first_name,
+         u.middle_name AS author_middle_name,
+         (SELECT COUNT(*) FROM sd_requests r WHERE r.project_id = p.id) AS request_count
+    FROM sd_projects p
+    LEFT JOIN users u ON u.id = p.author_id`;
+
+/** Проекты в алфавитном порядке: с числом заявок каждого. */
+export function listProjects() {
+  return getDb()
+    .prepare(`${PROJECT_SELECT} ORDER BY p.title, p.id`)
+    .all()
+    .map(toProject);
+}
+
+/** Проект по идентификатору. */
+export function getProject(id) {
+  const row = getDb().prepare(`${PROJECT_SELECT} WHERE p.id = ?`).get(id);
+  return row ? toProject(row) : null;
+}
+
+/** Наименование занято другим проектом (без учёта регистра и пробелов по краям). */
+export function projectTitleTaken(title) {
+  const normalized = String(title ?? '').trim().toLocaleLowerCase('ru');
+  if (normalized === '') return false;
+  return listProjects().some(
+    (project) => project.title.trim().toLocaleLowerCase('ru') === normalized,
+  );
+}
+
+/** Создание проекта: запись пишется в журнал изменений справочников. */
+export function createProject({ title }, userId = null) {
+  const db = getDb();
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  db.prepare('INSERT INTO sd_projects (id, title, author_id, created_at) VALUES (?, ?, ?, ?)').run(
+    id,
+    title,
+    userId,
+    now,
+  );
+  insertDictionaryLog(db, {
+    entity: 'project',
+    entityId: id,
+    userId,
+    action: 'create',
+    description: `Создан проект «${title}»`,
+  });
+  return getProject(id);
+}
+
+/** Заявки проекта: видимость строк определяет canViewTicket, от новых к старым. */
+export function listProjectRequests(projectId, user) {
+  return getDb()
+    .prepare(`${REQUEST_SELECT} WHERE r.project_id = ? ORDER BY r.created_at DESC, r.number DESC`)
+    .all(projectId)
+    .map((row) => toRequest(row))
+    .filter((ticket) => canViewTicket(user, ticket));
+}
+
+/** Смена проекта заявки: доступна руководителям Service Desk, пишется в историю. */
+export function setRequestProject(id, projectId, userId = null) {
+  const current = getRequest(id);
+  if (!current) return { status: 'not_found' };
+  const db = getDb();
+  db.prepare('UPDATE sd_requests SET project_id = ? WHERE id = ?').run(projectId ?? null, id);
+  if ((projectId ?? null) !== (current.project_id ?? null)) {
+    const project = projectId ? getProject(projectId) : null;
+    insertRequestHistory(db, {
+      requestId: id,
+      userId,
+      action: 'project',
+      description: `Проект: ${current.project_title || 'не указан'} → ${
+        project ? project.title : 'не указан'
+      }`,
+    });
+  }
+  return { status: 'ok', request: getRequest(id) };
+}
+
 const REQUEST_SELECT = `
   SELECT r.*,
          d.title AS direction_title,
          d.icon AS direction_icon,
          t.title AS request_type_title,
+         p.title AS project_title,
          s.title AS status_title,
          s.role AS status_role,
          s.sla_running AS status_sla_running,
@@ -583,6 +682,7 @@ const REQUEST_SELECT = `
     FROM sd_requests r
     JOIN sd_directions d ON d.id = r.direction_id
     LEFT JOIN sd_request_types t ON t.id = r.request_type_id
+    LEFT JOIN sd_projects p ON p.id = r.project_id
     LEFT JOIN sd_statuses s ON s.id = r.request_status_id
     JOIN users u ON u.id = r.initiator_user_id
     LEFT JOIN users a ON a.id = r.assignee_user_id`;
@@ -619,6 +719,8 @@ function toRequest(row, files = null) {
     direction_icon: row.direction_icon ?? 'info',
     request_type_id: row.request_type_id ?? null,
     request_type_title: row.request_type_title ?? '',
+    project_id: row.project_id ?? null,
+    project_title: row.project_title ?? '',
     status_code: row.status_code,
     status_title: row.status_title ?? SD_STATUS_NEW_TITLE,
     status_role: row.status_role ?? null,
@@ -747,11 +849,12 @@ export function getRequest(id) {
 
 /** Список заявок: видимость строк определяет canViewTicket. */
 export function listRequests(
-  { search = '', directions = [], dateFrom = '', dateTo = '' } = {},
+  { search = '', directions = [], statuses = [], dateFrom = '', dateTo = '' } = {},
   user,
 ) {
   const query = String(search ?? '').trim().toLocaleLowerCase('ru');
   const dirs = (Array.isArray(directions) ? directions : []).filter(Boolean);
+  const stats = (Array.isArray(statuses) ? statuses : []).filter(Boolean);
   const from = String(dateFrom ?? '').trim();
   const to = String(dateTo ?? '').trim();
   return getDb()
@@ -761,6 +864,7 @@ export function listRequests(
     .filter((ticket) => canViewTicket(user, ticket))
     .filter((ticket) => {
       if (dirs.length > 0 && !dirs.includes(ticket.direction_id)) return false;
+      if (stats.length > 0 && !stats.includes(ticket.status_title)) return false;
       const day = String(ticket.created_at).slice(0, 10);
       if (from !== '' && day < from) return false;
       if (to !== '' && day > to) return false;
@@ -768,6 +872,19 @@ export function listRequests(
       const haystack = `${ticket.number_label} ${ticket.title}`.toLocaleLowerCase('ru');
       return haystack.includes(query);
     });
+}
+
+/** Названия активных статусов заявок для отбора: без повторов, по порядку статусов. */
+export function listFilterStatuses() {
+  return getDb()
+    .prepare(
+      `SELECT title, MIN(sort_order) AS ord FROM sd_statuses
+        WHERE is_active = 1
+        GROUP BY title
+        ORDER BY ord, title`,
+    )
+    .all()
+    .map((row) => row.title);
 }
 
 /** Число новых заявок, видимых пользователю: статус «Новая». */

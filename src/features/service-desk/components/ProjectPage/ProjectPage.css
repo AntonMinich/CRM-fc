@@ -1,0 +1,44 @@
+/** Страница проекта: ссылка назад, заголовок и список заявок проекта. */
+
+.sd-project {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 12px;
+}
+
+.sd-project__back {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.sd-project__back:hover {
+  text-decoration: underline;
+}
+
+.sd-project__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Пустой список, загрузка и ошибка: серым по центру. */
+.sd-project__state {
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.sd-project__wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+}

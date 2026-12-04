@@ -13,6 +13,7 @@ const MAX_TEMPLATE_TITLE = 100;
 const MAX_REQUEST_TYPE_TITLE = 100;
 const MAX_REQUEST_TITLE = 200;
 const MAX_REQUEST_DESCRIPTION = 800;
+const MAX_PROJECT_TITLE = 200;
 
 /** Рабочие дни недели: 1 — понедельник, 7 — воскресенье. */
 const WORKDAY_NUMBERS = [1, 2, 3, 4, 5, 6, 7];
@@ -258,4 +259,16 @@ export function validateRequestPayload(body) {
         : [],
     },
   };
+}
+
+/** Проект: наименование обязательно, уникальность проверяет вызывающая сторона. */
+export function validateProjectPayload(body) {
+  const fieldErrors = {};
+  const title = asText(body.title).trim();
+  if (title === '') fieldErrors.title = 'Укажите наименование';
+  else if (title.length > MAX_PROJECT_TITLE) {
+    fieldErrors.title = `Не более ${MAX_PROJECT_TITLE} символов`;
+  }
+  if (Object.keys(fieldErrors).length > 0) return { ok: false, fieldErrors };
+  return { ok: true, data: { title } };
 }

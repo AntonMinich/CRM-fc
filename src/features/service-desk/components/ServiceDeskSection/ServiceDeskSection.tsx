@@ -1,6 +1,6 @@
 /**
- * Раздел «Service Desk»: вкладки «Заявки» и «Настройки Service Desk».
- * Настройки показываются только администратору раздела.
+ * Раздел «Service Desk»: вкладки «Заявки», «Проекты» и «Настройки Service Desk».
+ * Проекты доступны тем, кто видит все заявки; настройки — администратору раздела.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -8,27 +8,38 @@ import { useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../../auth/AuthContext';
 import { fetchServiceDeskNewRequestsCount } from '../../api/serviceDeskApi';
-import { isServiceDeskAdmin } from '../../config/access';
+import { isServiceDeskAdmin, isServiceDeskManager } from '../../config/access';
 // Вкладки оформлены тем же стилем, что и вкладки страницы CRM.
 import '../../../crm/components/CrmTabs/CrmTabs.css';
+import { ProjectPage } from '../ProjectPage/ProjectPage';
+import { ProjectsPanel } from '../ProjectsPanel/ProjectsPanel';
 import { SettingsPanel } from '../SettingsPanel/SettingsPanel';
 import { TicketsPanel } from '../TicketsPanel/TicketsPanel';
 import './ServiceDeskSection.css';
 
-type Tab = 'tickets' | 'settings';
+type Tab = 'tickets' | 'projects' | 'settings';
 
 /** Маршруты страниц внутри настроек: направление, тип запроса, календарь. */
 const SETTINGS_ROUTE_PATTERN = /^\/service-desk\/(?:directions\/[^/]+|request-types\/[^/]+|calendar)$/;
+/** Маршруты проектов: список /service-desk/projects и страница /service-desk/projects/{id}. */
+const PROJECTS_ROUTE_PATTERN = /^\/service-desk\/projects(?:\/([^/]+))?$/;
 
 export function ServiceDeskSection() {
   const { user } = useAuth();
   /** «Настройки Service Desk» доступны только администратору. */
   const canSettings = isServiceDeskAdmin(user?.id);
+  /** «Проекты» доступны тем, кто видит все заявки (руководителям). */
+  const canProjects = isServiceDeskManager(user?.id);
   const location = useLocation();
   const navigate = useNavigate();
   /** Подстраница настроек: открывается по прямому адресу. */
   const isSettingsRoute = SETTINGS_ROUTE_PATTERN.test(location.pathname);
-  const [tab, setTab] = useState<Tab>(isSettingsRoute ? 'settings' : 'tickets');
+  /** Подстраница проектов: список или страница проекта по прямому адресу. */
+  const projectMatch = PROJECTS_ROUTE_PATTERN.exec(location.pathname);
+  const isProjectsRoute = projectMatch !== null;
+  const projectId = projectMatch && projectMatch[1] ? decodeURIComponent(projectMatch[1]) : null;
+  /** Показ настроек без подстраницы: вкладка на базовом адресе раздела. */
+  const [showSettings, setShowSettings] = useState(isSettingsRoute);
   /** Счётчик вкладки «Заявки»: неразобранные заявки со статусом «Новая». */
   const [newCount, setNewCount] = useState(0);
 
@@ -42,19 +53,34 @@ export function ServiceDeskSection() {
     refreshNewCount();
   }, [refreshNewCount]);
 
-  // Прямая ссылка на страницу направления открывает подвкладку «Настройки».
-  useEffect(() => {
-    if (isSettingsRoute) setTab('settings');
-  }, [isSettingsRoute]);
+  // Активная вкладка: подстраница (направление, тип, проект) открывает свою вкладку.
+  const tab: Tab = isSettingsRoute
+    ? 'settings'
+    : isProjectsRoute
+      ? 'projects'
+      : showSettings
+        ? 'settings'
+        : 'tickets';
 
-  /** Переключение вкладки: со страницы настроек возвращаемся к списку. */
+  /** Переключение вкладки: у «Проектов» свой маршрут, остальные ведут к базовому адресу. */
   const selectTab = (id: Tab) => {
-    setTab(id);
-    if (isSettingsRoute) navigate('/service-desk');
+    if (id === 'tickets') {
+      setShowSettings(false);
+      if (isSettingsRoute || isProjectsRoute) navigate('/service-desk');
+      return;
+    }
+    if (id === 'projects') {
+      setShowSettings(false);
+      if (location.pathname !== '/service-desk/projects') navigate('/service-desk/projects');
+      return;
+    }
+    setShowSettings(true);
+    if (isSettingsRoute || isProjectsRoute) navigate('/service-desk');
   };
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'tickets', label: `Заявки (${newCount})` },
+    ...(canProjects ? [{ id: 'projects' as Tab, label: 'Проекты' }] : []),
     ...(canSettings ? [{ id: 'settings' as Tab, label: 'Настройки Service Desk' }] : []),
   ];
 
@@ -79,6 +105,17 @@ export function ServiceDeskSection() {
       </div>
 
       {tab === 'tickets' ? <TicketsPanel onChanged={refreshNewCount} /> : null}
+
+      {tab === 'projects' && canProjects ? (
+        <div
+          className="sd-section__settings crm-view"
+          role="tabpanel"
+          id="sd-panel-projects"
+          aria-labelledby="sd-tab-projects"
+        >
+          {projectId ? <ProjectPage projectId={projectId} /> : <ProjectsPanel />}
+        </div>
+      ) : null}
 
       {tab === 'settings' && canSettings ? (
         <div

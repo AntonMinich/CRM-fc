@@ -13,6 +13,8 @@ import type {
   ServiceDeskFileDto,
   ServiceDeskMessage,
   ServiceDeskMessageDto,
+  ServiceDeskProject,
+  ServiceDeskProjectDto,
   ServiceDeskRequest,
   ServiceDeskRequestDto,
   ServiceDeskRequestFilters,
@@ -122,6 +124,17 @@ function toDirection(dto: ServiceDeskDirectionDto): ServiceDeskDirection {
   };
 }
 
+/** Ответ сервера -> проект. */
+function toProject(dto: ServiceDeskProjectDto): ServiceDeskProject {
+  return {
+    id: dto.id,
+    title: dto.title,
+    authorFullName: dto.author_full_name ?? '',
+    createdAt: dto.created_at,
+    requestCount: dto.request_count ?? 0,
+  };
+}
+
 /** Ответ сервера -> вложение. */
 function toFile(dto: ServiceDeskFileDto): ServiceDeskFile {
   return {
@@ -163,6 +176,8 @@ function toRequest(dto: ServiceDeskRequestDto): ServiceDeskRequest {
     directionIcon: dto.direction_icon ?? 'info',
     requestTypeId: dto.request_type_id ?? null,
     requestTypeTitle: dto.request_type_title ?? '',
+    projectId: dto.project_id ?? null,
+    projectTitle: dto.project_title ?? '',
     statusCode: dto.status_code,
     statusTitle: dto.status_title,
     statusRole: dto.status_role ?? null,
@@ -421,6 +436,7 @@ export async function fetchServiceDeskRequests(
     dateTo: filters.dateTo,
   });
   if (filters.directions.length > 0) params.set('directions', filters.directions.join(','));
+  if (filters.statuses.length > 0) params.set('statuses', filters.statuses.join(','));
   const dto = await request<{ items: ServiceDeskRequestDto[] }>(
     `/service-desk/requests?${params.toString()}`,
     { signal },
@@ -428,10 +444,69 @@ export async function fetchServiceDeskRequests(
   return (dto.items ?? []).map(toRequest);
 }
 
+/** Названия статусов заявок для отбора списка. */
+export async function fetchServiceDeskStatuses(signal?: AbortSignal): Promise<string[]> {
+  const dto = await request<{ items: string[] }>('/service-desk/statuses', { signal });
+  return dto.items ?? [];
+}
+
 /** Число новых заявок, видимых пользователю: статус «Новая». */
 export async function fetchServiceDeskNewRequestsCount(signal?: AbortSignal): Promise<number> {
   const dto = await request<{ count: number }>('/service-desk/requests/new-count', { signal });
   return dto.count ?? 0;
+}
+
+/** Список проектов: доступен тем, кто видит все заявки. */
+export async function fetchServiceDeskProjects(signal?: AbortSignal): Promise<ServiceDeskProject[]> {
+  const dto = await request<{ items: ServiceDeskProjectDto[] }>('/service-desk/projects', { signal });
+  return (dto.items ?? []).map(toProject);
+}
+
+/** Создание проекта: наименование до 200 символов, без дублей по названию. */
+export async function createServiceDeskProject(
+  payload: { title: string },
+  signal?: AbortSignal,
+): Promise<ServiceDeskProject> {
+  const dto = await request<ServiceDeskProjectDto>('/service-desk/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  return toProject(dto);
+}
+
+/** Страница проекта: проект и его заявки, видимые пользователю. */
+export async function fetchServiceDeskProjectPage(
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ project: ServiceDeskProject; requests: ServiceDeskRequest[] }> {
+  const dto = await request<ServiceDeskProjectDto & { requests?: ServiceDeskRequestDto[] }>(
+    `/service-desk/projects/${encodeURIComponent(id)}`,
+    { signal },
+  );
+  return {
+    project: toProject(dto),
+    requests: (dto.requests ?? []).map(toRequest),
+  };
+}
+
+/** Смена проекта заявки: доступна тем, кто видит все заявки. */
+export async function updateServiceDeskTicketProject(
+  id: string,
+  projectId: string | null,
+  signal?: AbortSignal,
+): Promise<ServiceDeskRequest> {
+  const dto = await request<ServiceDeskRequestDto>(
+    `/service-desk/requests/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id: projectId }),
+      signal,
+    },
+  );
+  return toRequest(dto);
 }
 
 /** Календарь года: настройки рабочего времени и исключения. */

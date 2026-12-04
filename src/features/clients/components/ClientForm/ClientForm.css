@@ -43,6 +43,12 @@
   cursor: default;
 }
 
+/* Крестик не показывает рамку фокуса: при открытии окна он получает фокус. */
+.client-modal__close:focus,
+.client-modal__close:focus-visible {
+  outline: none;
+}
+
 /* Состояния карточки: загрузка и ошибка получения клиента. */
 .client-modal__state {
   display: flex;
@@ -442,7 +448,6 @@
 }
 
 .client-button:focus-visible,
-.client-modal__close:focus-visible,
 .client-field__retry:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;

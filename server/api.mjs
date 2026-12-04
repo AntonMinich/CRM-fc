@@ -276,6 +276,7 @@ import {
   addRequestFiles,
   addRequestObservers,
   createDirection,
+  createProject,
   createRequest,
   createRequestMessage,
   createRequestType,
@@ -285,11 +286,15 @@ import {
   deleteRequestType,
   deleteTemplate,
   getDirection,
+  getProject,
   getRequestType,
   getTemplate,
   getRequest,
   getRequestFile,
   listDirections,
+  listFilterStatuses,
+  listProjectRequests,
+  listProjects,
   listRequestTypes,
   listRequestMessages,
   listRequests,
@@ -299,8 +304,10 @@ import {
   reorderDirections,
   reorderRequestTypes,
   reorderTemplates,
+  projectTitleTaken,
   requestTypeTitleTaken,
   setRequestAssignee,
+  setRequestProject,
   setRequestTicketType,
   templateTitleTaken,
   directionTitleTaken,
@@ -334,13 +341,14 @@ import {
   updateStatus,
   updateTypeSla,
 } from './serviceDeskStatuses.mjs';
-import { canManageDictionaries, canViewTicket, isServiceDeskManager } from './serviceDeskAccess.mjs';
+import { canManageDictionaries, canManageProjects, canViewTicket, isServiceDeskManager } from './serviceDeskAccess.mjs';
 import {
   normalizeFiles,
   validateCalendarExceptionPatch,
   validateCalendarExceptionPayload,
   validateCalendarSettingsPayload,
   validateDirectionPayload,
+  validateProjectPayload,
   validateRequestPayload,
   validateRequestTypePayload,
   validateStatusPayload,
@@ -451,6 +459,7 @@ const SD_REQUEST_TYPE_SLA_PATTERN = /^\/api\/service-desk\/request-types\/([^/]+
 const SD_TYPE_STATUSES_PATTERN = /^\/api\/service-desk\/request-types\/([^/]+)\/statuses$/;
 const SD_TYPE_STATUSES_ORDER_PATTERN = /^\/api\/service-desk\/request-types\/([^/]+)\/statuses\/order$/;
 const SD_STATUS_ITEM_PATTERN = /^\/api\/service-desk\/statuses\/([^/]+)$/;
+const SD_STATUSES_PATTERN = /^\/api\/service-desk\/statuses$/;
 const SD_CALENDAR_PATTERN = /^\/api\/service-desk\/calendar$/;
 const SD_CALENDAR_EXCEPTIONS_PATTERN = /^\/api\/service-desk\/calendar\/exceptions$/;
 const SD_CALENDAR_EXCEPTION_ITEM_PATTERN = /^\/api\/service-desk\/calendar\/exceptions\/([^/]+)$/;
@@ -462,6 +471,8 @@ const SD_REQUEST_OBSERVERS_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)\/o
 const SD_REQUEST_OBSERVER_ITEM_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)\/observers\/([^/]+)$/;
 const SD_REQUEST_MESSAGES_PATTERN = /^\/api\/service-desk\/requests\/([^/]+)\/messages$/;
 const SD_REQUEST_FILE_PATTERN = /^\/api\/service-desk\/files\/([^/]+)$/;
+const SD_PROJECTS_PATTERN = /^\/api\/service-desk\/projects$/;
+const SD_PROJECT_ITEM_PATTERN = /^\/api\/service-desk\/projects\/([^/]+)$/;
 
 
 /** Ошибка с HTTP-статусом, ошибками полей и дополнительными данными ответа. */
@@ -990,12 +1001,56 @@ function handleListServiceDeskRequests(url, res, actorUserId) {
     .filter(Boolean);
   const dateFrom = url.searchParams.get('dateFrom') ?? '';
   const dateTo = url.searchParams.get('dateTo') ?? '';
-  sendJson(res, 200, { items: listRequests({ search, directions, dateFrom, dateTo }, actorUserId) });
+  const statuses = (url.searchParams.get('statuses') ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  sendJson(res, 200, {
+    items: listRequests({ search, directions, statuses, dateFrom, dateTo }, actorUserId),
+  });
 }
 
 /** Число новых заявок, видимых пользователю: для счётчика вкладки. */
 function handleServiceDeskNewRequestsCount(res, actorUserId) {
   sendJson(res, 200, { count: countNewRequests(actorUserId) });
+}
+
+/** Названия статусов заявок для отбора списка. */
+function handleListServiceDeskStatuses(res) {
+  sendJson(res, 200, { items: listFilterStatuses() });
+}
+
+/** Проекты доступны тем, кто видит все заявки (руководителям Service Desk). */
+function requireProjectAccess(actorUserId) {
+  if (!canManageProjects(actorUserId)) throw new HttpError(403, 'Нет доступа');
+}
+
+/** Список проектов: с числом заявок каждого, в алфавитном порядке. */
+function handleListServiceDeskProjects(res, actorUserId) {
+  requireProjectAccess(actorUserId);
+  sendJson(res, 200, { items: listProjects() });
+}
+
+/** Создание проекта: наименование до 200 символов, без дублей по названию. */
+async function handleCreateServiceDeskProject(req, res, actorUserId) {
+  requireProjectAccess(actorUserId);
+  const body = await readJsonBody(req);
+  const validation = validateProjectPayload(body);
+  if (!validation.ok) {
+    throw new HttpError(422, 'Проверьте заполнение полей', validation.fieldErrors);
+  }
+  if (projectTitleTaken(validation.data.title)) {
+    throw new HttpError(422, 'Проверьте заполнение полей', { title: 'Такой проект уже есть' });
+  }
+  sendJson(res, 201, createProject(validation.data, actorUserId));
+}
+
+/** Страница проекта: заявки проекта, видимые пользователю (проверка на сервере). */
+function handleGetServiceDeskProject(res, id, actorUserId) {
+  requireProjectAccess(actorUserId);
+  const project = getProject(id);
+  if (!project) throw new HttpError(404, 'Проект не найден');
+  sendJson(res, 200, { ...project, requests: listProjectRequests(id, actorUserId) });
 }
 
 /** Новая заявка: создаётся вместе с вложениями одной операцией. */
@@ -1067,6 +1122,15 @@ async function handlePatchServiceDeskRequest(req, res, id, actorUserId) {
     // Смена типа: прежний статус к новому типу не относится — заявку возвращаем
     // на начальный статус нового типа и пересчитываем сроки SLA.
     syncRequestStatusWithType(id);
+    sendJson(res, 200, serviceDeskRequestResponse(id));
+    return;
+  }
+
+  if (body.project_id !== undefined) {
+    if (!canManageProjects(actorUserId)) throw new HttpError(403, 'Нет доступа');
+    const projectId = serviceDeskText(body.project_id).trim() || null;
+    const result = setRequestProject(id, projectId, actorUserId);
+    if (result.status === 'not_found') throw new HttpError(404, 'Заявка не найдена');
     sendJson(res, 200, serviceDeskRequestResponse(id));
     return;
   }
@@ -3324,6 +3388,29 @@ export async function handleApiRequest(req, res, url) {
 
     if (SD_REQUESTS_NEW_COUNT_PATTERN.test(pathname) && req.method === 'GET') {
       handleServiceDeskNewRequestsCount(res, sessionUser.id);
+      return true;
+    }
+
+    if (SD_STATUSES_PATTERN.test(pathname) && req.method === 'GET') {
+      handleListServiceDeskStatuses(res);
+      return true;
+    }
+
+    // Service Desk: проекты заявок.
+    if (SD_PROJECTS_PATTERN.test(pathname)) {
+      if (req.method === 'GET') {
+        handleListServiceDeskProjects(res, sessionUser.id);
+        return true;
+      }
+      if (req.method === 'POST') {
+        await handleCreateServiceDeskProject(req, res, sessionUser.id);
+        return true;
+      }
+    }
+
+    const sdProjectItemMatch = SD_PROJECT_ITEM_PATTERN.exec(pathname);
+    if (sdProjectItemMatch && req.method === 'GET') {
+      handleGetServiceDeskProject(res, decodeURIComponent(sdProjectItemMatch[1]), sessionUser.id);
       return true;
     }
 

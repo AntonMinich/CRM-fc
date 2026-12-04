@@ -54,3 +54,8 @@ export function canViewTicket(user, ticket) {
 export function canManageDictionaries(user) {
   return isServiceDeskAdmin(user);
 }
+
+/** Проекты Service Desk: доступны тем, кто видит все заявки (руководителям). */
+export function canManageProjects(user) {
+  return isServiceDeskManager(user);
+}

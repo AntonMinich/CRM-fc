@@ -12,6 +12,7 @@ import { formatDateTime } from '../../../interactions/utils/interactionDisplay';
 import {
   fetchServiceDeskDirections,
   fetchServiceDeskRequests,
+  fetchServiceDeskStatuses,
 } from '../../api/serviceDeskApi';
 import type { ServiceDeskDirection, ServiceDeskRequest } from '../../types';
 import { CreateTicketModal } from '../CreateTicketModal/CreateTicketModal';
@@ -40,9 +41,11 @@ interface TicketsPanelProps {
 
 export function TicketsPanel({ onChanged }: TicketsPanelProps) {
   const [directions, setDirections] = useState<ServiceDeskDirection[]>([]);
+  const [statusOptions, setStatusOptions] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, SEARCH_DELAY_MS);
   const [directionIds, setDirectionIds] = useState<string[]>([]);
+  const [statusTitles, setStatusTitles] = useState<string[]>([]);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [requests, setRequests] = useState<ServiceDeskRequest[]>([]);
@@ -60,13 +63,24 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
   }, []);
 
   const filters = useMemo(
-    () => ({ search: debouncedSearch.trim(), directions: directionIds, dateFrom, dateTo }),
-    [debouncedSearch, directionIds, dateFrom, dateTo],
+    () => ({
+      search: debouncedSearch.trim(),
+      directions: directionIds,
+      statuses: statusTitles,
+      dateFrom,
+      dateTo,
+    }),
+    [debouncedSearch, directionIds, statusTitles, dateFrom, dateTo],
   );
 
   /** Выбор/снятие направления в отборе. */
   const toggleDirection = useCallback((id: string) => {
     setDirectionIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }, []);
+
+  /** Выбор/снятие статуса в отборе. */
+  const toggleStatus = useCallback((title: string) => {
+    setStatusTitles((prev) => (prev.includes(title) ? prev.filter((item) => item !== title) : [...prev, title]));
   }, []);
 
   // Список заявок: отбор выполняет сервер по функции видимости. Тихий перезапрос
@@ -103,8 +117,23 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
     return () => controller.abort();
   }, []);
 
+  // Статусы нужны фильтру заявок.
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchServiceDeskStatuses(controller.signal)
+      .then((list) => {
+        if (!controller.signal.aborted) setStatusOptions(list);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+
   const hasActiveFilters =
-    search.trim() !== '' || directionIds.length > 0 || dateFrom !== '' || dateTo !== '';
+    search.trim() !== '' ||
+    directionIds.length > 0 ||
+    statusTitles.length > 0 ||
+    dateFrom !== '' ||
+    dateTo !== '';
 
   const directionLabel =
     directionIds.length === 0
@@ -112,6 +141,14 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
       : directionIds.length === 1
         ? (directions.find((item) => item.id === directionIds[0])?.title ?? 'Выбрано: 1')
         : `Выбрано: ${directionIds.length}`;
+
+  /** Подпись отбора по статусам: «Все» или выбранные. */
+  const statusLabel =
+    statusTitles.length === 0
+      ? 'Все'
+      : statusTitles.length === 1
+        ? statusTitles[0]
+        : `Выбрано: ${statusTitles.length}`;
 
   return (
     <div className="crm-view interactions-board sd-tickets">
@@ -135,6 +172,27 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
                     onChange={() => toggleDirection(item.id)}
                   />
                   <span>{item.title}</span>
+                </label>
+              ))}
+            </div>
+          </details>
+        </div>
+
+        <div className="interactions-board__field sd-tickets__multi">
+          <span className="interactions-board__label">Статус</span>
+          <details className="sd-tickets__multi-dropdown">
+            <summary className="interactions-board__control sd-tickets__multi-summary">
+              {statusLabel}
+            </summary>
+            <div className="sd-tickets__multi-panel">
+              {statusOptions.map((title) => (
+                <label key={title} className="sd-tickets__multi-item">
+                  <input
+                    type="checkbox"
+                    checked={statusTitles.includes(title)}
+                    onChange={() => toggleStatus(title)}
+                  />
+                  <span>{title}</span>
                 </label>
               ))}
             </div>
@@ -169,6 +227,7 @@ export function TicketsPanel({ onChanged }: TicketsPanelProps) {
           onClick={() => {
             setSearch('');
             setDirectionIds([]);
+            setStatusTitles([]);
             setDateFrom('');
             setDateTo('');
           }}
